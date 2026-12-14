@@ -1,0 +1,269 @@
+// Versioned local data contract, validation and v2 -> v3 migration.
+// The migration is pure and idempotent; the native host is responsible for
+// creating a verified backup before the migrated document is written.
+import { isValidISO } from './civil.js';
+import { isValidTimeZone, systemTimeZone } from './timezone.js';
+import { jalaliToISO, parseJalaliDateKey } from './jalali.js';
+import { normalizeEvent, normalizeTask, generateId } from './model.js';
+import { DEFAULT_CATEGORIES } from './model.js';
+
+export const SCHEMA_VERSION = 3;
+export const APP_VERSION = '4.0.0-preview.1';
+export const MAX_DATA_BYTES = 5 * 1024 * 1024;
+
+export function defaultPreferences(overrides = {}) {
+  return {
+    uiLocale: 'fa',
+    primaryCalendar: 'jalali',
+    secondaryCalendars: ['gregorian'],
+    hijriProvider: 'umalqura',
+    hijriAdjust: 0,
+    timeZoneId: systemTimeZone(),
+    firstDayOfWeek: 'saturday',
+    numberingSystem: 'arabext',
+    hourCycle: 'h23',
+    theme: 'dark',
+    density: 'comfortable',
+    weekNumbers: false,
+    weekendDays: [5],
+    showHolidays: true,
+    holidayCountry: 'IR',
+    holidayCategories: { official: true, observance: true, religious: true },
+    remindersEnabled: true,
+    startupEnabled: false,
+    notificationsEnabled: true,
+    reducedMotion: false,
+    accent: '#5b8cff',
+    ...overrides
+  };
+}
+
+export function createDefaultData(overrides = {}) {
+  const now = new Date().toISOString();
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    appVersion: APP_VERSION,
+    preferences: defaultPreferences(overrides.preferences),
+    calendars: [
+      { id: 'personal', nameFa: 'تقویم من', nameEn: 'My calendar', color: '#5b8cff', visible: true, readonly: false }
+    ],
+    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+    events: [],
+    tasks: [],
+    notes: {},
+    holidays: { userOverrides: {}, disabledDatasets: [] },
+    meta: { createdAt: now, updatedAt: now }
+  };
+}
+
+function isObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function legacyEventId(key, index) {
+  return `legacy_${key.replace(/\//g, '-')}_${index}`;
+}
+
+function legacyTitle(item) {
+  if (typeof item === 'string') return item;
+  if (isObject(item)) return String(item.t ?? item.title ?? '').trim();
+  return '';
+}
+
+export function migrateV2ToV3(input, context = {}) {
+  if (!isObject(input)) throw new TypeError('Legacy data root must be an object');
+  const now = new Date().toISOString();
+  const prefs = isObject(input.prefs) ? input.prefs : {};
+  const base = createDefaultData({
+    preferences: {
+      theme: prefs.theme === 'light' ? 'light' : 'dark',
+      numberingSystem: prefs.fa_digits === false ? 'latn' : 'arabext',
+      ...(isValidTimeZone(prefs.timeZoneId) ? { timeZoneId: prefs.timeZoneId } : {})
+    }
+  });
+  base.meta = {
+    ...base.meta,
+    createdAt: input.updated || now,
+    updatedAt: now,
+    migratedFrom: 2,
+    migratedAt: now
+  };
+
+  const notes = {};
+  if (isObject(input.notes)) {
+    for (const [key, value] of Object.entries(input.notes)) {
+      if (typeof value === 'string') notes[key] = value;
+      else if (value != null) notes[key] = String(value);
+    }
+  }
+  base.notes = notes;
+
+  const events = [];
+  const unparsed = [];
+  if (isObject(input.events)) {
+    for (const [key, list] of Object.entries(input.events)) {
+      let date;
+      try {
+        const parts = parseJalaliDateKey(key);
+        date = jalaliToISO(parts.jy, parts.jm, parts.jd);
+      } catch {
+        unparsed.push({ key, reason: 'invalid-date' });
+        continue;
+      }
+      const items = Array.isArray(list) ? list : [list];
+      items.forEach((item, index) => {
+        const title = legacyTitle(item);
+        if (!title) {
+          unparsed.push({ key, index, reason: 'empty-title' });
+          return;
+        }
+        try {
+          const event = normalizeEvent({
+            id: legacyEventId(key, index),
+            uid: `${legacyEventId(key, index)}@shavin.legacy`,
+            title,
+            allDay: true,
+            start: { date, tz: base.preferences.timeZoneId },
+            durationMinutes: 1440,
+            category: 'personal',
+            createdAt: input.updated || now
+          });
+          events.push(event);
+        } catch (error) {
+          unparsed.push({ key, index, reason: String(error.message || error) });
+        }
+      });
+    }
+  }
+  base.events = events;
+  if (unparsed.length) base.meta.unparsedLegacyEvents = unparsed;
+  base.meta.legacyCounts = { notes: Object.keys(notes).length, events: events.length, skipped: unparsed.length };
+  return base;
+}
+
+export function upgradeData(input, context = {}) {
+  if (!isObject(input)) throw new TypeError('Calendar data must be a JSON object');
+  const version = Number(input.schemaVersion ?? input.version ?? 2);
+  if (version >= 3) {
+    return normalizeV3(input, context);
+  }
+  return migrateV2ToV3(input, context);
+}
+
+function normalizeV3(input, context = {}) {
+  const data = createDefaultData();
+  data.schemaVersion = SCHEMA_VERSION;
+  data.appVersion = input.appVersion || APP_VERSION;
+  data.preferences = defaultPreferences({ ...(isObject(input.preferences) ? input.preferences : {}) });
+  if (Array.isArray(input.calendars) && input.calendars.length) data.calendars = input.calendars.slice(0, 20);
+  if (Array.isArray(input.categories) && input.categories.length) data.categories = input.categories.slice(0, 50);
+  data.notes = isObject(input.notes) ? { ...input.notes } : {};
+  data.events = [];
+  const invalidEvents = [];
+  if (Array.isArray(input.events)) {
+    const ids = new Set();
+    for (const raw of input.events) {
+      try {
+        const event = normalizeEvent(raw, { defaultTimeZone: data.preferences.timeZoneId });
+        if (ids.has(event.id)) event.id = generateId('evt');
+        ids.add(event.id);
+        data.events.push(event);
+      } catch (error) {
+        // Keep the raw record for diagnostics instead of deleting user data.
+        invalidEvents.push({ raw, reason: String(error?.message || error) });
+      }
+    }
+  }
+  data.tasks = Array.isArray(input.tasks)
+    ? input.tasks.map((t) => normalizeTask(t)).filter((t) => t.title)
+    : [];
+  data.holidays = isObject(input.holidays) ? { ...input.holidays } : { userOverrides: {}, disabledDatasets: [] };
+  data.meta = { ...createDefaultData().meta, ...(isObject(input.meta) ? input.meta : {}), updatedAt: new Date().toISOString() };
+  if (invalidEvents.length) data.meta.invalidEvents = invalidEvents;
+  return data;
+}
+
+export function validateData(data) {
+  const errors = [];
+  const warnings = [];
+  if (!isObject(data)) return { ok: false, errors: ['root'], warnings };
+  if (data.schemaVersion !== SCHEMA_VERSION) errors.push(`schemaVersion:${data.schemaVersion}`);
+  if (!isObject(data.preferences)) errors.push('preferences');
+  else {
+    if (!isValidTimeZone(data.preferences.timeZoneId)) errors.push('preferences.timeZoneId');
+    if (!['jalali', 'gregorian', 'hijri'].includes(data.preferences.primaryCalendar)) errors.push('preferences.primaryCalendar');
+    if (!['fa', 'en'].includes(data.preferences.uiLocale)) warnings.push('preferences.uiLocale');
+  }
+  if (!Array.isArray(data.events)) errors.push('events');
+  if (!Array.isArray(data.tasks)) errors.push('tasks');
+  if (!isObject(data.notes)) errors.push('notes');
+  if (Array.isArray(data.events)) {
+    const ids = new Set();
+    data.events.forEach((event, index) => {
+      if (!event?.id) errors.push(`events[${index}].id`);
+      else if (ids.has(event.id)) warnings.push(`duplicate-id:${event.id}`);
+      else ids.add(event.id);
+      if (!event?.start?.date || !isValidISO(event.start.date)) errors.push(`events[${index}].start.date`);
+      if (!event?.allDay && !/^([01]\d|2[0-3]):[0-5]\d$/.test(event?.start?.time || '')) errors.push(`events[${index}].start.time`);
+      if (!isValidTimeZone(event?.start?.tz || 'UTC')) errors.push(`events[${index}].start.tz`);
+    });
+  }
+  return { ok: errors.length === 0, errors, warnings };
+}
+
+export function serializeData(data) {
+  const validation = validateData(data);
+  if (!validation.ok) throw new Error(`Refusing to serialise invalid data: ${validation.errors.join(', ')}`);
+  const json = JSON.stringify(data, null, 2);
+  if (new TextEncoder().encode(json).length > MAX_DATA_BYTES) throw new Error('Calendar data exceeds the 5 MB safety limit');
+  return json;
+}
+
+export function parseDataJson(text) {
+  if (typeof text !== 'string') throw new TypeError('Data must be text');
+  if (new TextEncoder().encode(text).length > MAX_DATA_BYTES) throw new Error('Calendar data exceeds the 5 MB safety limit');
+  const parsed = JSON.parse(text);
+  return upgradeData(parsed);
+}
+
+export function exportDocument(data) {
+  return JSON.stringify({ format: 'shavin-calendar', exportedAt: new Date().toISOString(), data }, null, 2);
+}
+
+export function importDocument(text, strategy = 'skip') {
+  const parsed = JSON.parse(text);
+  const incoming = upgradeData(parsed.data || parsed);
+  return { data: incoming, strategy };
+}
+
+export function mergeEvents(target, incoming, strategy = 'skip') {
+  const byUid = new Map(target.events.map((event) => [event.uid, event]));
+  let added = 0;
+  let skipped = 0;
+  let replaced = 0;
+  for (const event of incoming.events || []) {
+    const existing = byUid.get(event.uid);
+    if (!existing) {
+      target.events.push(event);
+      byUid.set(event.uid, event);
+      added += 1;
+    } else if (strategy === 'replace') {
+      Object.assign(existing, event);
+      replaced += 1;
+    } else if (strategy === 'duplicate') {
+      const copy = normalizeEvent({ ...event, id: generateId('evt'), uid: `${generateId('uid')}@shavin.import` });
+      target.events.push(copy);
+      added += 1;
+    } else {
+      skipped += 1;
+    }
+  }
+  for (const task of incoming.tasks || []) {
+    if (!target.tasks.some((t) => t.id === task.id)) target.tasks.push(task);
+  }
+  for (const [key, value] of Object.entries(incoming.notes || {})) {
+    if (!(key in target.notes)) target.notes[key] = value;
+  }
+  target.meta.updatedAt = new Date().toISOString();
+  return { added, skipped, replaced };
+}

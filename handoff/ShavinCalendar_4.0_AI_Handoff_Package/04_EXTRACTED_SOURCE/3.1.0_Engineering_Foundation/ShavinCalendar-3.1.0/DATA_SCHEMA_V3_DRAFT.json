@@ -1,0 +1,439 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shavin.local/schemas/calendar-data-v3.schema.json",
+  "title": "Shavin Calendar Local Data v3 (Draft)",
+  "description": "Proposed future local-first data contract. Not yet wired to the 3.1.0 runtime.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "preferences",
+    "calendars",
+    "events",
+    "notes",
+    "tasks",
+    "holidaySubscriptions"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 3
+    },
+    "preferences": {
+      "type": "object",
+      "required": [
+        "uiLocale",
+        "primaryCalendar",
+        "timeZoneId",
+        "firstDayOfWeek",
+        "numberingSystem"
+      ],
+      "properties": {
+        "uiLocale": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "primaryCalendar": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "secondaryCalendars": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        "timeZoneId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "firstDayOfWeek": {
+          "enum": [
+            "locale",
+            "sunday",
+            "monday",
+            "saturday"
+          ]
+        },
+        "numberingSystem": {
+          "enum": [
+            "locale",
+            "latn",
+            "arab",
+            "arabext"
+          ]
+        },
+        "hourCycle": {
+          "enum": [
+            "locale",
+            "h11",
+            "h12",
+            "h23",
+            "h24"
+          ]
+        },
+        "theme": {
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ]
+        },
+        "startupEnabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "calendars": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type",
+          "enabled",
+          "color"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "type": {
+            "enum": [
+              "personal",
+              "work",
+              "family",
+              "holiday",
+              "custom"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "calendarId",
+          "title",
+          "time",
+          "allDay",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "icalUid": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "calendarId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "allDay": {
+            "type": "boolean"
+          },
+          "time": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "startDate",
+                  "endDateExclusive"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "date"
+                  },
+                  "startDate": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "endDateExclusive": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "startUtc",
+                  "endUtc",
+                  "timeZoneId"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "instant"
+                  },
+                  "startUtc": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "endUtc": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "timeZoneId": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 80
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          },
+          "recurrenceRule": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          },
+          "seriesId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "recurrenceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 80
+          },
+          "exceptionDates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          "reminders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "minutesBefore",
+                "enabled"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "minutesBefore": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 525600
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "date",
+          "content",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 50000
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "priority",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "inProgress",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "priority": {
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ]
+          },
+          "calendarId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "holidaySubscriptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "providerId",
+          "countryCode",
+          "enabled"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "providerId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "countryCode": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "regionCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 20
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

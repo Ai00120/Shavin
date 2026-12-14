@@ -1,0 +1,13 @@
+{
+  "name": "shavin-calendar",
+  "version": "3.1.0",
+  "private": true,
+  "description": "Shavin Calendar web UI and calendar engine tests",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "check": "node --check Web/calendar-engine.js && node --check Web/app.js && npm test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

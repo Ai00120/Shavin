@@ -1,0 +1,6 @@
+  Determining projects to restore...
+  Restored /workspace/project/src/ShavinCalendar.Core/ShavinCalendar.Core.csproj (in 191 ms).
+  Restored /workspace/project/src/ShavinCalendar.App/ShavinCalendar.App.csproj (in 216 ms).
+  ShavinCalendar.Core -> /workspace/project/src/ShavinCalendar.Core/bin/Release/net10.0/ShavinCalendar.Core.dll
+  ShavinCalendar.App -> /workspace/project/src/ShavinCalendar.App/bin/Release/net10.0-windows10.0.17763.0/win-x64/ShavinCalendar.dll
+  ShavinCalendar.App -> /workspace/project/artifacts/publish/win-x64/

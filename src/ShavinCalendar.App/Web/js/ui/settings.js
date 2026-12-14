@@ -1,0 +1,210 @@
+// Settings surface.  Every control writes through the controller so the same
+// validation and persistence path is used everywhere.
+import { h, openModal, button, formRow, field, select, showToast } from './dom.js';
+import { openConfirm } from './dialogs.js';
+import { bridge } from './bridge.js';
+import { CALENDAR_IDS, HIJRI_PROVIDERS, weekdayName, weekdayOrder } from '../core/calendar-system.js';
+import { COMMON_TIME_ZONES } from '../core/timezone.js';
+import { HOLIDAY_CATEGORIES } from '../core/holidays.js';
+
+export function openSettings(state) {
+  const t = state.t;
+  const prefs = state.prefs;
+  const card = h('div', {});
+  const closeBtn = h('button', { type: 'button', class: 'icon-btn modal-close', title: t('close'), 'aria-label': t('close'), onclick: () => modal.close() }, '×');
+
+  const apply = (patch, { rerender = true } = {}) => {
+    state.updatePrefs(patch);
+    if (rerender) state.refresh();
+  };
+
+  const langButtons = h('div', { class: 'segmented' }, [
+    h('button', { type: 'button', class: prefs.uiLocale === 'fa' ? 'on' : '', onclick: () => { state.setLocale('fa'); modal.close(); openSettings(state); } }, 'فارسی'),
+    h('button', { type: 'button', class: prefs.uiLocale === 'en' ? 'on' : '', onclick: () => { state.setLocale('en'); modal.close(); openSettings(state); } }, 'English')
+  ]);
+
+  const themeButtons = h('div', { class: 'segmented' }, ['dark', 'light', 'high-contrast'].map((theme) => h('button', {
+    type: 'button', class: prefs.theme === theme ? 'on' : '',
+    onclick: (event) => {
+      apply({ theme });
+      for (const btn of themeButtons.children) btn.classList.remove('on');
+      event.currentTarget.classList.add('on');
+    }
+  }, theme === 'dark' ? t('dark') : theme === 'light' ? t('light') : 'High contrast')));
+
+  const primarySelect = select(CALENDAR_IDS.map((id) => ({ value: id, label: state.systemLabel(id) })), prefs.primaryCalendar, {
+    onchange: (event) => apply({ primaryCalendar: event.target.value })
+  });
+
+  const secondaryBox = h('div', { class: 'segmented' }, CALENDAR_IDS.filter((id) => id !== prefs.primaryCalendar).map((id) => {
+    const active = prefs.secondaryCalendars.includes(id);
+    const btn = h('button', { type: 'button', class: active ? 'on' : '' }, state.systemLabel(id));
+    btn.addEventListener('click', () => {
+      const set = new Set(prefs.secondaryCalendars);
+      if (set.has(id)) set.delete(id); else set.add(id);
+      apply({ secondaryCalendars: [...set] });
+      btn.classList.toggle('on', set.has(id));
+    });
+    return btn;
+  }));
+
+  const firstDaySelect = select(['saturday', 'sunday', 'monday'].map((day) => ({ value: day, label: t(day) })), prefs.firstDayOfWeek, {
+    onchange: (event) => apply({ firstDayOfWeek: event.target.value })
+  });
+
+  const digitsSelect = select([{ value: 'arabext', label: t('persianDigits') }, { value: 'latn', label: t('latinDigits') }], prefs.numberingSystem, {
+    onchange: (event) => apply({ numberingSystem: event.target.value })
+  });
+
+  const weekNumbers = h('input', { type: 'checkbox', checked: prefs.weekNumbers, onchange: (event) => { apply({ weekNumbers: event.target.checked }); document.body.classList.toggle('show-week-numbers', event.target.checked); } });
+  const reducedMotion = h('input', { type: 'checkbox', checked: prefs.reducedMotion, onchange: (event) => { apply({ reducedMotion: event.target.checked }); document.body.classList.toggle('reduced-motion', event.target.checked); } });
+  const showHolidays = h('input', { type: 'checkbox', checked: prefs.showHolidays, onchange: (event) => apply({ showHolidays: event.target.checked }) });
+  const remindersEnabled = h('input', { type: 'checkbox', checked: prefs.remindersEnabled, onchange: (event) => apply({ remindersEnabled: event.target.checked }) });
+  const notificationsEnabled = h('input', { type: 'checkbox', checked: prefs.notificationsEnabled, onchange: (event) => apply({ notificationsEnabled: event.target.checked }) });
+  const startupEnabled = h('input', { type: 'checkbox', checked: prefs.startupEnabled, onchange: async (event) => {
+    const result = await bridge.setStartup(event.target.checked);
+    if (result.ok || result.unsupported) {
+      apply({ startupEnabled: event.target.checked });
+      if (result.unsupported) showToast(t('restartRequired'));
+    } else {
+      event.target.checked = !event.target.checked;
+      showToast(result.error || t('error'), 'error');
+    }
+  } });
+
+  const timezoneSelect = select([...new Set([prefs.timeZoneId, ...COMMON_TIME_ZONES])].map((zone) => ({ value: zone, label: zone })), prefs.timeZoneId, {
+    onchange: (event) => apply({ timeZoneId: event.target.value })
+  });
+
+  const hijriProvider = select(Object.values(HIJRI_PROVIDERS).map((p) => ({ value: p.id, label: state.locale === 'fa' ? p.labelFa : p.labelEn })), prefs.hijriProvider, {
+    onchange: (event) => apply({ hijriProvider: event.target.value })
+  });
+  const hijriAdjust = select([-2, -1, 0, 1, 2].map((n) => ({ value: String(n), label: `${n > 0 ? '+' : ''}${n}` })), String(prefs.hijriAdjust), {
+    onchange: (event) => apply({ hijriAdjust: Number(event.target.value) })
+  });
+
+  const countrySelect = select([
+    { value: 'IR', label: state.locale === 'fa' ? 'ایران' : 'Iran' },
+    { value: 'NL', label: state.locale === 'fa' ? 'هلند (پوشش کامل موجود نیست)' : 'Netherlands (no full dataset)' },
+    { value: 'US', label: state.locale === 'fa' ? 'آمریکا (پوشش کامل موجود نیست)' : 'United States (no full dataset)' }
+  ], prefs.holidayCountry, { onchange: (event) => { apply({ holidayCountry: event.target.value }); coverageInfo.textContent = coverageText(); } });
+
+  const coverageText = () => {
+    const coverage = state.holidays.coverage(prefs.holidayCountry);
+    return state.locale === 'fa'
+      ? `وضعیت پوشش: ${coverage.status === 'partial' ? 'جزئی (داده‌های همراه برنامه)' : coverage.status === 'observances-only' ? 'فقط مناسبت‌های بین‌المللی' : 'در دسترس نیست'}`
+      : `Coverage: ${coverage.status}`;
+  };
+  const coverageInfo = h('div', { class: 'hint' }, coverageText());
+
+  const categoryToggles = h('div', {}, HOLIDAY_CATEGORIES.map((category) => h('label', { class: 'check-row' }, [
+    h('input', {
+      type: 'checkbox',
+      checked: prefs.holidayCategories?.[category] !== false,
+      onchange: (event) => apply({ holidayCategories: { ...prefs.holidayCategories, [category]: event.target.checked } })
+    }),
+    h('span', {}, t(category))
+  ])));
+
+  const datasetsInfo = h('div', { class: 'report-box' }, state.holidays.metadata().map((item) =>
+    `${item.id} ${item.version} — ${item.provider}\n${item.sourceUrl}\n${item.license}\n`
+  ).join('\n'));
+
+  const dataPath = h('div', { class: 'hint' }, '...');
+  bridge.dataPath().then((result) => { dataPath.textContent = result.path || '—'; });
+
+  const backupSelect = select([], '');
+  const refreshBackups = async () => {
+    const result = await bridge.listBackups();
+    backupSelect.replaceChildren();
+    if (!result.backups?.length) backupSelect.append(h('option', { value: '' }, state.locale === 'fa' ? 'پشتیبانی یافت نشد' : 'No backups found'));
+    for (const item of result.backups || []) backupSelect.append(h('option', { value: item.name }, `${item.name} — ${Math.round(item.size / 1024)} KB`));
+  };
+  refreshBackups();
+
+  const dataButtons = h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
+    button(t('backupNow'), 'subtle-btn', async () => {
+      const result = await bridge.backupNow();
+      if (result.ok) { showToast(`${t('backupCreated')}: ${result.path || ''}`, 'success'); refreshBackups(); }
+      else showToast(result.error || t('unsupported'), 'error');
+    }),
+    button(t('restore'), 'subtle-btn', async () => {
+      if (!backupSelect.value) return;
+      const ok = await openConfirm(state, t('restoreWarning'), { okLabel: t('restore'), danger: true });
+      if (!ok) { openSettings(state); return; }
+      const result = await bridge.restoreBackup(backupSelect.value);
+      if (result.ok && result.data) {
+        state.replaceData(result.data);
+        modal.close();
+        showToast(t('saved'), 'success');
+      } else showToast(result.error || t('unsupported'), 'error');
+    }),
+    button(t('exportData'), 'subtle-btn', () => state.exportJson()),
+    button(t('importData'), 'subtle-btn', () => state.importJson()),
+    button(t('diagnostics'), 'subtle-btn', async () => {
+      const result = await bridge.exportDiagnostics();
+      if (result.ok) showToast(result.path || t('saved'), 'success');
+      else showToast(result.error || t('unsupported'), 'error');
+    }),
+    button(t('openDataFolder'), 'subtle-btn', async () => {
+      const result = await bridge.openDataFolder();
+      if (!result.ok && !result.unsupported) showToast(result.error || t('error'), 'error');
+    })
+  ]);
+
+  const sections = [
+    h('h3', {}, t('settings')),
+    h('div', { class: 'settings-grid' }, [
+      formRow(t('language'), langButtons),
+      formRow(t('theme'), themeButtons),
+      formRow(t('primaryCalendar'), primarySelect),
+      formRow(t('secondaryCalendars'), secondaryBox),
+      formRow(t('firstDayOfWeek'), firstDaySelect),
+      formRow(t('digits'), digitsSelect),
+      formRow(t('timeZone'), timezoneSelect),
+      formRow(t('weekNumbers'), h('label', { class: 'check-row' }, [weekNumbers, h('span', {}, t('weekNumbers'))])),
+      formRow(t('reducedMotion'), h('label', { class: 'check-row' }, [reducedMotion, h('span', {}, t('reducedMotion'))]))
+    ]),
+    h('div', { class: 'settings-section' }, [
+      h('h4', {}, t('holidays')),
+      h('div', { class: 'settings-grid' }, [
+        formRow(t('showHolidays'), h('label', { class: 'check-row' }, [showHolidays, h('span', {}, t('showHolidays'))])),
+        formRow(t('holidayCountry'), countrySelect),
+        formRow(t('holidayCoverage'), coverageInfo),
+        formRow(t('hijriMethod'), hijriProvider),
+        formRow(t('hijriAdjust'), hijriAdjust)
+      ]),
+      categoryToggles,
+      datasetsInfo
+    ]),
+    h('div', { class: 'settings-section' }, [
+      h('h4', {}, t('reminders')),
+      h('div', { class: 'settings-grid' }, [
+        formRow(t('remindersEnabled'), h('label', { class: 'check-row' }, [remindersEnabled, h('span', {}, t('remindersEnabled'))])),
+        formRow(t('notifications'), h('label', { class: 'check-row' }, [notificationsEnabled, h('span', {}, t('notifications'))])),
+        formRow(t('startup'), h('label', { class: 'check-row' }, [startupEnabled, h('span', {}, t('startup'))]))
+      ])
+    ]),
+    h('div', { class: 'settings-section' }, [
+      h('h4', {}, t('backup')),
+      formRow(t('dataPath'), dataPath, { full: true }),
+      formRow(t('restore'), backupSelect, { full: true }),
+      dataButtons
+    ]),
+    h('div', { class: 'settings-section' }, [
+      h('h4', {}, t('about')),
+      h('p', { class: 'muted' }, `${t('appName')} ${state.appVersion} — ${t('dataSafe')}`),
+      h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
+        button(t('resetSettings'), 'subtle-btn', async () => {
+          const ok = await openConfirm(state, t('confirmResetSettings'), { okLabel: t('resetSettings'), danger: true });
+          if (!ok) { openSettings(state); return; }
+          state.resetSettings();
+          openSettings(state);
+        })
+      ])
+    ]),
+    h('div', { class: 'modal-actions' }, [button(t('close'), 'primary-btn', () => modal.close())])
+  ];
+  card.append(closeBtn, ...sections);
+  const modal = openModal(card, { wide: true });
+}

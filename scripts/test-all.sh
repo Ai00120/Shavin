@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Runs every automated check that is possible in this Linux environment.
+# Windows-only WPF/WebView2/installer execution is intentionally NOT claimed.
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1
+if [ -x /workspace/dotnet/dotnet ]; then
+  export DOTNET_ROOT=/workspace/dotnet
+  export PATH="/workspace/dotnet:$PATH"
+fi
+mkdir -p docs/evidence
+
+echo "== JavaScript unit tests =="
+node --test tests-js/*.test.js | tee docs/evidence/js-tests.log
+JS=${PIPESTATUS[0]}
+
+echo "== .NET Core tests =="
+dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj -v minimal | tee docs/evidence/dotnet-tests.log
+DOTNET=${PIPESTATUS[0]}
+
+echo "== Browser integration (Chromium) =="
+HTTP_PID=""
+if ! curl -sf -o /dev/null http://127.0.0.1:8099/index.html; then
+  python3 -m http.server 8099 --bind 127.0.0.1 --directory src/ShavinCalendar.App/Web >/tmp/shavin-http.log 2>&1 &
+  HTTP_PID=$!
+  sleep 1
+fi
+node tests-js/browser/integration.mjs | tee docs/evidence/browser-integration.log
+BROWSER=${PIPESTATUS[0]}
+node tests-js/browser/host-bridge.mjs | tee docs/evidence/host-bridge.log
+HOST=${PIPESTATUS[0]}
+if [ -n "$HTTP_PID" ]; then kill "$HTTP_PID" 2>/dev/null || true; fi
+mkdir -p docs/screenshots
+cp -f evidence/screenshots/*.png docs/screenshots/ 2>/dev/null || true
+
+echo
+echo "JS=$JS DOTNET=$DOTNET BROWSER=$BROWSER HOST=$HOST"
+if [ "$JS" -ne 0 ] || [ "$DOTNET" -ne 0 ] || [ "$BROWSER" -ne 0 ] || [ "$HOST" -ne 0 ]; then
+  echo "One or more automated suites failed."
+  exit 1
+fi
+echo "All automated suites passed. Windows runtime validation is still required."

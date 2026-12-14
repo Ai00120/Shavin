@@ -1,0 +1,23 @@
+{
+  "id": "un-observances",
+  "country": "*",
+  "nameFa": "روزهای جهانی سازمان ملل",
+  "nameEn": "United Nations international days",
+  "version": "2026.1",
+  "provider": "United Nations",
+  "sourceUrl": "https://www.un.org/en/observances",
+  "license": "Public information; see Docs/HOLIDAY_DATA_SOURCES_FA.md",
+  "retrievedAt": "2026-12-13",
+  "effectiveYears": [1900, 2200],
+  "notesFa": "این روزها مناسبت بین‌المللی هستند و تعطیل رسمی محسوب نمی‌شوند.",
+  "observances": [
+    { "kind": "gregorian", "month": 3, "day": 8, "titleFa": "روز جهانی زنان", "titleEn": "International Women's Day" },
+    { "kind": "gregorian", "month": 3, "day": 21, "titleFa": "روز جهانی نوروز", "titleEn": "International Nowruz Day" },
+    { "kind": "gregorian", "month": 4, "day": 22, "titleFa": "روز زمین", "titleEn": "Earth Day" },
+    { "kind": "gregorian", "month": 5, "day": 1, "titleFa": "روز جهانی کارگر", "titleEn": "International Labour Day" },
+    { "kind": "gregorian", "month": 6, "day": 5, "titleFa": "روز جهانی محیط زیست", "titleEn": "World Environment Day" },
+    { "kind": "gregorian", "month": 9, "day": 21, "titleFa": "روز جهانی صلح", "titleEn": "International Day of Peace" },
+    { "kind": "gregorian", "month": 10, "day": 10, "titleFa": "روز جهانی سلامت روان", "titleEn": "World Mental Health Day" },
+    { "kind": "gregorian", "month": 12, "day": 10, "titleFa": "روز حقوق بشر", "titleEn": "Human Rights Day" }
+  ]
+}

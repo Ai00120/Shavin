@@ -1,0 +1,105 @@
+name: windows-build
+
+on:
+  push:
+    branches: [ master, main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Restore
+        run: dotnet restore src/ShavinCalendar.App/ShavinCalendar.App.csproj
+
+      - name: Build
+        run: dotnet build src/ShavinCalendar.App/ShavinCalendar.App.csproj -c Release --no-restore
+
+      - name: .NET tests
+        run: dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj -c Release --logger "trx;LogFileName=dotnet-tests.trx"
+
+      - name: JavaScript tests
+        run: node --test tests-js/*.test.js
+
+      - name: Install JS test dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium
+
+      - name: Browser integration tests
+        shell: pwsh
+        run: |
+          $server = Start-Process -FilePath python -ArgumentList "-m","http.server","8099","--bind","127.0.0.1","--directory","src/ShavinCalendar.App/Web" -PassThru
+          try {
+            Start-Sleep -Seconds 2
+            node tests-js/browser/integration.mjs
+            if ($LASTEXITCODE -ne 0) { throw "browser integration failed" }
+            node tests-js/browser/host-bridge.mjs
+            if ($LASTEXITCODE -ne 0) { throw "host bridge test failed" }
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Publish self-contained win-x64
+        run: >
+          dotnet publish src/ShavinCalendar.App/ShavinCalendar.App.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:DebugType=None -p:DebugSymbols=false
+          -o artifacts/publish/win-x64
+
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts\installer | Out-Null
+          if (-not (Test-Path artifacts\publish\win-x64\ShavinCalendar.exe)) {
+            throw "Published app not found at artifacts\publish\win-x64\ShavinCalendar.exe"
+          }
+          & "C:\Program Files (x86)\NSIS\makensis.exe" installer\ShavinCalendar.nsi
+          if ($LASTEXITCODE -ne 0) { throw "NSIS failed" }
+
+      - name: Portable ZIP
+        run: python scripts/make_portable.py
+
+      - name: Release manifest
+        run: python scripts/make_manifest.py
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShavinCalendar-4.0.0-preview.1-windows
+          path: |
+            artifacts/installer/*.exe
+            artifacts/ShavinCalendar-Portable-win-x64.zip
+            artifacts/publish/win-x64/**
+            docs/evidence/**
+            docs/screenshots/**
+            evidence/screenshots/**
+            SHA256SUMS.txt
+            docs/RELEASE_MANIFEST.json
+          if-no-files-found: error
+
+      # Optional runtime smoke test: requires an interactive desktop; GitHub
+      # hosted runners can start the EXE but cannot assert WebView2 rendering.
+      # Keep this manual until a real Windows validation checklist is executed.

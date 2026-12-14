@@ -1,0 +1,10 @@
+bin/
+obj/
+publish/
+*.user
+*.suo
+artifacts/
+ShavinCalendar.data.json
+ShavinCalendar.data.json.bak
+ShavinCalendar.log
+*.rollback-*

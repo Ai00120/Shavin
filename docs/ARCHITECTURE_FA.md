@@ -1,0 +1,227 @@
+# معماری — تقویم شاوین ۴.۰
+
+---
+
+## ۱. نمای کلی
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ WPF Shell (net10.0-windows)                                  │
+│  App / SingleInstance / Tray / Startup / Logging             │
+│  MainWindow: dock | popup | full, monitor placement, acrylic │
+│  DataFileStore (atomic save, backup, quarantine)             │
+│  BridgeMessageValidator + origin policy + action allowlist   │
+└──────────────────────────────┬───────────────────────────────┘
+                               │ WebView2 (https://shavin.local)
+┌──────────────────────────────▼───────────────────────────────┐
+│ Web UI (vanilla ES modules, no framework, strict CSP)        │
+│  js/core: civil, jalali, hijri, calendar-system, timezone,   │
+│           recurrence, model, storage, ics, holidays, i18n    │
+│  js/ui: bridge, dom, views, dialogs, settings, app           │
+│  data/holidays: versioned, licensed datasets                 │
+└──────────────────────────────────────────────────────────────┘
+```
+
+- **Native** مسئول پنجره، Tray، Startup، تک‌نمونه‌ای، DPI، جای‌گذاری روی مانیتور، نوتیفیکیشن، دیالوگ فایل و ذخیره‌سازی است.
+- **WebView2** فقط رابط را رندر می‌کند و از طریق پل نسخه‌دار با Native صحبت می‌کند.
+- **Core** کتابخانه cross-platform برای ذخیره‌سازی، اعتبارسنجی، لاگ و پیام پل است و در Linux تست می‌شود.
+
+---
+
+## ۲. تصمیم‌های معماری
+
+### ADR-001: حفظ WPF + WebView2CompositionControl
+
+گزینه‌ها: WPF، WinUI 3/Windows App SDK، Electron.
+
+تصمیم: WPF + WebView2CompositionControl حفظ شد.
+
+دلایل:
+
+- baseline 3.1.0 همین است و ریسک بازنویسی بزرگ در محیط بدون Windows توجیه ندارد.
+- WPF برای پنجره شفاف، Tray، DPI و جای‌گذاری چند‌مانیتوری کفایت می‌کند.
+- WebView2 موتور رندر مدرن و به‌روز را فراهم می‌کند و CSP سخت‌گیرانه را پشتیبانی می‌کند.
+- Electron حجم و سطح حمله بزرگ‌تری دارد و برای این محصول لازم نیست.
+
+ریسک باقی‌مانده: رفتار واقعی WebView2CompositionControl با شفافیت/Acrylic و DPI مختلط باید روی Windows تأیید شود. اگر در چک‌لیست ویندوز شکست بخورد، گزینه بعدی WinUI 3 + WebView2 است. این تصمیم در `WINDOWS_VALIDATION_CHECKLIST_FA.md` یک gate دارد.
+
+### ADR-002: Vanilla ES Modules به‌جای فریم‌ورک
+
+- بدون build step برای رابط؛ سورس خوانا و قابل audit.
+- CSP سخت‌گیرانه بدون inline script.
+- حجم کم و بارگذاری سریع در WebView2.
+- هزینه: مدیریت دستی DOM؛ با helperهای امن `dom.js` و رندرکننده‌های مستقل جبران شده است.
+
+### ADR-003: ذخیره‌سازی Native به‌جای localStorage
+
+- داده در LocalAppData و جدا از پوشه نصب.
+- ذخیره اتمیک، backup rotation، قرنطینه و سقف اندازه.
+- مرورگر fallback فقط برای تست/Portable وب است و در Host استفاده نمی‌شود.
+
+### ADR-004: تقویم جلالی و هجری در JavaScript
+
+- جلالی با الگوریتم قطعی و تست‌شده روی بازه ۱۶۰۰–۲۴۰۰ میلادی.
+- هجری: Umm al-Qura وقتی ICU در دسترس است؛ محاسبه جدولی به‌عنوان fallback با تنظیم ±۲ روز.
+- هجری observational است؛ هیچ ادعای قطعیت مذهبی نمی‌شود و منبع/روش در UI نمایش داده می‌شود.
+
+### ADR-005: تعطیلات به‌صورت داده نسخه‌دار
+
+- هر dataset: `id`, `version`, `provider`, `sourceUrl`, `license`, `retrievedAt`, `effectiveYears`, `notesFa`.
+- تعطیلات رسمی از مناسبت‌های بین‌المللی جدا هستند.
+- برای کشورهای بدون dataset کامل، فقط observances نمایش داده می‌شود و UI صریحاً می‌گوید پوشش کامل نیست.
+
+---
+
+## ۳. مدل داده
+
+`storage.js` قرارداد نسخه ۳ را تعریف می‌کند:
+
+- `schemaVersion: 3`
+- `preferences`
+- `notes` (کلید جلالی)
+- `events[]`
+- `tasks[]`
+- `categories[]`
+- `calendars[]`
+- `holidays` (overrides)
+- `meta`
+
+`normalizeEvent` و `normalizeTask` مقادیر پیش‌فرض، UID، timestamp و اعتبارسنجی را اعمال می‌کنند. `upgradeData` مهاجرت v2→v3 را idempotent انجام می‌دهد. `validateData` قبل از ذخیره اجرا می‌شود.
+
+---
+
+## ۴. موتور تقویم
+
+### `civil.js`
+
+- تبدیل Gregorian ↔ JDN، ISO ↔ JDN.
+- محاسبه روز هفته، شماره هفته ISO، روزهای ماه، کبیسه.
+- عملیات تاریخ بدون وابستگی به `Date` محلی.
+
+### `jalali.js`
+
+- تبدیل JDN ↔ Jalali با الگوریتم قطعی.
+- fixtures طلایی: نوروز، تاریخ‌های تاریخی، بازه ۱۶۰۰–۲۴۰۰.
+- مقایسه با ICU در بازه ۱۹۰۰–۲۱۰۰.
+
+### `hijri.js`
+
+- Umm al-Qura از `Intl.DateTimeFormat` وقتی در دسترس است.
+- محاسبه جدولی (arithmetic) به‌عنوان fallback.
+- `normalizeOptions` برای provider و adjustment.
+- اعتبارسنجی metadata.
+
+### `timezone.js`
+
+- تبدیل زمان دیواری به instant با `Intl.DateTimeFormat` و منطقه IANA.
+- تشخیص gap (بهار) و overlap (پاییز) و گزارش به‌جای حدس.
+- پشتیبانی از منطقه‌های نیم‌ساعته/DST غیرمعمول.
+
+### `recurrence.js`
+
+- `parseRRule` / `buildRRule` / `expandOccurrences`.
+- پشتیبانی `FREQ`, `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, `BYMONTH`, `BYMONTHDAY`, `WKST`.
+- `EXDATE`, `RDATE`, `RECURRENCE-ID` override.
+- سقف تعداد رخداد برای جلوگیری از انفجار محاسباتی.
+
+### `ics.js`
+
+- unfold خطوط، unescape، parse/serialize.
+- پشتیبانی `VEVENT`, `VTODO`, `VALARM`, `RRULE`, `EXDATE`, `RDATE`, `RECURRENCE-ID`.
+- گزارش `unsupportedProperties` و `errors` بدون دور ریختن بی‌صدا.
+
+### `holidays.js`
+
+- سرویس dataset با cache و override کاربر.
+- `entriesForISO` با فیلتر کشور/دسته/سال.
+- `coverage(country)` وضعیت پوشش را صریح برمی‌گرداند.
+- `metadata()` برای نمایش منبع/مجوز/نسخه.
+
+---
+
+## ۵. پل Native ↔ Web
+
+### قالب پیام
+
+```json
+{ "protocol": 1, "action": "save", "requestId": "req_...", "reason": "change", "data": { } }
+```
+
+### قواعد امنیتی
+
+- فقط پیام‌های document با origin `https://shavin.local` پذیرفته می‌شوند.
+- `protocol` باید ۱ باشد.
+- `action` در allowlist و حداکثر ۳۲ کاراکتر.
+- کل پیام حداکثر ۶ مگابایت (سقف سند ۵ مگابایت + envelope).
+- JSON با max depth 32/64 parse می‌شود.
+- ناوبری به هر origin دیگری مسدود است.
+- پنجره جدید، permission، download و devtools غیرفعال‌اند.
+- دیالوگ فایل فقط از طریق Native و با محدودیت ۵ مگابایت.
+- داده ورودی (`.ics`, JSON, dataset) به‌عنوان ورودی غیرقابل‌اعتماد اعتبارسنجی می‌شود.
+- CSP: `default-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'none'`.
+
+### پاسخ‌ها
+
+Native پاسخ را با `window.ShavinHost.hostEvent({requestId, ...})` برمی‌گرداند. `bridge.js` درخواست‌های هم‌زمان را با `requestId` و timeout مدیریت می‌کند.
+
+---
+
+## ۶. چرخه ذخیره
+
+1. تغییر در UI → `scheduleSave()` با debounce ۳۵۰ms.
+2. `serializeData` + `validateData`.
+3. `postMessage({action:'save', data, reason})`.
+4. Native: `DataShapeValidator` → `DataFileStore.SaveAsync`.
+5. پاسخ `saveConfirmed(ok, info)`.
+6. UI وضعیت «ذخیره شد» یا خطا را نشان می‌دهد.
+
+مهاجرت: اولین ذخیره با `reason='migration'` و پشتیبان `pre-migration`.
+
+---
+
+## ۷. چرخه یادآور
+
+- هر ۶۰ ثانیه، رخدادهای بازه دیروز تا فردا بررسی می‌شوند.
+- زمان شروع با منطقه رویداد به instant تبدیل می‌شود.
+- `fireAt = start - minutesBefore`.
+- کلید یکتا در `meta.firedReminders` ذخیره می‌شود تا پس از restart تکرار نشود.
+- نوتیفیکیشن از Native/Tray نمایش داده می‌شود.
+- پنجره ۲۴ ساعته برای یادآورهای ازدست‌رفته.
+
+---
+
+## ۸. چرخه پنجره
+
+- Dock: ۷۲×۷۲، بدون فعال‌سازی، Topmost.
+- Popup: ۴۰۰×۶۵۰، بالای Dock، با از دست دادن فوکوس بسته می‌شود (مگر modal باز باشد).
+- Full: ۱۱۰۰×۷۸۰، مرکز مانیتور، قابل تغییر اندازه.
+- جای‌گذاری با `Screen.FromHandle` و تبدیل DPI.
+- Region گرد با `CreateRoundRectRgn`.
+- Acrylic/DWM best-effort؛ در صورت پشتیبانی نشدن، پس‌زمینه جایگزین.
+
+---
+
+## ۹. تست‌پذیری
+
+- موتور تقویم بدون DOM تست می‌شود (`node --test`).
+- Core دات‌نت با xUnit و فایل‌های موقت تست می‌شود.
+- UI با Playwright در Chromium و با mock پل Host تست می‌شود.
+- رفتار واقعی WPF/WebView2 نیازمند Windows است و در چک‌لیست جداگانه آمده است.
+
+---
+
+## ۱۰. ساخت
+
+```bash
+# JS
+node --test tests-js/*.test.js
+
+# .NET
+dotnet test src/ShavinCalendar.Core.Tests
+dotnet publish src/ShavinCalendar.App -c Release -r win-x64 --self-contained true
+
+# Installer
+makensis installer/ShavinCalendar.nsi
+```
+
+جزئیات در `DEVELOPER_GUIDE_FA.md`.
