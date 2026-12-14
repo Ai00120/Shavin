@@ -1,0 +1,70 @@
+{
+  "package": "Shavin Master Roadmap and Engineering Governance Pack",
+  "document_version": "1.0",
+  "baseline_repo": "Ai00120/Shavin",
+  "baseline_branch": "main",
+  "baseline_commit": "2f42a97f5b1e5aedf5a1815665b55287c78787cf",
+  "publication_branch": "docs/master-roadmap-2026-12-14",
+  "repository_path": "docs/roadmap/Shavin_Master_Roadmap_FA/",
+  "prompt_count": 50,
+  "phase_prompt_counts": {
+    "P1": 5,
+    "P2": 6,
+    "P3": 6,
+    "P4": 8,
+    "P5": 6,
+    "P6": 6,
+    "P7": 5,
+    "P8": 8
+  },
+  "traceability_requirement_count": 67,
+  "generated_files": [
+    {
+      "name": "00_README_FA.md",
+      "bytes": 3229,
+      "sha256": "e587d3504f8b54fb34d98e6862affada11da11c58bff029c801a3eaa249f6eeb"
+    },
+    {
+      "name": "01_MASTER_ROADMAP_FA.md",
+      "bytes": 24704,
+      "sha256": "a56b3cbecfea35943668a0568ae2c617af5840c41f8eaaaac028a8c4a9801238"
+    },
+    {
+      "name": "02_PROMPT_BACKLOG_FA.md",
+      "bytes": 62577,
+      "sha256": "2b142ff2fb522cb1c8660f6db3db38291e7fe0188ba01b716c5977f0f81a6c6a"
+    },
+    {
+      "name": "03_REQUIREMENTS_TRACEABILITY_FA.md",
+      "bytes": 12391,
+      "sha256": "80825157cae5b70178e0cb5a7ea315f070e110c34d2a855df418476911742511"
+    },
+    {
+      "name": "04_REPOSITORY_BASELINE_AUDIT_FA.md",
+      "bytes": 6094,
+      "sha256": "721e956f6860c069f84bfbf0d8140db11abb984833a885ded69b604eb97bb400"
+    },
+    {
+      "name": "05_ACCEPTANCE_AND_TEST_PLAN_FA.md",
+      "bytes": 8501,
+      "sha256": "4c27b16f5b5c896f1a4a9997114021b6e3a3ebc82784b909bde2ee6fe2f08907"
+    },
+    {
+      "name": "06_DECISIONS_RISKS_OPEN_ITEMS_FA.md",
+      "bytes": 7373,
+      "sha256": "90494e96c30645801593d9c885d739d0362d97359a1d2a866af4ee30b0a28985"
+    },
+    {
+      "name": "07_PROMPT_EXECUTION_TEMPLATE_FA.md",
+      "bytes": 3584,
+      "sha256": "3190f92da6668f8a60f67b2e83c0a0d1417487323a90b72ca52296ec03f01370"
+    },
+    {
+      "name": "08_TRACEABILITY_MATRIX.csv",
+      "bytes": 12202,
+      "sha256": "0b15e18b60fbd6076a7f6391c5adb28376e05f058085ca85e7b7269c4f2b5028"
+    }
+  ],
+  "package_file_count": 11,
+  "checksum_policy": "SHA256SUMS.txt covers all payload files including this manifest; the checksum file does not hash itself."
+}
