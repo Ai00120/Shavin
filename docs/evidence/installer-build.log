@@ -1,0 +1,688 @@
+MakeNSIS v3.11-1 - Copyright 1999-2025 Contributors
+See the file COPYING for license details.
+Credits can be found in the Users Manual.
+
+Processing config: /etc/nsisconf.nsh
+Processing default plugins: "/usr/share/nsis/Plugins/x86-unicode/*.dll"
+ + AdvSplash::show
+ + Banner::destroy
+ + Banner::getWindow
+ + Banner::show
+ + BgImage::AddImage
+ + BgImage::AddText
+ + BgImage::Clear
+ + BgImage::Destroy
+ + BgImage::Redraw
+ + BgImage::SetBg
+ + BgImage::SetReturn
+ + BgImage::Sound
+ + Dialer::AttemptConnect
+ + Dialer::AutodialHangup
+ + Dialer::AutodialOnline
+ + Dialer::AutodialUnattended
+ + Dialer::GetConnectedState
+ + InstallOptions::dialog
+ + InstallOptions::initDialog
+ + InstallOptions::make_unicode
+ + InstallOptions::show
+ + LangDLL::LangDialog
+ + Math::Script
+ + NSISdl::download
+ + NSISdl::download_quiet
+ + Splash::show
+ + StartMenu::Init
+ + StartMenu::Select
+ + StartMenu::Show
+ + System::Alloc
+ + System::Call
+ + System::Copy
+ + System::Free
+ + System::Get
+ + System::Int64Op
+ + System::Store
+ + System::StrAlloc
+ + TypeLib::GetLibVersion
+ + TypeLib::Register
+ + TypeLib::UnRegister
+ + UserInfo::GetAccountType
+ + UserInfo::GetName
+ + UserInfo::GetOriginalAccountType
+ + VPatch::GetFileCRC32
+ + VPatch::GetFileMD5
+ + VPatch::vpatchfile
+ + nsDialogs::Create
+ + nsDialogs::CreateControl
+ + nsDialogs::CreateItem
+ + nsDialogs::CreateTimer
+ + nsDialogs::GetUserData
+ + nsDialogs::KillTimer
+ + nsDialogs::OnBack
+ + nsDialogs::OnChange
+ + nsDialogs::OnClick
+ + nsDialogs::OnNotify
+ + nsDialogs::SelectFileDialog
+ + nsDialogs::SelectFolderDialog
+ + nsDialogs::SetRTL
+ + nsDialogs::SetUserData
+ + nsDialogs::Show
+ + nsExec::Exec
+ + nsExec::ExecToLog
+ + nsExec::ExecToStack
+
+!define: "MUI_INSERT_NSISCONF"=""
+
+Changing directory to: "/workspace/project/installer"
+
+Processing script file: "installer/ShavinCalendar.nsi" (UTF8)
+Unicode: true
+Processing default plugins: "/usr/share/nsis/Plugins/x86-unicode/*.dll"
+
+SetCompressor: /SOLID lzma
+!include: "/usr/share/nsis/Include/MUI2.nsh" (UTF8)
+!include: "/usr/share/nsis/Contrib/Modern UI 2/MUI2.nsh" (UTF8)
+NSIS Modern User Interface version 2.1 - Copyright 2002-2025 Joost Verburg (/usr/share/nsis/Contrib/Modern UI 2/MUI2.nsh:14)
+!include: closed: "/usr/share/nsis/Contrib/Modern UI 2/MUI2.nsh"
+!include: closed: "/usr/share/nsis/Include/MUI2.nsh"
+!include: "/usr/share/nsis/Include/LogicLib.nsh" (UTF8)
+!include: closed: "/usr/share/nsis/Include/LogicLib.nsh"
+!include: "/usr/share/nsis/Include/FileFunc.nsh" (UTF8)
+!include: closed: "/usr/share/nsis/Include/FileFunc.nsh"
+!include: "/usr/share/nsis/Include/x64.nsh" (UTF8)
+!define: "___X64__NSH___"=""
+!include: "/usr/share/nsis/Include/LogicLib.nsh" (UTF8)
+!include: closed: "/usr/share/nsis/Include/LogicLib.nsh"
+!define: "IsWow64"=""" IsWow64 """
+!define: "RunningX64"=""" RunningX64 """
+!define: "GetNativeMachineArchitecture"="!insertmacro GetNativeMachineArchitecture "
+!define: "IsNativeMachineArchitecture"=""" IsNativeMachineArchitecture "
+!define: "IsNativeIA32"=""" IsNativeMachineArchitecture  332"
+!define: "IsNativeAMD64"=""" IsNativeMachineArchitecture  34404"
+!define: "IsNativeARM64"=""" IsNativeMachineArchitecture  43620"
+!define: "DisableX64FSRedirection"="!insertmacro DisableX64FSRedirection"
+!define: "EnableX64FSRedirection"="!insertmacro EnableX64FSRedirection"
+!include: closed: "/usr/share/nsis/Include/x64.nsh"
+!define: "APP_NAME"="Shavin Calendar"
+!define: "APP_VERSION"="4.0.0-preview.1"
+!define: "APP_EXE"="ShavinCalendar.exe"
+!define: "APP_PUBLISHER"="Shavin Calendar"
+!define: "APP_REG"="Software\ShavinCalendar"
+!define: "UNINST_REG"="Software\Microsoft\Windows\CurrentVersion\Uninstall\ShavinCalendar"
+!define: "WEBVIEW2_GUID"="{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+Name: "Shavin Calendar 4.0.0-preview.1"
+OutFile: "..\artifacts\installer\ShavinCalendar-4.0.0-preview.1-Setup.exe"
+InstallDir: "$LOCALAPPDATA\Programs\ShavinCalendar"
+InstallRegKey: "HKCU\Software\ShavinCalendar\InstallDir"
+BrandingText: "Shavin Calendar 4.0.0-preview.1 — unsigned preview"
+ShowInstDetails: show
+ShowUninstDetails: show
+VIAddVersionKey: "ProductName" "Shavin Calendar"
+VIAddVersionKey: "ProductVersion" "4.0.0-preview.1"
+VIAddVersionKey: "CompanyName" "Shavin Calendar"
+VIAddVersionKey: "FileDescription" "Shavin Calendar installer"
+VIAddVersionKey: "FileVersion" "4.0.0-preview.1"
+VIAddVersionKey: "LegalCopyright" "Copyright Shavin Calendar contributors"
+VIAddVersionKey: "Comments" "Unsigned developer preview. See RELEASE_NOTES_FA.md."
+!define: "MUI_ICON"="..\src\ShavinCalendar.App\Web\assets\app.ico"
+!define: "MUI_UNICON"="..\src\ShavinCalendar.App\Web\assets\app.ico"
+!define: "MUI_ABORTWARNING"=""
+!define: "MUI_FINISHPAGE_RUN"="$INSTDIR\ShavinCalendar.exe"
+!define: "MUI_FINISHPAGE_RUN_TEXT"="Run Shavin Calendar"
+!define: "MUI_FINISHPAGE_SHOWREADME"="$INSTDIR\docs\README_FA.md"
+!define: "MUI_FINISHPAGE_SHOWREADME_TEXT"="Open the Persian README"
+!define: "MUI_FINISHPAGE_SHOWREADME_NOTCHECKED"=""
+!insertmacro: MUI_PAGE_WELCOME
+!insertmacro: end of MUI_PAGE_WELCOME
+!insertmacro: MUI_PAGE_COMPONENTS
+!insertmacro: end of MUI_PAGE_COMPONENTS
+!insertmacro: MUI_PAGE_DIRECTORY
+!insertmacro: end of MUI_PAGE_DIRECTORY
+!insertmacro: MUI_PAGE_INSTFILES
+!insertmacro: end of MUI_PAGE_INSTFILES
+!insertmacro: MUI_PAGE_FINISH
+!insertmacro: end of MUI_PAGE_FINISH
+!insertmacro: MUI_UNPAGE_CONFIRM
+!insertmacro: end of MUI_UNPAGE_CONFIRM
+!insertmacro: MUI_UNPAGE_INSTFILES
+!insertmacro: end of MUI_UNPAGE_INSTFILES
+!insertmacro: MUI_LANGUAGE
+!insertmacro: end of MUI_LANGUAGE
+!insertmacro: MUI_LANGUAGE
+!insertmacro: end of MUI_LANGUAGE
+LangString: "DESC_SecApp" 1065 "برنامه اصلی، فونت مجاز، داده‌های تعطیلات و مستندات."
+LangString: "DESC_SecApp" 1033 "Application, licensed font, holiday datasets and documentation."
+LangString: "DESC_SecStartup" 1065 "اجرای تقویم شاوین هنگام ورود به ویندوز (قابل تغییر در تنظیمات برنامه)."
+LangString: "DESC_SecStartup" 1033 "Start Shavin Calendar when you sign in (also configurable in the app)."
+Function: "CheckWebView2"
+StrCpy $1 "0" () ()
+SetRegView: 64
+ReadRegStr $0 HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}\pv
+!insertmacro: _If
+!insertmacro: end of _If
+StrCpy $1 "1" () ()
+Return
+!insertmacro: _EndIf
+!insertmacro: end of _EndIf
+ReadRegStr $0 HKCU\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}\pv
+!insertmacro: _If
+!insertmacro: end of _If
+StrCpy $1 "1" () ()
+Return
+!insertmacro: _EndIf
+!insertmacro: end of _EndIf
+SetRegView: 32
+ReadRegStr $0 HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}\pv
+!insertmacro: _If
+!insertmacro: end of _If
+StrCpy $1 "1" () ()
+Return
+!insertmacro: _EndIf
+!insertmacro: end of _EndIf
+ReadRegStr $0 HKCU\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}\pv
+!insertmacro: _If
+!insertmacro: end of _If
+StrCpy $1 "1" () ()
+!insertmacro: _EndIf
+!insertmacro: end of _EndIf
+FunctionEnd
+Function: ".onInit"
+SetShellVarContext: current
+SetRegView: 64
+StrCpy $2 "not-needed" () ()
+Call "CheckWebView2"
+!insertmacro: _If
+!insertmacro: end of _If
+Goto: webview_ready
+!insertmacro: _EndIf
+!insertmacro: end of _EndIf
+IfSilent ?webview_silent:webview_prompt
+MessageBox: 36: "Microsoft Edge WebView2 Runtime is required.
+
+Install it now? This downloads the official Microsoft Evergreen bootstrapper and requires an internet connection." (on IDYES goto webview_install)
+InitPluginsDir
+File: "MicrosoftEdgeWebView2Setup.exe"->"$PLUGINSDIR\MicrosoftEdgeWebView2Setup.exe" 1993952 bytes
+DetailPrint: "Installing Microsoft Edge WebView2 Runtime..."
+ExecWait: ""$PLUGINSDIR\MicrosoftEdgeWebView2Setup.exe" /silent /install" (->$0)
+StrCpy $2 "$0" () ()
+DetailPrint: "WebView2 bootstrapper exit code: $2"
+Call "CheckWebView2"
+!insertmacro: _If
+!insertmacro: end of _If
+Goto: webview_ready
+!insertmacro: _EndIf
+!insertmacro: end of _EndIf
+MessageBox: 16: "WebView2 Runtime installation did not complete.
+Install it manually from https://developer.microsoft.com/microsoft-edge/webview2/ and run Setup again."
+Abort: ""
+MessageBox: 16: "WebView2 Runtime is missing; silent installation aborted. Install the runtime first."
+Abort: ""
+Abort: ""
+File: "nsExec.dll"->"$PLUGINSDIR\nsExec.dll" 11264 bytes
+Plugin command: Exec "$INSTDIR\ShavinCalendar.exe" --quit
+Sleep: 1200 ms
+Plugin command: Exec taskkill /IM ShavinCalendar.exe /F
+FunctionEnd
+Section: "Shavin Calendar" ->(SecApp)
+SectionIn: [RO] 
+SetOutPath: "$INSTDIR"
+FileOpen: $INSTDIR\install.log as w -> $9
+FileWrite: Shavin Calendar 4.0.0-preview.1 install log
+->$9
+FileWrite: InstallDir: $INSTDIR
+->$9
+FileWrite: WebView2 registry check: $1
+->$9
+FileWrite: WebView2 bootstrapper exit code: $2
+->$9
+FileClose: $9
+SetOverwrite: on
+File: "Accessibility.dll" 20776 bytes
+File: "D3DCompiler_47_cor3.dll" 4741488 bytes
+File: "DirectWriteForwarder.dll" 509736 bytes
+File: "Microsoft.CSharp.dll" 980816 bytes
+File: "Microsoft.DiaSymReader.Native.amd64.dll" 2387256 bytes
+File: "Microsoft.VisualBasic.Core.dll" 1193808 bytes
+File: "Microsoft.VisualBasic.Forms.dll" 247592 bytes
+File: "Microsoft.VisualBasic.dll" 18728 bytes
+File: "Microsoft.Web.WebView2.Core.dll" 703328 bytes
+File: "Microsoft.Web.WebView2.Core.xml" 634507 bytes
+File: "Microsoft.Web.WebView2.WinForms.dll" 39264 bytes
+File: "Microsoft.Web.WebView2.WinForms.xml" 41869 bytes
+File: "Microsoft.Web.WebView2.Wpf.dll" 87392 bytes
+File: "Microsoft.Web.WebView2.Wpf.xml" 143649 bytes
+File: "Microsoft.Win32.Primitives.dll" 15696 bytes
+File: "Microsoft.Win32.Registry.AccessControl.dll" 34600 bytes
+File: "Microsoft.Win32.Registry.dll" 116520 bytes
+File: "Microsoft.Win32.SystemEvents.dll" 116520 bytes
+File: "Microsoft.Windows.SDK.NET.dll" 23637048 bytes
+File: "PenImc_cor3.dll" 157992 bytes
+File: "PresentationCore.dll" 8324944 bytes
+File: "PresentationFramework-SystemCore.dll" 38736 bytes
+File: "PresentationFramework-SystemData.dll" 34640 bytes
+File: "PresentationFramework-SystemDrawing.dll" 34640 bytes
+File: "PresentationFramework-SystemXml.dll" 34600 bytes
+File: "PresentationFramework-SystemXmlLinq.dll" 30504 bytes
+File: "PresentationFramework.Aero.dll" 440104 bytes
+File: "PresentationFramework.Aero2.dll" 444240 bytes
+File: "PresentationFramework.AeroLite.dll" 239400 bytes
+File: "PresentationFramework.Classic.dll" 272208 bytes
+File: "PresentationFramework.Fluent.dll" 980776 bytes
+File: "PresentationFramework.Luna.dll" 669480 bytes
+File: "PresentationFramework.Royale.dll" 333608 bytes
+File: "PresentationFramework.dll" 15824680 bytes
+File: "PresentationNative_cor3.dll" 1235240 bytes
+File: "PresentationUI.dll" 1259304 bytes
+File: "ReachFramework.dll" 1578792 bytes
+File: "ShavinCalendar.Core.dll" 36864 bytes
+File: "ShavinCalendar.deps.json" 38944 bytes
+File: "ShavinCalendar.dll" 76800 bytes
+File: "ShavinCalendar.exe" 168448 bytes
+File: "ShavinCalendar.runtimeconfig.json" 510 bytes
+File: "System.AppContext.dll" 15184 bytes
+File: "System.Buffers.dll" 15144 bytes
+File: "System.CodeDom.dll" 477008 bytes
+File: "System.Collections.Concurrent.dll" 231208 bytes
+File: "System.Collections.Immutable.dll" 976720 bytes
+File: "System.Collections.NonGeneric.dll" 104232 bytes
+File: "System.Collections.Specialized.dll" 104232 bytes
+File: "System.Collections.dll" 296744 bytes
+File: "System.ComponentModel.Annotations.dll" 198480 bytes
+File: "System.ComponentModel.DataAnnotations.dll" 16680 bytes
+File: "System.ComponentModel.EventBasedAsync.dll" 46888 bytes
+File: "System.ComponentModel.Primitives.dll" 79656 bytes
+File: "System.ComponentModel.TypeConverter.dll" 767784 bytes
+File: "System.ComponentModel.dll" 30504 bytes
+File: "System.Configuration.ConfigurationManager.dll" 1046352 bytes
+File: "System.Configuration.dll" 19280 bytes
+File: "System.Console.dll" 169768 bytes
+File: "System.Core.dll" 23376 bytes
+File: "System.Data.Common.dll" 2770768 bytes
+File: "System.Data.DataSetExtensions.dll" 15656 bytes
+File: "System.Data.dll" 25384 bytes
+File: "System.Design.dll" 23336 bytes
+File: "System.Diagnostics.Contracts.dll" 16208 bytes
+File: "System.Diagnostics.Debug.dll" 15656 bytes
+File: "System.Diagnostics.DiagnosticSource.dll" 501584 bytes
+File: "System.Diagnostics.EventLog.Messages.dll" 800552 bytes
+File: "System.Diagnostics.EventLog.dll" 366376 bytes
+File: "System.Diagnostics.FileVersionInfo.dll" 46888 bytes
+File: "System.Diagnostics.PerformanceCounter.dll" 300840 bytes
+File: "System.Diagnostics.Process.dll" 329512 bytes
+File: "System.Diagnostics.StackTrace.dll" 46888 bytes
+File: "System.Diagnostics.TextWriterTraceListener.dll" 67368 bytes
+File: "System.Diagnostics.Tools.dll" 15184 bytes
+File: "System.Diagnostics.TraceSource.dll" 141096 bytes
+File: "System.Diagnostics.Tracing.dll" 16208 bytes
+File: "System.DirectoryServices.dll" 1021736 bytes
+File: "System.Drawing.Common.dll" 923432 bytes
+File: "System.Drawing.Design.dll" 15656 bytes
+File: "System.Drawing.Primitives.dll" 132904 bytes
+File: "System.Drawing.dll" 20776 bytes
+File: "System.Dynamic.Runtime.dll" 16168 bytes
+File: "System.Formats.Asn1.dll" 239400 bytes
+File: "System.Formats.Nrbf.dll" 137000 bytes
+File: "System.Formats.Tar.dll" 288592 bytes
+File: "System.Globalization.Calendars.dll" 15696 bytes
+File: "System.Globalization.Extensions.dll" 15144 bytes
+File: "System.Globalization.dll" 15696 bytes
+File: "System.IO.Compression.Brotli.dll" 83752 bytes
+File: "System.IO.Compression.FileSystem.dll" 15144 bytes
+File: "System.IO.Compression.Native.dll" 937256 bytes
+File: "System.IO.Compression.ZipFile.dll" 100136 bytes
+File: "System.IO.Compression.dll" 419624 bytes
+File: "System.IO.FileSystem.AccessControl.dll" 104232 bytes
+File: "System.IO.FileSystem.DriveInfo.dll" 55080 bytes
+File: "System.IO.FileSystem.Primitives.dll" 15144 bytes
+File: "System.IO.FileSystem.Watcher.dll" 87848 bytes
+File: "System.IO.FileSystem.dll" 15656 bytes
+File: "System.IO.IsolatedStorage.dll" 87848 bytes
+File: "System.IO.MemoryMappedFiles.dll" 83752 bytes
+File: "System.IO.Packaging.dll" 321320 bytes
+File: "System.IO.Pipelines.dll" 190248 bytes
+File: "System.IO.Pipes.AccessControl.dll" 15656 bytes
+File: "System.IO.Pipes.dll" 165672 bytes
+File: "System.IO.UnmanagedMemoryStream.dll" 15656 bytes
+File: "System.IO.dll" 15656 bytes
+File: "System.Linq.AsyncEnumerable.dll" 1292072 bytes
+File: "System.Linq.Expressions.dll" 3639080 bytes
+File: "System.Linq.Parallel.dll" 776016 bytes
+File: "System.Linq.Queryable.dll" 182056 bytes
+File: "System.Linq.dll" 698152 bytes
+File: "System.Memory.dll" 161576 bytes
+File: "System.Net.Http.Json.dll" 128808 bytes
+File: "System.Net.Http.dll" 1746728 bytes
+File: "System.Net.HttpListener.dll" 534312 bytes
+File: "System.Net.Mail.dll" 481104 bytes
+File: "System.Net.NameResolution.dll" 124712 bytes
+File: "System.Net.NetworkInformation.dll" 157480 bytes
+File: "System.Net.Ping.dll" 91984 bytes
+File: "System.Net.Primitives.dll" 210728 bytes
+File: "System.Net.Quic.dll" 358184 bytes
+File: "System.Net.Requests.dll" 374568 bytes
+File: "System.Net.Security.dll" 665384 bytes
+File: "System.Net.ServerSentEvents.dll" 83752 bytes
+File: "System.Net.ServicePoint.dll" 15144 bytes
+File: "System.Net.Sockets.dll" 530216 bytes
+File: "System.Net.WebClient.dll" 165672 bytes
+File: "System.Net.WebHeaderCollection.dll" 63272 bytes
+File: "System.Net.WebProxy.dll" 42792 bytes
+File: "System.Net.WebSockets.Client.dll" 104272 bytes
+File: "System.Net.WebSockets.dll" 243496 bytes
+File: "System.Net.dll" 17192 bytes
+File: "System.Numerics.Vectors.dll" 15656 bytes
+File: "System.Numerics.dll" 15144 bytes
+File: "System.ObjectModel.dll" 79656 bytes
+File: "System.Printing.dll" 968488 bytes
+File: "System.Private.CoreLib.dll" 16033616 bytes
+File: "System.Private.DataContractSerialization.dll" 2062120 bytes
+File: "System.Private.Uri.dll" 255784 bytes
+File: "System.Private.Windows.Core.dll" 1910608 bytes
+File: "System.Private.Windows.GdiPlus.dll" 427816 bytes
+File: "System.Private.Xml.Linq.dll" 390992 bytes
+File: "System.Private.Xml.dll" 7788328 bytes
+File: "System.Reflection.DispatchProxy.dll" 75560 bytes
+File: "System.Reflection.Emit.ILGeneration.dll" 15696 bytes
+File: "System.Reflection.Emit.Lightweight.dll" 15656 bytes
+File: "System.Reflection.Emit.dll" 309072 bytes
+File: "System.Reflection.Extensions.dll" 15144 bytes
+File: "System.Reflection.Metadata.dll" 1156904 bytes
+File: "System.Reflection.Primitives.dll" 15656 bytes
+File: "System.Reflection.TypeExtensions.dll" 42792 bytes
+File: "System.Reflection.dll" 16168 bytes
+File: "System.Resources.Extensions.dll" 194384 bytes
+File: "System.Resources.Reader.dll" 15144 bytes
+File: "System.Resources.ResourceManager.dll" 15656 bytes
+File: "System.Resources.Writer.dll" 50984 bytes
+File: "System.Runtime.CompilerServices.Unsafe.dll" 15184 bytes
+File: "System.Runtime.CompilerServices.VisualC.dll" 30544 bytes
+File: "System.Runtime.Extensions.dll" 17704 bytes
+File: "System.Runtime.Handles.dll" 15696 bytes
+File: "System.Runtime.InteropServices.JavaScript.dll" 51024 bytes
+File: "System.Runtime.InteropServices.RuntimeInformation.dll" 15656 bytes
+File: "System.Runtime.InteropServices.dll" 112424 bytes
+File: "System.Runtime.Intrinsics.dll" 17192 bytes
+File: "System.Runtime.Loader.dll" 15656 bytes
+File: "System.Runtime.Numerics.dll" 354088 bytes
+File: "System.Runtime.Serialization.Formatters.dll" 124712 bytes
+File: "System.Runtime.Serialization.Json.dll" 15656 bytes
+File: "System.Runtime.Serialization.Primitives.dll" 38696 bytes
+File: "System.Runtime.Serialization.Xml.dll" 16680 bytes
+File: "System.Runtime.Serialization.dll" 17192 bytes
+File: "System.Runtime.dll" 44840 bytes
+File: "System.Security.AccessControl.dll" 227112 bytes
+File: "System.Security.Claims.dll" 100136 bytes
+File: "System.Security.Cryptography.Algorithms.dll" 17192 bytes
+File: "System.Security.Cryptography.Cng.dll" 16168 bytes
+File: "System.Security.Cryptography.Csp.dll" 16168 bytes
+File: "System.Security.Cryptography.Encoding.dll" 15656 bytes
+File: "System.Security.Cryptography.OpenSsl.dll" 15656 bytes
+File: "System.Security.Cryptography.Pkcs.dll" 767824 bytes
+File: "System.Security.Cryptography.Primitives.dll" 15656 bytes
+File: "System.Security.Cryptography.ProtectedData.dll" 59216 bytes
+File: "System.Security.Cryptography.X509Certificates.dll" 16680 bytes
+File: "System.Security.Cryptography.Xml.dll" 472872 bytes
+File: "System.Security.Cryptography.dll" 2549544 bytes
+File: "System.Security.Permissions.dll" 190248 bytes
+File: "System.Security.Principal.Windows.dll" 178000 bytes
+File: "System.Security.Principal.dll" 15144 bytes
+File: "System.Security.SecureString.dll" 15696 bytes
+File: "System.Security.dll" 18216 bytes
+File: "System.ServiceModel.Web.dll" 16680 bytes
+File: "System.ServiceProcess.dll" 15656 bytes
+File: "System.Text.Encoding.CodePages.dll" 861992 bytes
+File: "System.Text.Encoding.Extensions.dll" 15656 bytes
+File: "System.Text.Encoding.dll" 15656 bytes
+File: "System.Text.Encodings.Web.dll" 124712 bytes
+File: "System.Text.Json.dll" 1890088 bytes
+File: "System.Text.RegularExpressions.dll" 1034024 bytes
+File: "System.Threading.AccessControl.dll" 75560 bytes
+File: "System.Threading.Channels.dll" 157480 bytes
+File: "System.Threading.Overlapped.dll" 15656 bytes
+File: "System.Threading.Tasks.Dataflow.dll" 472912 bytes
+File: "System.Threading.Tasks.Extensions.dll" 15656 bytes
+File: "System.Threading.Tasks.Parallel.dll" 132904 bytes
+File: "System.Threading.Tasks.dll" 16680 bytes
+File: "System.Threading.Thread.dll" 15656 bytes
+File: "System.Threading.ThreadPool.dll" 15656 bytes
+File: "System.Threading.Timer.dll" 15184 bytes
+File: "System.Threading.dll" 83752 bytes
+File: "System.Transactions.Local.dll" 640808 bytes
+File: "System.Transactions.dll" 16680 bytes
+File: "System.ValueTuple.dll" 15656 bytes
+File: "System.Web.HttpUtility.dll" 63312 bytes
+File: "System.Web.dll" 15144 bytes
+File: "System.Windows.Controls.Ribbon.dll" 1439528 bytes
+File: "System.Windows.Extensions.dll" 120656 bytes
+File: "System.Windows.Forms.Design.Editors.dll" 16208 bytes
+File: "System.Windows.Forms.Design.dll" 6092584 bytes
+File: "System.Windows.Forms.Primitives.dll" 3622696 bytes
+File: "System.Windows.Forms.dll" 13719336 bytes
+File: "System.Windows.Input.Manipulations.dll" 141096 bytes
+File: "System.Windows.Presentation.dll" 30504 bytes
+File: "System.Windows.Primitives.dll" 386856 bytes
+File: "System.Windows.dll" 15696 bytes
+File: "System.Xaml.dll" 1394472 bytes
+File: "System.Xml.Linq.dll" 15656 bytes
+File: "System.Xml.ReaderWriter.dll" 21800 bytes
+File: "System.Xml.Serialization.dll" 16168 bytes
+File: "System.Xml.XDocument.dll" 15696 bytes
+File: "System.Xml.XPath.XDocument.dll" 30544 bytes
+File: "System.Xml.XPath.dll" 15696 bytes
+File: "System.Xml.XmlDocument.dll" 15696 bytes
+File: "System.Xml.XmlSerializer.dll" 17744 bytes
+File: "System.Xml.dll" 23336 bytes
+File: "System.dll" 50472 bytes
+File: "UIAutomationClient.dll" 407376 bytes
+File: "UIAutomationClientSideProviders.dll" 857896 bytes
+File: "UIAutomationProvider.dll" 63272 bytes
+File: "UIAutomationTypes.dll" 296744 bytes
+File: "WebView2Loader.dll" 195424 bytes
+File: "WinRT.Runtime.dll" 528944 bytes
+File: "WindowsBase.dll" 2176848 bytes
+File: "WindowsFormsIntegration.dll" 214864 bytes
+File: "clretwrc.dll" 317736 bytes
+File: "clrgc.dll" 674600 bytes
+File: "clrgcexp.dll" 712488 bytes
+File: "clrjit.dll" 2096424 bytes
+File: "coreclr.dll" 4614440 bytes
+File: "createdump.exe" 71552 bytes
+File: "hostfxr.dll" 379688 bytes
+File: "hostpolicy.dll" 378704 bytes
+File: "mscordaccore.dll" 1356120 bytes
+File: "mscordaccore_amd64_amd64_10.0.1626.57010.dll" 0/1356120 bytes
+File: "mscordbi.dll" 1237336 bytes
+File: "mscorlib.dll" 59728 bytes
+File: "mscorrc.dll" 133968 bytes
+File: "msquic.dll" 540456 bytes
+File: "netstandard.dll" 100648 bytes
+File: "vcruntime140_cor3.dll" 124544 bytes
+File: "wpfgfx_cor3.dll" 1956648 bytes
+File: Descending to: "../artifacts/publish/win-x64/Web/"
+File: "index.html" 7110 bytes
+File: "style.css" 23698 bytes
+File: Descending to: "../artifacts/publish/win-x64/Web/assets/"
+File: "OFL-Vazirmatn.txt" 4391 bytes
+File: "Vazirmatn-Bold.woff2" 51020 bytes
+File: "Vazirmatn-Medium.woff2" 51128 bytes
+File: "Vazirmatn-Regular.woff2" 50684 bytes
+File: "Vazirmatn-SemiBold.woff2" 51032 bytes
+File: "app.ico" 5459 bytes
+File: Descending to: "../artifacts/publish/win-x64/Web/data/"
+File: Descending to: "../artifacts/publish/win-x64/Web/data/holidays/"
+File: "ir.json" 5244 bytes
+File: "un-observances.json" 1593 bytes
+File: Descending to: "../artifacts/publish/win-x64/Web/js/"
+File: "main.js" 706 bytes
+File: Descending to: "../artifacts/publish/win-x64/Web/js/core/"
+File: "calendar-system.js" 6700 bytes
+File: "civil.js" 3534 bytes
+File: "hijri.js" 6511 bytes
+File: "holidays.js" 5706 bytes
+File: "i18n.js" 14789 bytes
+File: "ics.js" 18342 bytes
+File: "jalali.js" 4975 bytes
+File: "model.js" 9018 bytes
+File: "recurrence.js" 15612 bytes
+File: "storage.js" 10140 bytes
+File: "timezone.js" 4721 bytes
+File: Descending to: "../artifacts/publish/win-x64/Web/js/ui/"
+File: "app.js" 39781 bytes
+File: "bridge.js" 6994 bytes
+File: "dialogs.js" 16359 bytes
+File: "dom.js" 4186 bytes
+File: "settings.js" 11649 bytes
+File: "views.js" 12015 bytes
+File: Descending to: "../artifacts/publish/win-x64/runtimes/"
+File: Descending to: "../artifacts/publish/win-x64/runtimes/win-x64/"
+File: Descending to: "../artifacts/publish/win-x64/runtimes/win-x64/native/"
+File: "WebView2Loader.dll" 0/195424 bytes
+File: Returning to: "../artifacts/publish/win-x64"
+SetOutPath: "$INSTDIR\docs"
+File: "ARCHITECTURE_FA.md" 10782 bytes
+File: "BUILD_STATUS_FA.md" 1985 bytes
+File: "CHANGELOG_FA.md" 3679 bytes
+File: "DATA_AND_BACKUP_FA.md" 7129 bytes
+File: "DATA_SCHEMA_FA.md" 4118 bytes
+File: "DEVELOPER_GUIDE_FA.md" 5390 bytes
+File: "FEATURE_MATRIX_FA.md" 8004 bytes
+File: "HOLIDAY_DATA_SOURCES_FA.md" 4890 bytes
+File: "ICALENDAR_COMPATIBILITY_FA.md" 2996 bytes
+File: "INSTALLATION_TROUBLESHOOTING_FA.md" 3727 bytes
+File: "INSTALL_FA.md" 7176 bytes
+File: "KNOWN_LIMITATIONS_FA.md" 6984 bytes
+File: "MIGRATION_GUIDE_FA.md" 2849 bytes
+File: "PRIVACY_FA.md" 5910 bytes
+File: "PRIVACY_SECURITY_FA.md" 6899 bytes
+File: "README_FA.md" 13187 bytes
+File: "RELEASE_MANIFEST.json" 3085 bytes
+File: "RELEASE_NOTES_FA.md" 3717 bytes
+File: "SBOM.json" 3254 bytes
+File: "SIGNING_FA.md" 2902 bytes
+File: "TEST_REPORT_FA.md" 9767 bytes
+File: "THIRD_PARTY_NOTICES_FA.md" 2698 bytes
+File: "USER_GUIDE_FA.md" 10707 bytes
+File: "WINDOWS_VALIDATION_CHECKLIST_FA.md" 9961 bytes
+File: Descending to: "../docs/evidence/"
+File: "browser-integration.log" 59 bytes
+File: "dotnet-tests.log" 861 bytes
+File: "host-bridge.log" 41 bytes
+File: "installer-build.log" 24532 bytes
+File: "js-tests.log" 4697 bytes
+File: "portable-build.log" 177 bytes
+File: "publish.log" 538 bytes
+File: Descending to: "../docs/history/"
+File: "README_FA.md" 1222 bytes
+File: "SHAVIN_CALENDAR_3_1_0_STATUS_FA.md" 4587 bytes
+File: "ShavinCalendar_Engineering_Handoff_2026-12-13_FA.md" 81204 bytes
+File: "WINDOWS_VALIDATION_CHECKLIST_FA.md" 2643 bytes
+File: "WORLD_CLASS_PRODUCT_SPEC_FA.md" 24477 bytes
+File: Descending to: "../docs/history/3.0.2/"
+File: "PATCH-NOTES-3.0.2.txt" 261 bytes
+File: "README_FA.md" 1565 bytes
+File: Descending to: "../docs/history/3.1.0/"
+File: "ARCHITECTURE_DECISIONS_FA.md" 3621 bytes
+File: "BASELINE_AND_DELIVERY_STATUS_FA.md" 0/4587 bytes
+File: "ORIGINAL_ENGINEERING_HANDOFF_FA.md" 0/81204 bytes
+File: "PATCH-NOTES-3.1.0.txt" 1800 bytes
+File: "README_FA.md" 4364 bytes
+File: "TECHNICAL_REFERENCE_BASELINE_FA.md" 1920 bytes
+File: "WINDOWS_VALIDATION_CHECKLIST_FA.md" 0/2643 bytes
+File: "WORLD_CLASS_PRODUCT_SPEC_FA.md" 0/24477 bytes
+File: Descending to: "../docs/screenshots/"
+File: "01-full-month-fa-dark.png" 149041 bytes
+File: "02-full-week-fa-dark.png" 121180 bytes
+File: "03-full-day-fa-dark.png" 111525 bytes
+File: "04-full-year-fa-dark.png" 163490 bytes
+File: "05-full-agenda-fa-dark.png" 144495 bytes
+File: "06-full-month-after-create-fa-dark.png" 152850 bytes
+File: "07-settings-fa-dark.png" 138239 bytes
+File: "08-full-month-en-dark.png" 162001 bytes
+File: "09-full-month-en-light.png" 138170 bytes
+File: "10-popup-en-light.png" 65973 bytes
+File: "11-popup-fa-dark.png" 74367 bytes
+File: "12-dock-fa-dark.png" 5938 bytes
+File: Returning to: "../docs"
+SetOutPath: "$INSTDIR\docs\LICENSES"
+File: "OFL-Vazirmatn.txt" 0/4391 bytes
+File: "README_FA.md" 491 bytes
+File: "THIRD_PARTY_NOTICES_FA.md" 0/2698 bytes
+File: Returning to: "../LICENSES"
+SetOutPath: "$INSTDIR\docs"
+File: "VERSION.txt" 281 bytes
+SetOutPath: "$INSTDIR"
+WriteUninstaller: "$INSTDIR\Uninstall.exe"
+CreateDirectory: "$SMPROGRAMS\Shavin Calendar"
+CreateShortcut: "$SMPROGRAMS\Shavin Calendar\Shavin Calendar.lnk"->"$INSTDIR\ShavinCalendar.exe"  icon:$INSTDIR\ShavinCalendar.exe,0, nwd=0, showmode=0x0, hotkey=0x0, comment=
+CreateShortcut: "$SMPROGRAMS\Shavin Calendar\Uninstall Shavin Calendar.lnk"->"$INSTDIR\Uninstall.exe"  icon:,0, nwd=0, showmode=0x0, hotkey=0x0, comment=
+WriteRegStr: HKCU\Software\ShavinCalendar\InstallDir=$INSTDIR
+WriteRegStr: HKCU\Software\ShavinCalendar\Version=4.0.0-preview.1
+WriteRegStr: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShavinCalendar\DisplayName=Shavin Calendar
+WriteRegStr: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShavinCalendar\DisplayVersion=4.0.0-preview.1
+WriteRegStr: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShavinCalendar\Publisher=Shavin Calendar
+WriteRegStr: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShavinCalendar\DisplayIcon=$INSTDIR\ShavinCalendar.exe
+WriteRegStr: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShavinCalendar\InstallLocation=$INSTDIR
+WriteRegStr: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShavinCalendar\UninstallString="$INSTDIR\Uninstall.exe"
+WriteRegStr: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShavinCalendar\QuietUninstallString="$INSTDIR\Uninstall.exe" /S
+WriteRegDWORD: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShavinCalendar\NoModify=1
+WriteRegDWORD: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShavinCalendar\NoRepair=1
+WriteRegDWORD: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShavinCalendar\EstimatedSize=190000
+CreateDirectory: "$LOCALAPPDATA\ShavinCalendar"
+CopyFiles: (silent) "$INSTDIR\install.log" -> "$LOCALAPPDATA\ShavinCalendar\install.log", size=0KB
+SectionEnd
+Section: "Start with Windows" ->(SecStartup)
+WriteRegStr: HKCU\Software\Microsoft\Windows\CurrentVersion\Run\ShavinCalendar="$INSTDIR\ShavinCalendar.exe"
+SectionEnd
+!insertmacro: MUI_FUNCTION_DESCRIPTION_BEGIN
+!insertmacro: end of MUI_FUNCTION_DESCRIPTION_BEGIN
+!insertmacro: MUI_DESCRIPTION_TEXT
+!insertmacro: end of MUI_DESCRIPTION_TEXT
+!insertmacro: MUI_DESCRIPTION_TEXT
+!insertmacro: end of MUI_DESCRIPTION_TEXT
+!insertmacro: MUI_FUNCTION_DESCRIPTION_END
+!insertmacro: end of MUI_FUNCTION_DESCRIPTION_END
+Section: "Uninstall"
+SetShellVarContext: current
+SetRegView: 64
+File: "nsExec.dll"->"$PLUGINSDIR\nsExec.dll" 11264 bytes
+Plugin command: Exec "$INSTDIR\ShavinCalendar.exe" --quit
+Sleep: 1200 ms
+Plugin command: Exec taskkill /IM ShavinCalendar.exe /F
+Delete: "$SMPROGRAMS\Shavin Calendar\Shavin Calendar.lnk"
+Delete: "$SMPROGRAMS\Shavin Calendar\Uninstall Shavin Calendar.lnk"
+RMDir: "$SMPROGRAMS\Shavin Calendar"
+Delete: "$DESKTOP\Shavin Calendar.lnk"
+DeleteRegValue: HKCU\Software\Microsoft\Windows\CurrentVersion\Run\ShavinCalendar
+DeleteRegKey: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShavinCalendar
+DeleteRegKey: HKCU\Software\ShavinCalendar
+IfSilent ?keep_data:
+MessageBox: 36: "User data (calendar, notes, backups and settings) is stored in:
+$LOCALAPPDATA\ShavinCalendar
+
+Delete this data as well?
+Choose No to keep it for a future reinstall." (on IDNO goto keep_data)
+RMDir: /r "$LOCALAPPDATA\ShavinCalendar"
+Delete: "$INSTDIR\install.log"
+RMDir: /r "$INSTDIR"
+SectionEnd
+
+Processed 1 file, writing output (x86-unicode):
+Adding plug-ins initializing function... Done!
+Processing pages... Done!
+Removing unused resources... Done!
+Generating language tables... Done!
+Generating uninstaller... Done!
+
+Output: "/workspace/project/artifacts/installer/ShavinCalendar-4.0.0-preview.1-Setup.exe"
+Install: 5 pages (320 bytes), 2 sections (1 required) (8240 bytes), 896 instructions (25088 bytes), 686 strings (33738 bytes), 2 language tables (684 bytes).
+Uninstall: 2 pages (192 bytes), 1 section (4120 bytes), 92 instructions (2576 bytes), 171 strings (6284 bytes), 2 language tables (508 bytes).
+Datablock optimizer saved 1658 KiB (~0.8%).
+
+Using lzma (compress whole) compression.
+
+EXE header size:              112128 / 102400 bytes
+Install code:                          (64438 bytes)
+Install data:                          (190692240 bytes)
+Uninstall code+data:                   (28803 bytes)
+Compressed data:            57236192 / 190785481 bytes
+CRC (0x31A621D3):                  4 / 4 bytes
+
+Total size:                 57348324 / 190887885 bytes (30.0%)

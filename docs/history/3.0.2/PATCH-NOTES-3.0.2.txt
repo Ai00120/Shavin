@@ -1,0 +1,6 @@
+Shavin Calendar 3.0.2
+Root-cause fix:
+- TargetFramework: net8.0-windows10.0.17763.0
+- SupportedOSPlatformVersion: 10.0.17763.0
+This addresses the missing Microsoft.Windows.SDK.NET assembly required by WebView2CompositionControl.
+No user data files are deleted.

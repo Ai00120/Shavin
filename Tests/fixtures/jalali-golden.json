@@ -1,0 +1,22 @@
+{
+  "source": "Published Iranian (Solar Hijri) Nowruz dates and well-known historical conversions; cross-checked against ICU/CLDR Persian calendar.",
+  "nowruz": [
+    { "gregorian": "2016-03-20", "jalali": { "year": 1395, "month": 1, "day": 1 } },
+    { "gregorian": "2017-03-21", "jalali": { "year": 1396, "month": 1, "day": 1 } },
+    { "gregorian": "2018-03-21", "jalali": { "year": 1397, "month": 1, "day": 1 } },
+    { "gregorian": "2019-03-21", "jalali": { "year": 1398, "month": 1, "day": 1 } },
+    { "gregorian": "2020-03-20", "jalali": { "year": 1399, "month": 1, "day": 1 } },
+    { "gregorian": "2021-03-21", "jalali": { "year": 1400, "month": 1, "day": 1 } },
+    { "gregorian": "2022-03-21", "jalali": { "year": 1401, "month": 1, "day": 1 } },
+    { "gregorian": "2023-03-21", "jalali": { "year": 1402, "month": 1, "day": 1 } },
+    { "gregorian": "2024-03-20", "jalali": { "year": 1403, "month": 1, "day": 1 } },
+    { "gregorian": "2025-03-21", "jalali": { "year": 1404, "month": 1, "day": 1 } },
+    { "gregorian": "2026-03-21", "jalali": { "year": 1405, "month": 1, "day": 1 } }
+  ],
+  "historical": [
+    { "gregorian": "1979-02-11", "jalali": { "year": 1357, "month": 11, "day": 22 } },
+    { "gregorian": "2000-02-29", "jalali": { "year": 1378, "month": 12, "day": 10 } },
+    { "gregorian": "2024-12-21", "jalali": { "year": 1403, "month": 10, "day": 1 } },
+    { "gregorian": "2025-03-20", "jalali": { "year": 1403, "month": 12, "day": 30 } }
+  ]
+}

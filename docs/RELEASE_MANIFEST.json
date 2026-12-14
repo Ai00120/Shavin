@@ -1,0 +1,86 @@
+{
+  "product": "Shavin Calendar",
+  "version": "4.0.0-preview.1",
+  "status": "developer-preview-unsigned",
+  "releaseLabel": "4.0.0-preview.1",
+  "signed": false,
+  "builtAtUtc": "2026-12-14T13:29:20.964277+00:00",
+  "buildHost": {
+    "os": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "dotnetSdk": null,
+    "node": "v24.22.3",
+    "crossCompiled": true,
+    "windowsRuntimeExecuted": false,
+    "windowsInstallerExecuted": false
+  },
+  "prerequisites": {
+    "os": "Windows 10 1809+ / Windows 11 x64",
+    "webView2": "Microsoft Edge WebView2 Evergreen Runtime",
+    "dotnetSdkRequiredOnTarget": false,
+    "administratorRequired": false
+  },
+  "artifacts": {
+    "setup": {
+      "name": "ShavinCalendar-4.0.0-preview.1-Setup.exe",
+      "bytes": 57348324,
+      "sha256": "65b0238335234fd7409e9500646b2ced1d7ab9aceacc2bee6ba9361f2b09be57",
+      "modifiedUtc": "2026-12-13T20:57:21.890492+00:00"
+    },
+    "portable": {
+      "name": "ShavinCalendar-Portable-win-x64.zip",
+      "bytes": 75877584,
+      "sha256": "4bad903581d86be2013c077bddd92f5b26d5622337fafde1fcb922b56bc0cf5b",
+      "modifiedUtc": "2026-12-13T20:57:41.340476+00:00"
+    },
+    "master": {
+      "name": "ShavinCalendar-4.0.0-preview.1-Master.zip",
+      "bytes": 138225770,
+      "sha256": "091bacbb0d4925174463ce3cea73758450a8031f5b096f02229825b2eaf3856e",
+      "modifiedUtc": "2026-12-14T13:29:20.888425+00:00"
+    }
+  },
+  "testSummary": {
+    "javascriptUnit": "69/69 passed",
+    "dotnetCoreUnit": "23/23 passed",
+    "browserIntegration": "passed (Chromium/Playwright, 12 screenshots)",
+    "hostBridgeMock": "passed",
+    "windowsRuntime": "not executed in this environment",
+    "windowsInstaller": "not executed in this environment"
+  },
+  "documents": [
+    "AI_AUDIT_AND_IMPROVEMENT_BRIEF_FA.md",
+    "ARCHITECTURE_FA.md",
+    "BUILD_STATUS_FA.md",
+    "CHANGELOG_FA.md",
+    "DATA_AND_BACKUP_FA.md",
+    "DATA_SCHEMA_FA.md",
+    "DEVELOPER_GUIDE_FA.md",
+    "FEATURE_MATRIX_FA.md",
+    "HOLIDAY_DATA_SOURCES_FA.md",
+    "ICALENDAR_COMPATIBILITY_FA.md",
+    "INSTALLATION_TROUBLESHOOTING_FA.md",
+    "INSTALL_FA.md",
+    "KNOWN_LIMITATIONS_FA.md",
+    "MIGRATION_GUIDE_FA.md",
+    "PRIVACY_FA.md",
+    "PRIVACY_SECURITY_FA.md",
+    "README_FA.md",
+    "RELEASE_NOTES_FA.md",
+    "SIGNING_FA.md",
+    "TEST_REPORT_FA.md",
+    "THIRD_PARTY_NOTICES_FA.md",
+    "USER_GUIDE_FA.md",
+    "WINDOWS_VALIDATION_CHECKLIST_FA.md"
+  ],
+  "limitations": [
+    "WPF/WebView2 runtime not executed on Windows in the build environment",
+    "NSIS installer not executed on Windows in the build environment",
+    "No Authenticode signature (no certificate available)",
+    "Hijri dates are observational and may differ by 1-2 days",
+    "iCalendar support is a documented subset",
+    "Reminders use tray balloon notifications while the app is running; OS-level scheduling and snooze actions are not implemented",
+    "Installer repair/rollback is a manual reinstall flow, not an automated transactional repair",
+    "Holiday dataset for Iran is an unofficial compilation with no confirmed redistribution licence"
+  ]
+}

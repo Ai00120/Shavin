@@ -1,0 +1,932 @@
+// Application controller: state, persistence, navigation, reminders and the
+// orchestration of the three surfaces (dock, popup, full).
+import { bridge } from './bridge.js';
+import { h, byId, replace, showToast, debounce, openModal } from './dom.js';
+import { renderMonth, renderWeek, renderDay, renderYear, renderAgenda } from './views.js';
+import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
+import { openSettings } from './settings.js';
+import {
+  getCalendarSystem, CALENDAR_IDS, weekdayName, localizeDigits, toWesternDigits
+} from '../core/calendar-system.js';
+import { createI18n } from '../core/i18n.js';
+import {
+  createDefaultData, defaultPreferences, upgradeData, serializeData, exportDocument, importDocument,
+  mergeEvents, parseDataJson, APP_VERSION
+} from '../core/storage.js';
+import { normalizeEvent, normalizeTask, duplicateEvent, searchEvents, eventInstants } from '../core/model.js';
+import { expandOccurrences, eventDurationMinutes } from '../core/recurrence.js';
+import { isoToJalali, jalaliDateKey } from '../core/jalali.js';
+import { addDaysToISO, compareISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetweenISO } from '../core/civil.js';
+import { createHolidayService } from '../core/holidays.js';
+import { wallTimeToInstant, systemTimeZone } from '../core/timezone.js';
+import { parseICS, serializeICS } from '../core/ics.js';
+
+export class ShavinApp {
+  constructor(data) {
+    this.appVersion = APP_VERSION;
+    this.data = upgradeData(data || createDefaultData());
+    this.i18n = createI18n(this.data.preferences.uiLocale);
+    this.locale = this.i18n.locale;
+    this.todayISO = this.localTodayISO();
+    this.selectedISO = this.todayISO;
+    this.viewMode = 'month';
+    this.searchQuery = '';
+    this.searchFilters = { category: null, priority: null };
+    this.version = 0;
+    this.holidayDatasets = [];
+    this.holidays = createHolidayService([]);
+    this._dayCache = new Map();
+    this._visibleIndex = null;
+    this._visibleRange = null;
+    this._fired = new Set(this.data.meta?.firedReminders || []);
+    this._migrationPending = Boolean(this.data.meta?.migratedFrom && !this.data.meta?.migrationBackedUp);
+    this._saveDebounced = debounce(() => this.persist(), 350);
+    this._noteDebounced = debounce((iso, text) => this.setNote(iso, text), 500);
+    this._onSaveResult = null;
+  }
+
+  async init() {
+    await this.loadHolidayDatasets();
+    this.rebuildSystems();
+    this.applyDocumentPreferences();
+    this.bindEvents();
+    bridge.on((type, payload) => this.onBridgeEvent(type, payload));
+    this.data = upgradeData(await bridge.initialData);
+    this.i18n = createI18n(this.data.preferences.uiLocale);
+    this.locale = this.i18n.locale;
+    this.applyDocumentPreferences();
+    this._fired = new Set(this.data.meta?.firedReminders || []);
+    this._migrationPending = Boolean(this.data.meta?.migratedFrom && !this.data.meta?.migrationBackedUp);
+    this.rebuildSystems();
+    this.todayISO = this.localTodayISO();
+    this.selectedISO = this.todayISO;
+    this.syncViewToSelection();
+    this.refresh();
+    this.startClock();
+    this.startReminders();
+    const startup = await bridge.startupState();
+    if (startup.ok) this.data.preferences.startupEnabled = Boolean(startup.enabled);
+    this.persist({ silent: true });
+    if (bridge.isHost) bridge.overlay(false);
+  }
+
+  async loadHolidayDatasets() {
+    const files = ['data/holidays/ir.json', 'data/holidays/un-observances.json'];
+    const loaded = [];
+    for (const file of files) {
+      try {
+        const response = await fetch(file, { cache: 'no-store' });
+        if (response.ok) loaded.push(await response.json());
+      } catch {
+        // Bundled data may be unavailable in a partial deployment; the app
+        // continues with an explicitly empty dataset instead of inventing dates.
+      }
+    }
+    this.holidayDatasets = loaded;
+    this.holidays = createHolidayService(loaded);
+  }
+
+  localTodayISO() {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
+
+  get prefs() { return this.data.preferences; }
+  get t() { return this.i18n.t.bind(this.i18n); }
+  get system() { return this._system; }
+  get secondarySystem() { return this._secondarySystem; }
+
+  rebuildSystems() {
+    const options = { provider: this.prefs.hijriProvider, adjust: this.prefs.hijriAdjust };
+    this._system = getCalendarSystem(this.prefs.primaryCalendar, options);
+    const secondaryId = (this.prefs.secondaryCalendars || []).find((id) => id !== this.prefs.primaryCalendar) || 'gregorian';
+    this._secondarySystem = getCalendarSystem(secondaryId, options);
+  }
+
+  systemLabel(id) {
+    const system = getCalendarSystem(id, { provider: this.prefs.hijriProvider, adjust: this.prefs.hijriAdjust });
+    return this.locale === 'fa' ? system.labelFa : system.labelEn;
+  }
+
+  applyDocumentPreferences() {
+    document.documentElement.lang = this.locale;
+    document.documentElement.dir = this.locale === 'fa' ? 'rtl' : 'ltr';
+    document.body.dir = this.locale === 'fa' ? 'rtl' : 'ltr';
+    const theme = this.prefs.theme || 'dark';
+    document.body.dataset.theme = theme;
+    bridge.theme(theme);
+    document.body.classList.toggle('show-week-numbers', Boolean(this.prefs.weekNumbers));
+    document.body.classList.toggle('reduced-motion', Boolean(this.prefs.reducedMotion));
+  }
+
+  localize(value) {
+    return localizeDigits(value, this.locale, this.prefs.numberingSystem);
+  }
+
+  dateParts(iso) {
+    return this.system.fromJDN(isoToJDN(iso));
+  }
+
+  secondaryParts(iso) {
+    return this.secondarySystem.fromJDN(isoToJDN(iso));
+  }
+
+  secondaryDay(iso) {
+    try { return this.secondaryParts(iso).day; } catch { return ''; }
+  }
+
+  formatDate(iso) {
+    const parts = this.dateParts(iso);
+    return `${this.localize(parts.day)} ${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
+  }
+
+  formatSecondary(iso) {
+    const parts = this.secondaryParts(iso);
+    const label = this.locale === 'fa' ? this.secondarySystem.labelFa : this.secondarySystem.labelEn;
+    return `${this.localize(parts.year)}/${this.localize(parts.month)}/${this.localize(parts.day)} ${label}`;
+  }
+
+  formatSecondaryAll(iso) {
+    const options = { provider: this.prefs.hijriProvider, adjust: this.prefs.hijriAdjust };
+    return (this.prefs.secondaryCalendars || [])
+      .filter((id) => id !== this.prefs.primaryCalendar)
+      .map((id) => {
+        try {
+          const system = getCalendarSystem(id, options);
+          const parts = system.fromJDN(isoToJDN(iso));
+          const label = this.locale === 'fa' ? system.labelFa : system.labelEn;
+          return `${this.localize(parts.year)}/${this.localize(parts.month)}/${this.localize(parts.day)} ${label}`;
+        } catch { return ''; }
+      })
+      .filter(Boolean)
+      .join(' · ');
+  }
+
+  formatTime(isoTime) {
+    if (!isoTime) return '';
+    const [h, m] = isoTime.split(':').map(Number);
+    if (this.prefs.hourCycle === 'h12') {
+      const suffix = h < 12 ? 'ق.ظ' : 'ب.ظ';
+      const hour = h % 12 === 0 ? 12 : h % 12;
+      return `${this.localize(hour)}:${this.localize(String(m).padStart(2, '0'))} ${suffix}`;
+    }
+    return `${this.localize(String(h).padStart(2, '0'))}:${this.localize(String(m).padStart(2, '0'))}`;
+  }
+
+  weekdayIndex(iso) {
+    return weekdayFromJDN(isoToJDN(iso));
+  }
+
+  isWeekendWeekday(index) {
+    const days = this.prefs.weekendDays?.length ? this.prefs.weekendDays : [5];
+    return days.includes(index);
+  }
+
+  isWeekend(iso) {
+    return this.isWeekendWeekday(this.weekdayIndex(iso));
+  }
+
+  weekStartISO(iso) {
+    const start = { saturday: 6, sunday: 0, monday: 1 }[this.prefs.firstDayOfWeek] ?? 6;
+    const delta = (this.weekdayIndex(iso) - start + 7) % 7;
+    return addDaysToISO(iso, -delta);
+  }
+
+  noteKey(iso) {
+    const { jy, jm, jd } = isoToJalali(iso);
+    return jalaliDateKey(jy, jm, jd);
+  }
+
+  getNote(iso) {
+    return this.data.notes[this.noteKey(iso)] || '';
+  }
+
+  categoryColor(categoryId) {
+    return this.data.categories.find((c) => c.id === categoryId)?.color || 'var(--accent)';
+  }
+
+  invalidate() {
+    this.version += 1;
+    this._dayCache.clear();
+    this._visibleIndex = null;
+  }
+
+  syncViewToSelection() {
+    const parts = this.dateParts(this.selectedISO);
+    this.viewYear = parts.year;
+    this.viewMonth = parts.month;
+  }
+
+  select(iso) {
+    this.selectedISO = iso;
+    this.syncViewToSelection();
+    this.refresh();
+  }
+
+  setView(mode) {
+    if (!['month', 'week', 'day', 'year', 'agenda'].includes(mode)) return;
+    this.viewMode = mode;
+    if (mode === 'week' || mode === 'day') this.syncViewToSelection();
+    this.refresh();
+  }
+
+  today() {
+    this.todayISO = this.localTodayISO();
+    this.selectedISO = this.todayISO;
+    this.syncViewToSelection();
+    this.refresh();
+  }
+
+  navigate(delta) {
+    if (this.viewMode === 'month' || this.viewMode === 'year') {
+      const step = this.viewMode === 'year' ? 12 : 1;
+      const index = this.viewYear * 12 + (this.viewMonth - 1) + delta * step;
+      this.viewYear = Math.floor(index / 12);
+      this.viewMonth = ((index % 12) + 12) % 12 + 1;
+      const days = this.system.daysInMonth(this.viewYear, this.viewMonth);
+      const current = this.dateParts(this.selectedISO);
+      const day = Math.min(current.day, days);
+      this.selectedISO = jdnToISO(this.system.toJDN(this.viewYear, this.viewMonth, day));
+    } else if (this.viewMode === 'week') {
+      this.selectedISO = addDaysToISO(this.selectedISO, delta * 7);
+      this.syncViewToSelection();
+    } else if (this.viewMode === 'day') {
+      this.selectedISO = addDaysToISO(this.selectedISO, delta);
+      this.syncViewToSelection();
+    } else {
+      this.selectedISO = addDaysToISO(this.selectedISO, delta * 7);
+      this.syncViewToSelection();
+    }
+    this.refresh();
+  }
+
+  dayInfo(iso) {
+    const key = `${iso}|${this.version}`;
+    if (this._dayCache.has(key)) return this._dayCache.get(key);
+    const events = this.eventsForDate(iso);
+    const tasks = this.data.tasks.filter((task) => task.dueDate === iso);
+    const holidays = this.prefs.showHolidays
+      ? this.holidays.entriesForISO(iso, { preferences: this.prefs, holidays: this.data.holidays, locale: this.locale })
+      : [];
+    const info = {
+      iso,
+      events,
+      tasks,
+      holidays,
+      isHoliday: holidays.some((entry) => entry.category === 'official' || entry.category === 'religious'),
+      hasNote: Boolean(this.getNote(iso).trim()),
+      hasEvent: events.length > 0,
+      hasTask: tasks.length > 0
+    };
+    this._dayCache.set(key, info);
+    return info;
+  }
+
+  eventsForDate(iso) {
+    if (this._visibleIndex) return this._visibleIndex.get(iso) || [];
+    const from = addDaysToISO(iso, -370);
+    const index = this.buildOccurrenceIndex(from, addDaysToISO(iso, 2));
+    return index.get(iso) || [];
+  }
+
+  buildOccurrenceIndex(fromISO, toISO) {
+    const index = new Map();
+    const occurrences = this.occurrencesInRange(fromISO, toISO, { max: 8000 });
+    for (const item of occurrences) {
+      let cursor = item.occurrence.date;
+      const end = item.occurrence.endDate || item.occurrence.date;
+      let guard = 0;
+      while (compareISO(cursor, end) <= 0 && guard < 400) {
+        if (compareISO(cursor, fromISO) >= 0 && compareISO(cursor, toISO) <= 0) {
+          if (!index.has(cursor)) index.set(cursor, []);
+          index.get(cursor).push(item);
+        }
+        cursor = addDaysToISO(cursor, 1);
+        guard += 1;
+      }
+    }
+    for (const list of index.values()) {
+      list.sort((a, b) => Number(b.occurrence.allDay) - Number(a.occurrence.allDay) || String(a.occurrence.time || '').localeCompare(String(b.occurrence.time || '')));
+    }
+    return index;
+  }
+
+  occurrencesInRange(fromISO, toISO, options = {}) {
+    const max = options.max || 5000;
+    const lookback = 370;
+    const out = [];
+    for (const event of this.data.events) {
+      if (event.status === 'cancelled') continue;
+      if (options.filters?.calendarId && event.calendarId !== options.filters.calendarId) continue;
+      if (options.filters?.category && event.category !== options.filters.category) continue;
+      if (options.filters?.priority && event.priority !== options.filters.priority) continue;
+      if (options.filters?.status && event.status !== options.filters.status) continue;
+      if (options.query && !this.eventMatches(event, options.query)) continue;
+      const occurrences = expandOccurrences(event, addDaysToISO(fromISO, -lookback), toISO, { maxOccurrences: max });
+      for (const occurrence of occurrences) {
+        if (compareISO(occurrence.endDate || occurrence.date, fromISO) < 0) continue;
+        if (compareISO(occurrence.date, toISO) > 0) continue;
+        out.push({ event, occurrence });
+      }
+      if (out.length > max * 2) break;
+    }
+    return out
+      .sort((a, b) => compareISO(a.occurrence.date, b.occurrence.date) || String(a.occurrence.time || '').localeCompare(String(b.occurrence.time || '')))
+      .slice(0, max);
+  }
+
+  eventMatches(event, query) {
+    const q = String(query || '').toLocaleLowerCase();
+    if (!q) return true;
+    return [event.title, event.description, event.location, event.url, event.category]
+      .filter(Boolean).some((value) => String(value).toLocaleLowerCase().includes(q));
+  }
+
+  occurrenceDuration(occurrence) {
+    if (occurrence.allDay) return 1440;
+    const [sh, sm] = (occurrence.time || '00:00').split(':').map(Number);
+    const [eh, em] = (occurrence.endTime || occurrence.time || '00:00').split(':').map(Number);
+    const diff = (eh * 60 + em) - (sh * 60 + sm);
+    if (occurrence.endDate && compareISO(occurrence.endDate, occurrence.date) > 0) {
+      return Math.max(30, diff + daysBetweenISO(occurrence.date, occurrence.endDate) * 1440);
+    }
+    return Math.max(30, diff || 60);
+  }
+
+  // ---------- persistence ----------
+  persist({ silent = false } = {}) {
+    this.data.meta = { ...(this.data.meta || {}), updatedAt: new Date().toISOString(), firedReminders: [...this._fired].slice(-500) };
+    try {
+      serializeData(this.data);
+      const reason = this._migrationPending ? 'migration' : (silent ? 'startup' : 'change');
+      bridge.save(this.data, reason);
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+    }
+  }
+
+  scheduleSave() {
+    this.invalidate();
+    this._saveDebounced();
+  }
+
+  onBridgeEvent(type, payload) {
+    if (type === 'save') {
+      const state = payload?.ok ? this.t('saved') : this.t('saveFailed');
+      for (const id of ['popupSaveState', 'fullSaveState']) {
+        const el = byId(id);
+        if (el) el.textContent = state;
+      }
+      if (!payload?.ok) showToast(`${this.t('saveFailed')}: ${payload?.info || ''}`, 'error');
+      if (payload?.ok && this._migrationPending) {
+        this._migrationPending = false;
+        this.data.meta = { ...(this.data.meta || {}), migrationBackedUp: true };
+        this._saveDebounced();
+      }
+    } else if (type === 'warning') {
+      showToast(payload?.message || this.t('warning'), 'error');
+    } else if (type === 'notification-click') {
+      if (payload?.date) this.select(payload.date);
+      if (payload?.eventId) {
+        const event = this.data.events.find((item) => item.id === payload.eventId);
+        if (event) this.openEvent(event, null);
+      }
+      bridge.mode('popup');
+    } else if (type === 'open-settings') {
+      openSettings(this);
+    } else if (type === 'mode') {
+      document.body.dataset.mode = payload;
+      this.render();
+    }
+  }
+
+  // ---------- event CRUD ----------
+  addEvent(date = this.selectedISO, time = '09:00') {
+    openEventEditor(this, { date, time });
+  }
+
+  openEvent(event, occurrence) {
+    openEventEditor(this, { event, occurrence });
+  }
+
+  saveEvent(payload, { scope = 'series', original, occurrence, editingOccurrence } = {}) {
+    if (editingOccurrence && scope === 'occurrence') {
+      const masterIndex = this.data.events.findIndex((e) => e.id === original.id);
+      if (masterIndex >= 0) {
+        const master = this.data.events[masterIndex];
+        const override = normalizeEvent({
+          ...payload,
+          id: `${master.id}_override_${occurrence.date}`,
+          uid: `${master.uid}_override_${occurrence.date}`,
+          recurrenceId: occurrence.date,
+          recurrence: null,
+          overrides: []
+        });
+        master.overrides = (master.overrides || []).filter((item) => String(item.recurrenceId).slice(0, 10) !== occurrence.date);
+        master.overrides.push(override);
+        master.updatedAt = new Date().toISOString();
+        this.data.events[masterIndex] = master;
+      }
+    } else {
+      const index = this.data.events.findIndex((e) => e.id === payload.id);
+      if (index >= 0) this.data.events[index] = payload;
+      else this.data.events.push(payload);
+    }
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t('eventSaved'), 'success');
+  }
+
+  async confirmDeleteEvent(event, occurrence, editingOccurrence) {
+    if (!event.recurrence || !occurrence) {
+      const ok = await openConfirm(this, this.t('deleteConfirm'), { okLabel: this.t('delete'), danger: true });
+      if (ok) this.deleteEvent(event, 'all', occurrence);
+      return;
+    }
+    const options = h('div', { class: 'modal-actions', style: { flexDirection: 'column', alignItems: 'stretch' } }, [
+      h('button', { type: 'button', class: 'subtle-btn', onclick: () => { modal.close(); this.deleteEvent(event, 'occurrence', occurrence); } }, this.t('thisOccurrence')),
+      h('button', { type: 'button', class: 'subtle-btn', onclick: () => { modal.close(); this.deleteEvent(event, 'future', occurrence); } }, this.t('thisAndFuture')),
+      h('button', { type: 'button', class: 'danger-btn', onclick: () => { modal.close(); this.deleteEvent(event, 'all', occurrence); } }, this.t('allSeries'))
+    ]);
+    const modal = await this.openCustomModal(this.t('deleteSeriesConfirm'), options);
+  }
+
+  openCustomModal(title, body) {
+    return new Promise((resolve) => {
+      const modal = openModal(h('div', {}, [h('h3', {}, title), body, h('div', { class: 'modal-actions' }, [
+        h('button', { type: 'button', class: 'subtle-btn', onclick: () => { modal.close(); resolve(null); } }, this.t('cancel'))
+      ])]), { onClose: () => resolve(null) });
+    });
+  }
+
+  deleteEvent(event, scope, occurrence) {
+    if (scope === 'all' || !occurrence) {
+      this.data.events = this.data.events.filter((e) => e.id !== event.id);
+    } else if (scope === 'occurrence') {
+      const master = this.data.events.find((e) => e.id === event.id);
+      if (master) master.exdates = [...new Set([...(master.exdates || []), occurrence.date])];
+    } else if (scope === 'future') {
+      const master = this.data.events.find((e) => e.id === event.id);
+      if (master) {
+        if (compareISO(occurrence.date, master.start.date) <= 0) {
+          this.data.events = this.data.events.filter((e) => e.id !== event.id);
+        } else {
+          master.recurrence = { ...master.recurrence, until: { date: addDaysToISO(occurrence.date, -1) }, count: null };
+        }
+      }
+    }
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t('eventDeleted'));
+  }
+
+  duplicateEvent(event) {
+    const copy = duplicateEvent(event);
+    this.data.events.push(copy);
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t('eventSaved'), 'success');
+  }
+
+  addTask(date = this.selectedISO) {
+    openTaskEditor(this, { date });
+  }
+
+  openTask(task) {
+    openTaskEditor(this, { task });
+  }
+
+  saveTask(task) {
+    const index = this.data.tasks.findIndex((item) => item.id === task.id);
+    if (index >= 0) this.data.tasks[index] = task;
+    else this.data.tasks.push(task);
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t('taskSaved'), 'success');
+  }
+
+  deleteTask(task) {
+    this.data.tasks = this.data.tasks.filter((item) => item.id !== task.id);
+    this.scheduleSave();
+    this.refresh();
+  }
+
+  toggleTask(task) {
+    const target = this.data.tasks.find((item) => item.id === task.id);
+    if (!target) return;
+    target.done = !target.done;
+    target.completedAt = target.done ? new Date().toISOString() : null;
+    target.updatedAt = new Date().toISOString();
+    this.scheduleSave();
+    this.refresh();
+  }
+
+  setNote(iso, text) {
+    const key = this.noteKey(iso);
+    if (String(text || '').trim()) this.data.notes[key] = String(text);
+    else delete this.data.notes[key];
+    this.invalidate();
+    this._saveDebounced();
+    this.renderDock();
+    this.renderPopupSummaryOnly();
+  }
+
+  // ---------- preferences ----------
+  updatePrefs(patch) {
+    this.data.preferences = defaultPreferences({ ...this.data.preferences, ...patch });
+    this.rebuildSystems();
+    this.applyDocumentPreferences();
+    this.scheduleSave();
+  }
+
+  setLocale(locale) {
+    this.updatePrefs({ uiLocale: locale, numberingSystem: locale === 'en' ? 'latn' : 'arabext' });
+    this.i18n.setLocale(locale);
+    this.locale = this.i18n.locale;
+    this.applyDocumentPreferences();
+    this.refresh();
+  }
+
+  resetSettings() {
+    this.data.preferences = defaultPreferences({ uiLocale: this.locale, timeZoneId: this.prefs.timeZoneId });
+    this.rebuildSystems();
+    this.applyDocumentPreferences();
+    this.scheduleSave();
+    this.refresh();
+  }
+
+  replaceData(data) {
+    this.data = upgradeData(data);
+    this.rebuildSystems();
+    this.applyDocumentPreferences();
+    this.invalidate();
+    this.persist();
+    this.refresh();
+  }
+
+  // ---------- import / export ----------
+  async exportJson() {
+    const result = await bridge.saveFile('ShavinCalendar-backup.json', exportDocument(this.data), { mime: 'application/json;charset=utf-8' });
+    if (result.ok) showToast(this.t('saved'), 'success');
+    else if (!result.cancelled) showToast(result.error || this.t('error'), 'error');
+  }
+
+  async importJson() {
+    const picked = await bridge.pickFile({ accept: '.json,application/json' });
+    if (!picked.ok) return;
+    try {
+      if (this.data.events.length || this.data.tasks.length) {
+        const backup = await bridge.backupNow();
+        if (!backup.ok && backup.error !== 'no-data') {
+          showToast(`${this.t('backup')}: ${backup.error || this.t('error')}`, 'error');
+          return;
+        }
+      }
+      const { data } = importDocument(picked.content);
+      const merged = mergeEvents(this.data, data, 'skip');
+      this.scheduleSave();
+      this.refresh();
+      showToast(`${this.t('imported')}: ${merged.added}`, 'success');
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+    }
+  }
+
+  async importICS() {
+    const picked = await bridge.pickFile({ accept: '.ics,text/calendar' });
+    if (!picked.ok) return;
+    const parsed = parseICS(picked.content, { defaultTimeZone: this.prefs.timeZoneId });
+    openImportPreview(this, parsed, picked.name, async (strategy, calendarId) => {
+      if (this.data.events.length || this.data.tasks.length) {
+        const backup = await bridge.backupNow();
+        if (!backup.ok && backup.error !== 'no-data') {
+          showToast(`${this.t('backup')}: ${backup.error || this.t('error')}`, 'error');
+          return;
+        }
+      }
+      for (const event of parsed.events) event.calendarId = calendarId || 'personal';
+      const result = mergeEvents(this.data, { events: parsed.events, tasks: [], notes: {} }, strategy);
+      this.scheduleSave();
+      this.refresh();
+      showToast(`${this.t('imported')}: ${result.added} · ${this.t('replaced')}: ${result.replaced} · ${this.t('skipped')}: ${result.skipped}`, 'success');
+    });
+  }
+
+  async exportICS() {
+    const content = serializeICS(this.data.events, { calendarName: this.t('appName') });
+    const result = await bridge.saveFile('ShavinCalendar.ics', content);
+    if (result.ok) showToast(this.t('saved'), 'success');
+    else if (!result.cancelled) showToast(result.error || this.t('error'), 'error');
+  }
+
+  // ---------- rendering ----------
+  refresh() {
+    this.invalidate();
+    this.applyDocumentPreferences();
+    this.applyMode(document.body.dataset.mode || 'dock');
+    this.renderDock();
+    this.renderPopup();
+    this.renderFull();
+    this.updateNotes();
+  }
+
+  applyMode(mode) {
+    const next = ['dock', 'popup', 'full'].includes(mode) ? mode : 'dock';
+    document.body.dataset.mode = next;
+    const map = { dock: byId('dockView'), popup: byId('popupView'), full: byId('fullView') };
+    for (const [name, el] of Object.entries(map)) {
+      if (el) el.classList.toggle('hidden', name !== next);
+    }
+  }
+
+  render() {
+    this.applyMode(document.body.dataset.mode || 'dock');
+    this.renderDock();
+    if (document.body.dataset.mode === 'popup') this.renderPopup();
+    if (document.body.dataset.mode === 'full') this.renderFull();
+  }
+
+  renderDock() {
+    const day = byId('dockDay');
+    const month = byId('dockMonth');
+    const clock = byId('dockClock');
+    if (!day) return;
+    const parts = this.dateParts(this.todayISO);
+    day.textContent = this.localize(parts.day);
+    month.textContent = this.system.monthName(parts.month, this.locale);
+    clock.textContent = this.formatTime(`${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
+    const badge = byId('dockBadge');
+    const count = this.dayInfo(this.todayISO).events.length;
+    badge.textContent = this.localize(count);
+    badge.classList.toggle('hidden', count === 0);
+  }
+
+  renderPopup() {
+    if (!byId('popupGrid')) return;
+    this.beginVisibleRange(addDaysToISO(this.selectedISO, -45), addDaysToISO(this.selectedISO, 60));
+    const parts = this.dateParts(this.selectedISO);
+    byId('popupTitle').textContent = this.formatDate(this.selectedISO);
+    byId('popupSub').textContent = this.formatSecondaryAll(this.selectedISO) || this.formatSecondary(this.selectedISO);
+    byId('popupClock').textContent = this.formatTime(`${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
+
+    const start = { saturday: 6, sunday: 0, monday: 1 }[this.prefs.firstDayOfWeek] ?? 6;
+    const ordered = Array.from({ length: 7 }, (_, i) => (start + i) % 7);
+    replace(byId('popupWeekdays'), ordered.map((index) => h('span', { class: this.isWeekendWeekday(index) ? 'weekend' : '' }, weekdayName(index, this.locale, true))));
+
+    // The popup reuses the month grid markup via renderMonth for consistency.
+    const monthEl = renderMonth(this);
+    const newGrid = monthEl.querySelector('.days-grid');
+    const oldGrid = byId('popupGrid');
+    if (oldGrid && newGrid) {
+      oldGrid.replaceWith(newGrid);
+      newGrid.id = 'popupGrid';
+    }
+    this.renderPopupSummaryOnly();
+  }
+
+  renderPopupSummaryOnly() {
+    if (!byId('popupSummary')) return;
+    const info = this.dayInfo(this.selectedISO);
+    const summary = byId('popupSummary');
+    replace(summary, [
+      h('strong', {}, this.formatDate(this.selectedISO)),
+      h('span', { class: info.isHoliday ? 'is-holiday' : '' }, info.holidays.length ? info.holidays.map((entry) => entry.title).join('، ') : (info.events.length ? info.events.map((item) => item.event.title).join('، ') : this.t('noEvents')))
+    ]);
+    const list = byId('popupEvents');
+    replace(list, info.events.slice(0, 4).map((item) => h('div', {
+      class: 'quick-item', onclick: () => this.openEvent(item.event, item.occurrence)
+    }, [
+      h('i', { class: 'swatch', style: { background: item.event.color || this.categoryColor(item.event.category) } }),
+      h('span', { class: 'time' }, item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)),
+      h('span', { class: 'label' }, item.event.title)
+    ])));
+    const note = byId('popupNote');
+    if (note && document.activeElement !== note) note.value = this.getNote(this.selectedISO);
+  }
+
+  monthGridFor(iso, weeks) {
+    const parts = this.dateParts(iso);
+    return { year: parts.year, month: parts.month, weeks };
+  }
+
+  beginVisibleRange(fromISO, toISO) {
+    this._visibleRange = { fromISO, toISO };
+    this._visibleIndex = this.buildOccurrenceIndex(fromISO, toISO);
+  }
+
+  renderFull() {
+    if (!byId('calendarStage')) return;
+    if (document.body.dataset.mode !== 'full') return;
+    this.beginVisibleRange(addDaysToISO(this.selectedISO, -400), addDaysToISO(this.selectedISO, 500));
+    byId('brandName').textContent = this.t('appName');
+    byId('brandVersion').textContent = this.appVersion;
+    byId('fullClock').textContent = this.formatTime(`${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
+    byId('fullToday').textContent = this.formatDate(this.todayISO);
+    for (const tab of document.querySelectorAll('.view-tabs .tab')) {
+      tab.classList.toggle('active', tab.dataset.view === this.viewMode);
+      tab.textContent = this.t(tab.dataset.view === 'agenda' ? 'agenda' : tab.dataset.view);
+    }
+    const stage = byId('calendarStage');
+    let content;
+    if (this.viewMode === 'month') content = renderMonth(this);
+    else if (this.viewMode === 'week') content = renderWeek(this);
+    else if (this.viewMode === 'day') content = renderDay(this);
+    else if (this.viewMode === 'year') content = renderYear(this);
+    else content = renderAgenda(this);
+    replace(stage, content);
+
+    const parts = this.dateParts(this.selectedISO);
+    const label = this.viewMode === 'year'
+      ? `${this.localize(this.viewYear)}`
+      : this.viewMode === 'week'
+        ? `${this.t('weekOf')} ${this.formatDate(this.weekStartISO(this.selectedISO))}`
+        : this.viewMode === 'day'
+          ? this.formatDate(this.selectedISO)
+          : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
+    byId('periodLabel').textContent = label;
+    byId('todayBtn').textContent = this.t('today');
+    byId('fullAddEvent').textContent = `+ ${this.t('addEvent')}`;
+    byId('fullAddTask').textContent = `+ ${this.t('addTask')}`;
+    byId('fullSettings').textContent = this.t('settings');
+    byId('fullImport').textContent = this.t('importICS');
+    byId('fullExport').textContent = this.t('exportICS');
+    byId('fullSearch').title = this.t('search');
+    byId('fullPopup').title = this.t('quickView');
+    byId('fullClose').title = this.t('backToDock');
+
+    this.renderDayPanel();
+    byId('statusZone').textContent = `${this.prefs.timeZoneId} · ${this.formatSecondaryAll(this.selectedISO)}`;
+    byId('statusCounts').textContent = `${this.data.events.length} ${this.t('eventCount')} · ${this.data.tasks.length} ${this.t('taskCount')} · ${Object.keys(this.data.notes).length} ${this.t('noteCount')}`;
+    byId('statusData').textContent = this.t('dataSafe');
+  }
+
+  renderDayPanel() {
+    const info = this.dayInfo(this.selectedISO);
+    byId('dayPanelTitle').textContent = this.formatDate(this.selectedISO);
+    byId('dayPanelSub').textContent = this.formatSecondary(this.selectedISO);
+    replace(byId('holidayList'), info.holidays.map((entry) => h('div', { class: 'holiday-item', title: `${entry.provider} · ${entry.sourceUrl}` }, [
+      h('span', {}, '◆'), h('span', {}, entry.title), h('span', { class: 'muted' }, entry.category === 'official' ? this.t('official') : this.t('observance'))
+    ])));
+    replace(byId('eventList'), info.events.length ? info.events.map((item) => h('div', { class: 'event-item' }, [
+      h('div', { class: 'event-main', onclick: () => this.openEvent(item.event, item.occurrence) }, [
+        h('i', { class: 'swatch', style: { background: item.event.color || this.categoryColor(item.event.category) } }),
+        h('span', { class: 'label' }, [
+          h('strong', {}, item.event.title),
+          h('span', { class: 'time' }, ` ${item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)}`)
+        ])
+      ]),
+      h('div', { class: 'event-actions' }, [
+        h('button', { type: 'button', title: this.t('edit'), onclick: () => this.openEvent(item.event, item.occurrence) }, '✎'),
+        h('button', { type: 'button', title: this.t('duplicate'), onclick: () => this.duplicateEvent(item.event) }, '⧉'),
+        h('button', { type: 'button', class: 'del', title: this.t('delete'), onclick: () => this.confirmDeleteEvent(item.event, item.occurrence, Boolean(item.event.recurrence)) }, '×')
+      ])
+    ])) : [h('div', { class: 'muted' }, this.t('noEvents'))]);
+    replace(byId('taskList'), info.tasks.length ? info.tasks.map((task) => h('div', { class: `task-item${task.done ? ' done' : ''}` }, [
+      h('button', { type: 'button', class: 'check', title: this.t('done'), onclick: () => this.toggleTask(task) }, task.done ? '✓' : ''),
+      h('span', { class: 'label', style: { flex: '1', cursor: 'pointer' }, onclick: () => this.openTask(task) }, task.title),
+      h('button', { type: 'button', class: 'del', style: { color: 'var(--red)' }, title: this.t('delete'), onclick: () => this.deleteTask(task) }, '×')
+    ])) : [h('div', { class: 'muted' }, this.t('noTasks'))]);
+    const note = byId('fullNote');
+    if (note && document.activeElement !== note) note.value = this.getNote(this.selectedISO);
+  }
+
+  updateNotes() {
+    const popup = byId('popupNote');
+    const full = byId('fullNote');
+    if (popup && document.activeElement !== popup) popup.value = this.getNote(this.selectedISO);
+    if (full && document.activeElement !== full) full.value = this.getNote(this.selectedISO);
+    for (const id of ['popupNote', 'fullNote']) {
+      const el = byId(id);
+      if (el) el.placeholder = this.t('notePlaceholder');
+    }
+    for (const id of ['popupSaveState', 'fullSaveState']) {
+      const el = byId(id);
+      if (el) el.textContent = this.t('autoSave');
+    }
+  }
+
+  // ---------- clocks and reminders ----------
+  startClock() {
+    const tick = () => {
+      const now = new Date();
+      const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      for (const id of ['dockClock', 'popupClock', 'fullClock']) {
+        const el = byId(id);
+        if (el) el.textContent = this.formatTime(time);
+      }
+      if (this.todayISO !== this.localTodayISO()) {
+        this.todayISO = this.localTodayISO();
+        this.renderDock();
+      }
+    };
+    tick();
+    setInterval(tick, 15000);
+  }
+
+  startReminders() {
+    const check = async () => {
+      if (!this.prefs.remindersEnabled || !this.prefs.notificationsEnabled) return;
+      const now = Date.now();
+      const from = addDaysToISO(this.todayISO, -1);
+      const to = addDaysToISO(this.todayISO, 2);
+      const fire = async (key, title, body, date, eventId) => {
+        if (this._fired.has(key)) return;
+        this._fired.add(key);
+        this.persist();
+        const result = await bridge.notify(this.t('appName'), body, { date, eventId });
+        if (!result.ok && result.error === 'permission') showToast(this.t('notificationBlocked'), 'error');
+      };
+
+      for (const item of this.occurrencesInRange(from, to, { max: 2000 })) {
+        const date = item.occurrence.date;
+        const time = item.occurrence.allDay ? '09:00' : item.occurrence.time;
+        for (const reminder of item.event.reminders || []) {
+          let instant;
+          try {
+            instant = wallTimeToInstant(date, time, item.event.start.tz || this.prefs.timeZoneId).instant;
+          } catch { continue; }
+          const fireAt = instant.getTime() - reminder.minutesBefore * 60000;
+          const key = `${item.event.id}|${date}|${time}|${reminder.minutesBefore}`;
+          if (now >= fireAt && now - fireAt <= 24 * 3600000) {
+            await fire(key, this.t('appName'), `${time} ${item.event.title}`, date, item.event.id);
+          }
+        }
+      }
+
+      for (const task of this.data.tasks) {
+        if (task.done || !task.dueDate || task.reminderMinutes == null) continue;
+        const time = task.dueTime || '09:00';
+        let instant;
+        try {
+          instant = wallTimeToInstant(task.dueDate, time, this.prefs.timeZoneId).instant;
+        } catch { continue; }
+        const fireAt = instant.getTime() - task.reminderMinutes * 60000;
+        const key = `task|${task.id}|${task.dueDate}|${time}|${task.reminderMinutes}`;
+        if (now >= fireAt && now - fireAt <= 24 * 3600000) {
+          await fire(key, this.t('appName'), `${time} ${task.title}`, task.dueDate, null);
+        }
+      }
+    };
+    setTimeout(check, 4000);
+    setInterval(check, 60000);
+  }
+
+  // ---------- wiring ----------
+  bindEvents() {
+    const click = (id, handler) => { const el = byId(id); if (el) el.addEventListener('click', handler); };
+    click('dockBtn', () => bridge.mode('popup'));
+    click('popupClose', () => bridge.close());
+    click('popupPrev', () => this.navigate(-1));
+    click('popupNext', () => this.navigate(1));
+    click('popupFull', () => bridge.mode('full'));
+    click('popupAdd', () => this.addEvent());
+    click('popupSettings', () => openSettings(this));
+    click('popupClearNote', () => { byId('popupNote').value = ''; this.setNote(this.selectedISO, ''); this.renderPopupSummaryOnly(); });
+    click('fullClose', () => bridge.close());
+    click('fullPopup', () => bridge.mode('popup'));
+    click('fullSearch', () => openSearch(this));
+    click('fullSettings', () => openSettings(this));
+    click('fullAddEvent', () => this.addEvent());
+    click('fullAddTask', () => this.addTask());
+    click('todayBtn', () => this.today());
+    click('fullPrev', () => this.navigate(-1));
+    click('fullNext', () => this.navigate(1));
+    click('fullImport', () => this.importICS());
+    click('fullExport', () => this.exportICS());
+    click('panelAddEvent', () => this.addEvent());
+    click('panelAddTask', () => this.addTask());
+    click('periodLabel', () => openDatePicker(this, this.selectedISO, (iso) => { if (iso) this.select(iso); }));
+
+    for (const tab of document.querySelectorAll('.view-tabs .tab')) {
+      tab.addEventListener('click', () => this.setView(tab.dataset.view));
+    }
+    const popupNote = byId('popupNote');
+    if (popupNote) popupNote.addEventListener('input', () => this._noteDebounced(this.selectedISO, popupNote.value));
+    const fullNote = byId('fullNote');
+    if (fullNote) fullNote.addEventListener('input', () => this._noteDebounced(this.selectedISO, fullNote.value));
+
+    const dragZone = document.querySelector('.popup-head.drag-zone');
+    if (dragZone) dragZone.addEventListener('mousedown', (event) => {
+      if (event.target.closest('button,input,select,textarea')) return;
+      bridge.drag();
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.target.matches('input,textarea,select')) return;
+      if (event.key === 'Escape') { bridge.close(); return; }
+      if (event.key === 'ArrowRight') this.navigate(this.locale === 'fa' ? -1 : 1);
+      else if (event.key === 'ArrowLeft') this.navigate(this.locale === 'fa' ? 1 : -1);
+      else if (event.key.toLowerCase() === 't') this.today();
+      else if (event.key.toLowerCase() === 'n') this.addEvent();
+      else if (event.key.toLowerCase() === 'f') bridge.mode('full');
+      else if (event.key.toLowerCase() === 'p') bridge.mode('popup');
+      else if (event.key === 'PageUp') this.navigate(-1);
+      else if (event.key === 'PageDown') this.navigate(1);
+      else if (event.key === 'ArrowDown') this.select(addDaysToISO(this.selectedISO, 7));
+      else if (event.key === 'ArrowUp') this.select(addDaysToISO(this.selectedISO, -7));
+      else if (/^[1-5]$/.test(event.key)) this.setView(['month', 'week', 'day', 'year', 'agenda'][Number(event.key) - 1]);
+    });
+
+    window.addEventListener('online', () => {});
+  }
+}

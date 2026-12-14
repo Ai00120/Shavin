@@ -1,0 +1,337 @@
+// Modal forms: event editor, task editor, settings, search, import preview.
+import { h, openModal, button, iconButton, formRow, field, select, showToast } from './dom.js';
+import { COMMON_TIME_ZONES } from '../core/timezone.js';
+import { PRIORITIES, STATUSES, normalizeEvent, normalizeTask } from '../core/model.js';
+import { WEEKDAY_TOKENS } from '../core/recurrence.js';
+
+const REMINDER_OPTIONS = (t) => [
+  { value: '', label: t('reminderNone') },
+  { value: '0', label: t('reminderAtTime') },
+  { value: '5', label: t('reminder5') },
+  { value: '15', label: t('reminder15') },
+  { value: '30', label: t('reminder30') },
+  { value: '60', label: t('reminder60') },
+  { value: '1440', label: t('reminder1440') }
+];
+
+const FREQ_OPTIONS = (t) => [
+  { value: '', label: t('noRecurrence') },
+  { value: 'DAILY', label: t('daily') },
+  { value: 'WEEKLY', label: t('weekly') },
+  { value: 'MONTHLY', label: t('monthly') },
+  { value: 'YEARLY', label: t('yearly') }
+];
+
+export function openEventEditor(state, { event = null, occurrence = null, date, time = '09:00' } = {}) {
+  const t = state.t;
+  const isEdit = Boolean(event);
+  const source = event || normalizeEvent({
+    title: '',
+    allDay: false,
+    start: { date: date || state.selectedISO, time, tz: state.prefs.timeZoneId },
+    durationMinutes: 60,
+    calendarId: state.data.calendars?.[0]?.id || 'personal'
+  });
+  const editingOccurrence = Boolean(event?.recurrence && occurrence);
+  const initial = occurrence && editingOccurrence
+    ? { ...source, start: { ...source.start, date: occurrence.date, time: occurrence.time ?? source.start.time }, durationMinutes: state.occurrenceDuration(occurrence) }
+    : source;
+
+  const titleInput = field('text', { value: initial.title, maxlength: '200', required: true, placeholder: t('title') });
+  const allDayInput = h('input', { type: 'checkbox', checked: initial.allDay });
+  const dateInput = field('date', { value: initial.start.date });
+  const timeInput = field('time', { value: initial.start.time || '09:00', step: '60' });
+  const durationInput = field('number', { value: Math.round(initial.durationMinutes / 60), min: '0', max: '72', step: '0.5' });
+  const tzSelect = select([...new Set([state.prefs.timeZoneId, ...COMMON_TIME_ZONES, initial.start.tz].filter(Boolean))].map((zone) => ({ value: zone, label: zone })), initial.start.tz || state.prefs.timeZoneId);
+  const locationInput = field('text', { value: initial.location || '', maxlength: '500' });
+  const urlInput = field('url', { value: initial.url || '', maxlength: '2000' });
+  const descriptionInput = h('textarea', { maxlength: '20000' }, initial.description || '');
+  const categorySelect = select([{ value: '', label: t('none') }, ...state.data.categories.map((c) => ({ value: c.id, label: state.locale === 'fa' ? c.nameFa : c.nameEn }))], initial.category || '');
+  const prioritySelect = select(PRIORITIES.map((p) => ({ value: p, label: t(p) })), initial.priority);
+  const statusSelect = select(STATUSES.map((s) => ({ value: s, label: t(s) })), initial.status);
+  const reminderSelect = select(REMINDER_OPTIONS(t), initial.reminders?.[0]?.minutesBefore != null ? String(initial.reminders[0].minutesBefore) : '');
+
+  const recurrence = initial.recurrence || null;
+  const freqSelect = select(FREQ_OPTIONS(t), recurrence?.freq || '');
+  const intervalInput = field('number', { value: recurrence?.interval || 1, min: '1', max: '99' });
+  const countInput = field('number', { value: recurrence?.count ?? '', min: '1', max: '999', placeholder: t('count') });
+  const untilInput = field('date', { value: recurrence?.until?.date || '' });
+  const weekdayPicker = h('div', { class: 'weekday-picker' });
+  const selectedDays = new Set((recurrence?.byDay || []).map((d) => d.day));
+  for (const token of WEEKDAY_TOKENS) {
+    const btn = h('button', { type: 'button', class: selectedDays.has(token) ? 'on' : '' }, token);
+    btn.addEventListener('click', () => {
+      if (selectedDays.has(token)) selectedDays.delete(token); else selectedDays.add(token);
+      btn.classList.toggle('on', selectedDays.has(token));
+    });
+    weekdayPicker.append(btn);
+  }
+  const recurrenceBox = h('div', { class: 'form-grid full' }, [
+    formRow(t('interval'), intervalInput),
+    formRow(t('count'), countInput),
+    formRow(t('until'), untilInput),
+    formRow(t('weekdays'), weekdayPicker, { full: true })
+  ]);
+  const updateRecurrenceVisibility = () => {
+    recurrenceBox.classList.toggle('hidden', !freqSelect.value);
+    weekdayPicker.classList.toggle('hidden', freqSelect.value !== 'WEEKLY');
+  };
+  freqSelect.addEventListener('change', updateRecurrenceVisibility);
+  updateRecurrenceVisibility();
+
+  const scopeRow = editingOccurrence
+    ? formRow(t('series'), select([
+      { value: 'occurrence', label: t('thisOccurrence') },
+      { value: 'series', label: t('allSeries') }
+    ], 'occurrence'))
+    : null;
+
+  const syncAllDay = () => {
+    timeInput.disabled = allDayInput.checked;
+    durationInput.disabled = allDayInput.checked;
+  };
+  allDayInput.addEventListener('change', syncAllDay);
+  syncAllDay();
+
+  const card = h('div', {}, [
+    h('h3', {}, isEdit ? t('edit') : t('addEvent')),
+    h('p', { class: 'muted' }, `${state.formatDate(dateInput.value)} · ${state.formatSecondary(dateInput.value)}`),
+    h('div', { class: 'form-grid' }, [
+      formRow(t('title'), titleInput, { full: true }),
+      formRow(t('allDay'), h('label', { class: 'check-row' }, [allDayInput, h('span', {}, t('allDay'))])),
+      formRow(t('start'), dateInput),
+      formRow(t('timeFormat'), timeInput),
+      formRow(t('timeZone'), tzSelect),
+      formRow(t('end'), durationInput, { hint: state.locale === 'fa' ? 'مدت به ساعت' : 'duration in hours' }),
+      formRow(t('recurrence'), freqSelect),
+      recurrenceBox,
+      scopeRow,
+      formRow(t('reminders'), reminderSelect),
+      formRow(t('category'), categorySelect),
+      formRow(t('priority'), prioritySelect),
+      formRow(t('status'), statusSelect),
+      formRow(t('location'), locationInput, { full: true }),
+      formRow(t('url'), urlInput, { full: true }),
+      formRow(t('description'), descriptionInput, { full: true })
+    ]),
+    h('div', { class: 'modal-actions' }, [
+      isEdit ? button(t('delete'), 'danger-btn left', () => {
+        modal.close();
+        state.confirmDeleteEvent(event, occurrence, editingOccurrence);
+      }) : null,
+      button(t('cancel'), 'subtle-btn', () => modal.close()),
+      button(t('save'), 'primary-btn', save)
+    ])
+  ]);
+  const modal = openModal(card, { wide: true });
+
+  function save() {
+    try {
+      if (!titleInput.value.trim()) {
+        titleInput.focus();
+        showToast(t('required'), 'error');
+        return;
+      }
+      let rec = null;
+      if (freqSelect.value) {
+        rec = {
+          freq: freqSelect.value,
+          interval: Math.max(1, Number(intervalInput.value) || 1),
+          byDay: freqSelect.value === 'WEEKLY' && selectedDays.size ? [...selectedDays].map((day) => ({ day, ordinal: null })) : [],
+          count: countInput.value ? Number(countInput.value) : null,
+          until: untilInput.value ? { date: untilInput.value } : null,
+          byMonth: [],
+          byMonthDay: [],
+          wkst: 'MO'
+        };
+      }
+      const minutes = Math.max(0, Math.round((Number(durationInput.value) || 1) * 60));
+      const payload = normalizeEvent({
+        ...(isEdit ? source : {}),
+        id: isEdit ? source.id : undefined,
+        uid: isEdit ? source.uid : undefined,
+        title: titleInput.value,
+        allDay: allDayInput.checked,
+        start: { date: dateInput.value, time: allDayInput.checked ? null : timeInput.value, tz: tzSelect.value },
+        durationMinutes: allDayInput.checked ? Math.max(1440, Math.ceil(minutes / 1440) * 1440) : minutes,
+        recurrence: rec,
+        reminders: reminderSelect.value === '' ? [] : [{ minutesBefore: Number(reminderSelect.value), method: 'popup' }],
+        category: categorySelect.value || null,
+        priority: prioritySelect.value,
+        status: statusSelect.value,
+        description: descriptionInput.value,
+        location: locationInput.value,
+        url: urlInput.value,
+        exdates: isEdit ? source.exdates : [],
+        rdates: isEdit ? source.rdates : [],
+        overrides: isEdit ? source.overrides : []
+      });
+      const scope = scopeRow ? scopeRow.querySelector('select').value : 'series';
+      modal.close();
+      state.saveEvent(payload, { scope, original: source, occurrence, editingOccurrence });
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+    }
+  }
+}
+
+export function openTaskEditor(state, { task = null, date } = {}) {
+  const t = state.t;
+  const isEdit = Boolean(task);
+  const source = task || normalizeTask({ title: '', dueDate: date || state.selectedISO, priority: 'normal' });
+  const titleInput = field('text', { value: source.title, maxlength: '200', required: true });
+  const dateInput = field('date', { value: source.dueDate || '' });
+  const timeInput = field('time', { value: source.dueTime || '' });
+  const prioritySelect = select(PRIORITIES.map((p) => ({ value: p, label: t(p) })), source.priority);
+  const categorySelect = select([{ value: '', label: t('none') }, ...state.data.categories.map((c) => ({ value: c.id, label: state.locale === 'fa' ? c.nameFa : c.nameEn }))], source.category || '');
+  const doneInput = h('input', { type: 'checkbox', checked: source.done });
+  const notesInput = h('textarea', { maxlength: '5000' }, source.notes || '');
+  const reminderSelect = select(REMINDER_OPTIONS(t), source.reminderMinutes != null ? String(source.reminderMinutes) : '');
+
+  const card = h('div', {}, [
+    h('h3', {}, isEdit ? t('edit') : t('addTask')),
+    h('div', { class: 'form-grid' }, [
+      formRow(t('title'), titleInput, { full: true }),
+      formRow(t('start'), dateInput),
+      formRow(t('timeFormat'), timeInput),
+      formRow(t('priority'), prioritySelect),
+      formRow(t('category'), categorySelect),
+      formRow(t('reminders'), reminderSelect),
+      formRow(t('done'), h('label', { class: 'check-row' }, [doneInput, h('span', {}, t('done'))])),
+      formRow(t('notes'), notesInput, { full: true })
+    ]),
+    h('div', { class: 'modal-actions' }, [
+      isEdit ? button(t('delete'), 'danger-btn left', () => { modal.close(); state.deleteTask(task); }) : null,
+      button(t('cancel'), 'subtle-btn', () => modal.close()),
+      button(t('save'), 'primary-btn', () => {
+        if (!titleInput.value.trim()) { showToast(t('required'), 'error'); return; }
+        const payload = normalizeTask({
+          ...(isEdit ? source : {}),
+          title: titleInput.value,
+          dueDate: dateInput.value || null,
+          dueTime: timeInput.value || null,
+          priority: prioritySelect.value,
+          category: categorySelect.value || null,
+          done: doneInput.checked,
+          reminderMinutes: reminderSelect.value === '' ? null : Number(reminderSelect.value),
+          notes: notesInput.value
+        });
+        modal.close();
+        state.saveTask(payload);
+      })
+    ])
+  ]);
+  const modal = openModal(card);
+}
+
+export function openConfirm(state, message, { okLabel, danger = false, title } = {}) {
+  return new Promise((resolve) => {
+    const modal = openModal(h('div', {}, [
+      h('h3', {}, title || state.t('delete')),
+      h('p', {}, message),
+      h('div', { class: 'modal-actions' }, [
+        button(state.t('cancel'), 'subtle-btn', () => { modal.close(); resolve(false); }),
+        button(okLabel || state.t('ok'), danger ? 'danger-btn' : 'primary-btn', () => { modal.close(); resolve(true); })
+      ])
+    ]), { onClose: () => resolve(false) });
+  });
+}
+
+export function openSearch(state) {
+  const t = state.t;
+  const query = field('search', { value: state.searchQuery, placeholder: t('searchPlaceholder') });
+  const category = select([{ value: '', label: t('allCategories') }, ...state.data.categories.map((c) => ({ value: c.id, label: state.locale === 'fa' ? c.nameFa : c.nameEn }))], state.searchFilters.category || '');
+  const priority = select([{ value: '', label: t('none') }, ...PRIORITIES.map((p) => ({ value: p, label: t(p) }))], state.searchFilters.priority || '');
+  const results = h('div', { class: 'event-list', style: { maxHeight: '300px' } });
+  const render = () => {
+    state.searchQuery = query.value;
+    state.searchFilters.category = category.value || null;
+    state.searchFilters.priority = priority.value || null;
+    const items = state.data.events
+      .filter((event) => state.eventMatches(event, state.searchQuery))
+      .filter((event) => !state.searchFilters.category || event.category === state.searchFilters.category)
+      .filter((event) => !state.searchFilters.priority || event.priority === state.searchFilters.priority)
+      .sort((a, b) => a.start.date.localeCompare(b.start.date))
+      .slice(0, 200);
+    results.replaceChildren();
+    if (!items.length) results.append(h('div', { class: 'empty-state' }, t('noResults')));
+    for (const event of items) {
+      results.append(h('button', {
+        type: 'button', class: 'event-item', style: { width: '100%' },
+        onclick: () => { modal.close(); state.select(event.start.date); state.openEvent(event, null); }
+      }, [
+        h('span', { class: 'event-main' }, [h('i', { class: 'swatch', style: { background: event.color || state.categoryColor(event.category) } }), h('span', { class: 'label' }, event.title)]),
+        h('span', { class: 'muted' }, state.formatDate(event.start.date))
+      ]));
+    }
+  };
+  query.addEventListener('input', render);
+  category.addEventListener('change', render);
+  priority.addEventListener('change', render);
+  const card = h('div', {}, [
+    h('h3', {}, t('search')),
+    h('div', { class: 'form-grid' }, [
+      formRow(t('search'), query, { full: true }),
+      formRow(t('category'), category),
+      formRow(t('priority'), priority)
+    ]),
+    h('div', { class: 'panel-section-title', style: { marginTop: '12px' } }, t('results')),
+    results
+  ]);
+  const modal = openModal(card, { wide: true });
+  render();
+  query.focus();
+}
+
+export function openImportPreview(state, parsed, fileName, onConfirm) {
+  const t = state.t;
+  const strategy = select([
+    { value: 'skip', label: `${t('skipped')} (UID)` },
+    { value: 'replace', label: t('replaced') },
+    { value: 'duplicate', label: t('duplicate') }
+  ], 'skip');
+  const destination = select(
+    (state.data.calendars || []).map((calendar) => ({
+      value: calendar.id,
+      label: state.locale === 'fa' ? calendar.nameFa : calendar.nameEn
+    })),
+    state.data.calendars?.[0]?.id || 'personal'
+  );
+  const card = h('div', {}, [
+    h('h3', {}, t('importPreview')),
+    h('p', { class: 'muted' }, fileName || ''),
+    h('div', { class: 'report-box' }, [
+      `${t('events')}: ${parsed.events.length}\n`,
+      parsed.duplicates?.length ? `${t('duplicateUid')}: ${parsed.duplicates.join(', ')}\n` : '',
+      parsed.unsupported?.length ? `${t('unsupportedProps')}: ${parsed.unsupported.join(', ')}\n` : '',
+      parsed.errors?.length ? `${t('error')}: ${parsed.errors.join('; ')}\n` : '',
+      parsed.warnings?.length ? `${t('error')}: ${parsed.warnings.slice(0, 10).join('; ')}` : ''
+    ].join('')),
+    parsed.errors?.length ? h('div', { class: 'warning-box' }, `${t('error')}: ${parsed.errors.slice(0, 3).join('; ')}`) : null,
+    h('div', { class: 'form-grid' }, [
+      formRow(t('filters'), strategy),
+      formRow(t('calendar'), destination)
+    ]),
+    h('div', { class: 'modal-actions' }, [
+      button(t('cancel'), 'subtle-btn', () => modal.close()),
+      button(t('confirmImport'), 'primary-btn', () => {
+        modal.close();
+        onConfirm(strategy.value, destination.value);
+      }, { disabled: !parsed.events.length })
+    ])
+  ]);
+  const modal = openModal(card, { wide: true });
+}
+
+export function openDatePicker(state, currentISO, onPick) {
+  const input = field('date', { value: currentISO });
+  const card = h('div', {}, [
+    h('h3', {}, state.t('selectedDay')),
+    formRow(state.t('from'), input),
+    h('div', { class: 'modal-actions' }, [
+      button(state.t('cancel'), 'subtle-btn', () => modal.close()),
+      button(state.t('ok'), 'primary-btn', () => { modal.close(); onPick(input.value); })
+    ])
+  ]);
+  const modal = openModal(card);
+}

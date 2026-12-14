@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">
+<title>Shavin Calendar</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="dock" data-theme="dark" dir="rtl">
+<div id="app">
+  <section id="dockView" class="surface dock" aria-label="Shavin Calendar dock">
+    <button id="dockBtn" class="dock-orb" type="button" aria-label="باز کردن تقویم" title="باز کردن تقویم">
+      <span id="dockDay" class="dock-day">۱</span>
+      <span id="dockMonth" class="dock-month">فروردین</span>
+      <span id="dockClock" class="dock-clock">۰۰:۰۰</span>
+    </button>
+    <span id="dockBadge" class="dock-badge hidden" aria-hidden="true"></span>
+  </section>
+
+  <section id="popupView" class="surface popup hidden" aria-label="تقویم سریع">
+    <header class="popup-head drag-zone">
+      <button class="icon-btn close-btn" id="popupClose" type="button" title="بستن" aria-label="بستن">×</button>
+      <div class="head-date">
+        <div class="time" id="popupClock">۰۰:۰۰</div>
+        <div class="date-title" id="popupTitle">--</div>
+        <div class="sub-date" id="popupSub">--</div>
+      </div>
+      <div class="head-actions">
+        <button class="icon-btn" id="popupPrev" type="button" title="ماه قبل" aria-label="ماه قبل">‹</button>
+        <button class="icon-btn" id="popupNext" type="button" title="ماه بعد" aria-label="ماه بعد">›</button>
+      </div>
+    </header>
+    <div class="weekdays" id="popupWeekdays"></div>
+    <div class="days-grid" id="popupGrid" role="grid" aria-label="روزهای ماه"></div>
+    <section class="selected-summary" id="popupSummary" aria-live="polite"></section>
+    <section class="quick-list" id="popupEvents" aria-label="رویدادهای روز"></section>
+    <section class="quick-note">
+      <label for="popupNote">یادداشت روز انتخاب‌شده</label>
+      <textarea id="popupNote" rows="2" placeholder="یادداشتی برای این روز بنویسید..."></textarea>
+      <div class="note-foot"><span id="popupSaveState">ذخیره خودکار</span><button class="text-btn" id="popupClearNote" type="button">پاک کردن</button></div>
+    </section>
+    <footer class="popup-foot">
+      <button class="primary-btn" id="popupFull" type="button">نمای کامل</button>
+      <button class="subtle-btn" id="popupAdd" type="button">افزودن رویداد</button>
+      <button class="subtle-btn" id="popupSettings" type="button" title="تنظیمات" aria-label="تنظیمات">⚙</button>
+    </footer>
+  </section>
+
+  <section id="fullView" class="surface full hidden" aria-label="تقویم کامل">
+    <header class="full-head">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">ش</div>
+        <div>
+          <strong id="brandName">تقویم شاوین</strong>
+          <small>SHAVIN CALENDAR <span id="brandVersion">4.0.0-preview.1</span></small>
+        </div>
+      </div>
+      <div class="full-date">
+        <div class="time" id="fullClock">۰۰:۰۰</div>
+        <div id="fullToday">--</div>
+      </div>
+      <div class="head-actions">
+        <button class="icon-btn" id="fullSearch" type="button" title="جست‌وجو" aria-label="جست‌وجو">⌕</button>
+        <button class="icon-btn" id="fullPopup" type="button" title="نمای سریع" aria-label="نمای سریع">▣</button>
+        <button class="icon-btn" id="fullClose" type="button" title="بازگشت به داک" aria-label="بازگشت به داک">×</button>
+      </div>
+    </header>
+
+    <nav class="view-tabs" role="tablist" aria-label="نماها">
+      <button class="tab active" data-view="month" role="tab" type="button">ماه</button>
+      <button class="tab" data-view="week" role="tab" type="button">هفته</button>
+      <button class="tab" data-view="day" role="tab" type="button">روز</button>
+      <button class="tab" data-view="year" role="tab" type="button">سال</button>
+      <button class="tab" data-view="agenda" role="tab" type="button">فهرست</button>
+      <div class="tabs-spacer"></div>
+      <button class="subtle-btn" id="fullAddEvent" type="button">+ رویداد</button>
+      <button class="subtle-btn" id="fullAddTask" type="button">+ وظیفه</button>
+      <button class="subtle-btn" id="fullSettings" type="button">تنظیمات</button>
+    </nav>
+
+    <div class="full-toolbar">
+      <button class="primary-btn" id="todayBtn" type="button">امروز</button>
+      <div class="month-nav">
+        <button class="icon-btn" id="fullPrev" type="button" title="قبلی" aria-label="قبلی">‹</button>
+        <button class="month-label" id="periodLabel" type="button" title="انتخاب تاریخ">--</button>
+        <button class="icon-btn" id="fullNext" type="button" title="بعدی" aria-label="بعدی">›</button>
+      </div>
+      <div class="toolbar-right">
+        <button class="subtle-btn" id="fullImport" type="button">ورود .ics</button>
+        <button class="subtle-btn" id="fullExport" type="button">خروجی .ics</button>
+      </div>
+    </div>
+
+    <div class="full-layout">
+      <main class="calendar-stage" id="calendarStage" aria-live="polite"></main>
+      <aside class="day-panel" id="dayPanel">
+        <div class="panel-kicker" id="panelKicker">روز انتخاب‌شده</div>
+        <h2 id="dayPanelTitle">--</h2>
+        <p class="muted" id="dayPanelSub">--</p>
+        <div class="holiday-list" id="holidayList"></div>
+        <div class="panel-section-title"><span>رویدادها</span><button class="text-btn" id="panelAddEvent" type="button">+ افزودن</button></div>
+        <div class="event-list" id="eventList"></div>
+        <div class="panel-section-title"><span>وظایف</span><button class="text-btn" id="panelAddTask" type="button">+ افزودن</button></div>
+        <div class="task-list" id="taskList"></div>
+        <div class="note-editor">
+          <label for="fullNote">یادداشت روز</label>
+          <textarea id="fullNote" placeholder="یادداشت‌ها به‌صورت خودکار ذخیره می‌شوند..."></textarea>
+          <span id="fullSaveState" class="muted">ذخیره خودکار</span>
+        </div>
+      </aside>
+    </div>
+    <footer class="status-bar">
+      <span id="statusData">--</span>
+      <span id="statusCounts"></span>
+      <span id="statusZone"></span>
+    </footer>
+  </section>
+</div>
+
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<div id="modalRoot"></div>
+<div id="hiddenFileInput" class="hidden"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

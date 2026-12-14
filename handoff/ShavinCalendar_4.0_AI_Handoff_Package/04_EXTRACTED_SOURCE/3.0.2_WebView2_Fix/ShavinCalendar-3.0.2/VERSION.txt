@@ -1,0 +1,5 @@
+Shavin Calendar 3.0.0
+Platform: Windows 10 1903+ / Windows 11 x64
+UI: WPF + WebView2CompositionControl
+Calendar: Jalali (Solar Hijri)
+Data format: compatible with ShavinCalendar v2 JSON (notes/events/prefs)

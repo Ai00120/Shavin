@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="color-scheme" content="dark light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'">
+<title>Shavin Calendar</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="dock" class="dock-wrap"><button class="dock-orb" id="dockBtn" aria-label="باز کردن تقویم"><span class="orb-mark"><i></i><i></i><i></i><i></i></span></button></div>
+<main id="popup" class="glass popup hidden">
+  <header class="popup-head drag-zone">
+    <button class="icon-btn close-btn" id="closeBtn" title="بستن">×</button>
+    <div class="head-date"><div class="time" id="clock">۰۰:۰۰</div><div class="date-title" id="popupTitle">--</div><div class="sub-date" id="popupSub">--</div></div>
+    <div class="head-actions"><button class="icon-btn" id="prevMonth" title="ماه قبل">‹</button><button class="icon-btn" id="nextMonth" title="ماه بعد">›</button></div>
+  </header>
+  <section class="calendar-area">
+    <div class="weekdays" id="weekdays"></div><div class="days-grid" id="daysGrid"></div>
+  </section>
+  <section class="selected-summary" id="selectedSummary"></section>
+  <section class="quick-note"><label for="noteInput">یادداشت روز انتخاب‌شده</label><textarea id="noteInput" rows="2" placeholder="یادداشتی برای این روز بنویسید..."></textarea><div class="note-foot"><span id="saveState">ذخیرهٔ خودکار</span><button class="text-btn" id="clearNote">پاک کردن</button></div></section>
+  <footer class="popup-foot"><button class="primary-btn" id="openFull">نمایش تقویم کامل</button><button class="subtle-btn" id="settingsBtn">تنظیمات</button></footer>
+</main>
+<main id="full" class="glass full hidden">
+  <header class="full-head">
+    <div class="brand"><div class="brand-logo">ش</div><div><strong>تقویم شاوین</strong><small>SHAVIN CALENDAR <span>3.1.0</span></small></div></div>
+    <div class="full-date"><div class="time" id="fullClock">۰۰:۰۰</div><div id="fullTitle">--</div></div>
+    <div class="head-actions"><button class="icon-btn" id="fullPopup">◱</button><button class="icon-btn" id="fullClose">×</button></div>
+  </header>
+  <div class="full-toolbar"><button class="primary-btn" id="todayBtn">امروز</button><div class="month-nav"><button class="icon-btn" id="fullPrev">‹</button><button class="month-label" id="monthLabel">--</button><button class="icon-btn" id="fullNext">›</button></div><button class="subtle-btn" id="themeBtn">تغییر تم</button></div>
+  <div class="full-layout"><section class="full-calendar"><div class="weekdays" id="fullWeekdays"></div><div class="days-grid" id="fullGrid"></div></section><aside class="day-panel"><div class="panel-kicker">روز انتخاب‌شده</div><h2 id="dayPanelTitle">--</h2><p class="muted" id="dayPanelSub">--</p><div class="event-list" id="eventList"></div><div class="note-editor"><label for="fullNote">یادداشت روز</label><textarea id="fullNote" placeholder="یادداشت‌ها به‌صورت خودکار ذخیره می‌شوند..."></textarea><span id="fullSaveState" class="muted">ذخیرهٔ خودکار</span></div><div class="panel-actions"><button class="subtle-btn" id="addEvent">افزودن رویداد +</button><button class="subtle-btn" id="settingsFull">تنظیمات</button></div></aside></div>
+
+</main>
+<div id="settings" class="settings-layer hidden"><div class="settings-card"><button class="icon-btn settings-close" id="settingsClose" title="بستن">×</button><div class="settings-title">تنظیمات نمایش</div><label class="setting-row"><span>تم رابط</span><select id="themeSelect"><option value="dark">تیرهٔ شیشه‌ای</option><option value="light">روشن</option></select></label><label class="setting-row"><span>نمایش ارقام فارسی</span><input type="checkbox" id="digitsToggle" checked></label><p class="muted">تنظیمات به‌صورت خودکار ذخیره می‌شوند.</p></div></div>
+<div id="eventModal" class="modal-layer hidden"><div class="modal-card"><button class="icon-btn modal-close" id="eventCancel">×</button><h3 id="eventModalTitle">افزودن رویداد</h3><p id="eventDate" class="muted"></p><input id="eventTitle" maxlength="120" placeholder="عنوان رویداد را وارد کنید"><button class="primary-btn" id="eventSave">ذخیره رویداد</button></div></div>
+<script src="calendar-engine.js"></script><script src="app.js"></script>
+</body></html>

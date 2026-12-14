@@ -1,0 +1,223 @@
+// Calendar view renderers.  Every view consumes the same date domain helpers
+// from the controller; no view performs its own calendar arithmetic.
+import { h } from './dom.js';
+import { monthGrid, weekdayOrder, weekdayName } from '../core/calendar-system.js';
+import { addDaysToISO, compareISO } from '../core/civil.js';
+
+function dots(entries) {
+  const wrap = h('span', { class: 'dots', 'aria-hidden': 'true' });
+  if (entries.hasEvent) wrap.append(h('i', { class: 'dot event' }));
+  if (entries.hasNote) wrap.append(h('i', { class: 'dot note' }));
+  if (entries.hasTask) wrap.append(h('i', { class: 'dot task' }));
+  return wrap.children.length ? wrap : null;
+}
+
+function eventChip(entry, state, maxChars = 18) {
+  const title = entry.occurrence.allDay ? entry.event.title : `${entry.occurrence.time} ${entry.event.title}`;
+  return h('span', {
+    class: 'event-chip',
+    title: title,
+    style: entry.event.color ? { borderInlineStart: `3px solid ${entry.event.color}` } : {}
+  }, [
+    h('i', { class: 'swatch', style: { background: entry.event.color || state.categoryColor(entry.event.category) } }),
+    title.length > maxChars ? `${title.slice(0, maxChars)}…` : title
+  ]);
+}
+
+export function renderMonth(state) {
+  const { prefs, system, selectedISO, todayISO } = state;
+  const order = weekdayOrder(prefs.firstDayOfWeek);
+  const grid = monthGrid(system, state.viewYear, state.viewMonth, { firstDayOfWeek: prefs.firstDayOfWeek, todayISO, weeks: 6 });
+  const head = h('div', { class: 'weekdays', role: 'row' });
+  if (prefs.weekNumbers) head.append(h('span', { class: 'weeknum-col' }, '#'));
+  for (const index of order) head.append(h('span', { class: state.isWeekendWeekday(index) ? 'weekend' : '' }, weekdayName(index, state.locale, true)));
+
+  const body = h('div', { class: 'days-grid', role: 'grid' });
+  grid.weeks.forEach((cell, index) => {
+    if (index % 7 === 0 && prefs.weekNumbers) body.append(h('span', { class: 'weeknum-col weeknum' }, state.localize(grid.weekNumbers[index / 7])));
+    const info = state.dayInfo(cell.iso);
+    const day = h('button', {
+      type: 'button',
+      class: ['day', cell.inMonth ? '' : 'outside', state.isWeekend(cell.iso) ? 'weekend' : '', cell.iso === todayISO ? 'today' : '', cell.iso === selectedISO ? 'selected' : '', info.isHoliday ? 'holiday' : ''].filter(Boolean).join(' '),
+      title: `${state.formatDate(cell.iso)} — ${state.formatSecondary(cell.iso)}`,
+      'aria-label': `${state.formatDate(cell.iso)}${cell.iso === todayISO ? `, ${state.t('today')}` : ''}`,
+      onclick: () => state.select(cell.iso),
+      ondblclick: () => state.addEvent(cell.iso),
+      oncontextmenu: (event) => { event.preventDefault(); state.select(cell.iso); state.addEvent(cell.iso); }
+    }, [
+      h('span', { class: 'num' }, state.localize(cell.day)),
+      h('span', { class: 'greg' }, state.localize(state.secondaryDay(cell.iso))),
+      h('span', { class: 'day-events' }, info.events.slice(0, 2).map((entry) => eventChip(entry, state, 14))),
+      info.events.length > 2 ? h('span', { class: 'event-chip more' }, `+${state.localize(info.events.length - 2)}`) : null,
+      dots(info)
+    ]);
+    body.append(day);
+  });
+
+  return h('div', { class: 'month-view' }, [head, body]);
+}
+
+export function renderWeek(state) {
+  const { prefs, todayISO } = state;
+  const startISO = state.weekStartISO(state.selectedISO);
+  const days = Array.from({ length: 7 }, (_, i) => addDaysToISO(startISO, i));
+  const order = weekdayOrder(prefs.firstDayOfWeek);
+  // Re-order the seven days so the preferred first day is leading.
+  const ordered = order.map((weekday) => days.find((iso) => state.weekdayIndex(iso) === weekday)).filter(Boolean);
+
+  const head = h('div', { class: 'week-head' }, [h('span', { class: 'col-head' }, '')]);
+  for (const iso of ordered) {
+    const parts = state.dateParts(iso);
+    head.append(h('button', {
+      type: 'button',
+      class: `col-head${iso === todayISO ? ' today' : ''}${state.isWeekend(iso) ? ' weekend' : ''}`,
+      onclick: () => state.select(iso),
+      ondblclick: () => state.addEvent(iso),
+      title: state.formatDate(iso)
+    }, [h('span', {}, weekdayName(state.weekdayIndex(iso), state.locale, true)), h('span', { class: 'dnum' }, state.localize(parts.day))]));
+  }
+
+  const allDayRow = h('div', { class: 'all-day-row' }, [h('span', { class: 'col-head' }, state.t('allDay'))]);
+  for (const iso of ordered) {
+    const allDay = state.dayInfo(iso).events.filter((entry) => entry.occurrence.allDay);
+    allDayRow.append(h('div', { class: 'all-day-cell', onclick: () => state.addEvent(iso), title: state.t('addEvent') }, allDay.map((entry) => entry.event.title).join(' · ')));
+  }
+
+  const grid = h('div', { class: 'time-grid' });
+  grid.append(h('div', { class: 'time-axis' }, Array.from({ length: 24 }, (_, hour) => h('span', {}, state.localize(String(hour).padStart(2, '0'))))));
+  for (const iso of ordered) {
+    const col = h('div', { class: 'day-col', dataset: { date: iso } });
+    for (let hour = 0; hour < 24; hour += 1) {
+      col.append(h('div', { class: 'hour-line', style: { top: `${hour * 44}px` }, onclick: (event) => { event.stopPropagation(); state.addEvent(iso, `${String(hour).padStart(2, '0')}:00`); } }));
+    }
+    for (const entry of state.dayInfo(iso).events.filter((item) => !item.occurrence.allDay)) {
+      col.append(timedEvent(entry, state, iso));
+    }
+    grid.append(col);
+  }
+  return h('div', { class: 'week-view' }, [head, allDayRow, grid]);
+}
+
+function timedEvent(entry, state, iso) {
+  const occurrence = entry.occurrence;
+  const start = occurrence.date === iso ? occurrence.time : '00:00';
+  const [hour, minute] = (start || '00:00').split(':').map(Number);
+  const startMinutes = hour * 60 + minute;
+  const duration = Math.max(30, state.occurrenceDuration(occurrence));
+  const height = Math.max(18, (duration / 60) * 44);
+  const top = (startMinutes / 60) * 44;
+  return h('div', {
+    class: 'timed-event',
+    style: {
+      top: `${top}px`,
+      height: `${height}px`,
+      background: entry.event.color ? `linear-gradient(135deg, ${entry.event.color}, ${entry.event.color}bb)` : ''
+    },
+    title: `${occurrence.time || ''} ${entry.event.title}`,
+    onclick: (event) => { event.stopPropagation(); state.openEvent(entry.event, occurrence); }
+  }, [h('span', { class: 't' }, occurrence.time || ''), entry.event.title]);
+}
+
+export function renderDay(state) {
+  const iso = state.selectedISO;
+  const parts = state.dateParts(iso);
+  const head = h('div', { class: 'day-head' }, [
+    h('span', { class: 'col-head' }, ''),
+    h('button', { type: 'button', class: `col-head${iso === state.todayISO ? ' today' : ''}`, onclick: () => state.select(iso), ondblclick: () => state.addEvent(iso) }, [
+      h('span', {}, weekdayName(state.weekdayIndex(iso), state.locale)),
+      h('span', { class: 'dnum' }, state.localize(parts.day))
+    ])
+  ]);
+  const allDay = state.dayInfo(iso).events.filter((entry) => entry.occurrence.allDay);
+  const allDayRow = h('div', { class: 'all-day-row' }, [
+    h('span', { class: 'col-head' }, state.t('allDay')),
+    h('div', { class: 'all-day-cell', onclick: () => state.addEvent(iso), title: state.t('addEvent') }, allDay.map((entry) => entry.event.title).join(' · '))
+  ]);
+  const grid = h('div', { class: 'time-grid' });
+  grid.append(h('div', { class: 'time-axis' }, Array.from({ length: 24 }, (_, hour) => h('span', {}, state.localize(String(hour).padStart(2, '0'))))));
+  const col = h('div', { class: 'day-col', dataset: { date: iso } });
+  for (let hour = 0; hour < 24; hour += 1) {
+    col.append(h('div', { class: 'hour-line', style: { top: `${hour * 44}px` }, onclick: (event) => { event.stopPropagation(); state.addEvent(iso, `${String(hour).padStart(2, '0')}:00`); } }));
+  }
+  for (const entry of state.dayInfo(iso).events.filter((item) => !item.occurrence.allDay)) col.append(timedEvent(entry, state, iso));
+  grid.append(col);
+  return h('div', { class: 'day-view' }, [head, allDayRow, grid]);
+}
+
+export function renderYear(state) {
+  const months = Array.from({ length: 12 }, (_, index) => index + 1);
+  return h('div', { class: 'year-view' }, months.map((month) => {
+    const grid = monthGrid(state.system, state.viewYear, month, {
+      firstDayOfWeek: state.prefs.firstDayOfWeek,
+      todayISO: state.todayISO,
+      weeks: 6
+    });
+    const mini = h('div', { class: 'mini-grid' }, weekdayOrder(state.prefs.firstDayOfWeek).map((index) => h('span', {}, weekdayName(index, state.locale, true))));
+    for (const cell of grid.weeks) {
+      const info = state.dayInfo(cell.iso);
+      mini.append(h('button', {
+        type: 'button',
+        class: ['mini-day', cell.inMonth ? '' : 'outside', state.isWeekend(cell.iso) ? 'weekend' : '', cell.iso === state.todayISO ? 'today' : '', cell.iso === state.selectedISO ? 'selected' : '', info.isHoliday ? 'holiday' : ''].filter(Boolean).join(' '),
+        title: state.formatDate(cell.iso),
+        onclick: () => { state.select(cell.iso); state.setView('month'); }
+      }, state.localize(cell.day)));
+    }
+    return h('div', {
+      class: 'mini-month',
+      onclick: (event) => { if (event.target === event.currentTarget) { state.setView('month'); } },
+      oncontextmenu: (event) => { event.preventDefault(); state.setView('month'); }
+    }, [h('h4', {}, state.system.monthName(month, state.locale)), mini]);
+  }));
+}
+
+export function renderAgenda(state) {
+  const from = addDaysToISO(state.todayISO, -45);
+  const to = addDaysToISO(state.todayISO, 400);
+  const items = state.occurrencesInRange(from, to, { query: state.searchQuery, filters: state.searchFilters });
+  const tasks = state.data.tasks
+    .filter((task) => task.dueDate && compareISO(task.dueDate, from) >= 0 && compareISO(task.dueDate, to) <= 0)
+    .filter((task) => !state.searchQuery || task.title.toLocaleLowerCase().includes(state.searchQuery.toLocaleLowerCase()));
+  const groups = new Map();
+  for (const item of items) {
+    const iso = item.occurrence.date;
+    if (!groups.has(iso)) groups.set(iso, { events: [], tasks: [] });
+    groups.get(iso).events.push(item);
+  }
+  for (const task of tasks) {
+    if (!groups.has(task.dueDate)) groups.set(task.dueDate, { events: [], tasks: [] });
+    groups.get(task.dueDate).tasks.push(task);
+  }
+  const dates = [...groups.keys()].sort();
+  if (!dates.length) return h('div', { class: 'agenda-view' }, [h('div', { class: 'empty-state' }, state.t('noResults'))]);
+  const root = h('div', { class: 'agenda-view' });
+  let lastSection = '';
+  for (const iso of dates) {
+    const section = compareISO(iso, state.todayISO) < 0 ? state.t('past') : state.t('upcoming');
+    if (section !== lastSection) {
+      root.append(h('div', { class: 'agenda-group-title' }, section));
+      lastSection = section;
+    }
+    const group = groups.get(iso);
+    for (const item of group.events) {
+      root.append(h('div', {
+        class: 'agenda-item',
+        onclick: () => state.openEvent(item.event, item.occurrence)
+      }, [
+        h('span', { class: 'when' }, state.formatDate(iso)),
+        h('span', { class: 'label' }, [
+          h('strong', {}, item.event.title),
+          h('span', { class: 'meta' }, `${item.occurrence.time || state.t('allDay')}${item.event.location ? ` · ${item.event.location}` : ''}`)
+        ]),
+        h('span', { class: 'swatch', style: { width: '8px', height: '8px', borderRadius: '50%', background: item.event.color || state.categoryColor(item.event.category) } })
+      ]));
+    }
+    for (const task of group.tasks) {
+      root.append(h('div', { class: 'agenda-item', onclick: () => state.openTask(task) }, [
+        h('span', { class: 'when' }, state.formatDate(iso)),
+        h('span', { class: 'label' }, [h('strong', {}, task.title), h('span', { class: 'meta' }, state.t('tasks'))]),
+        h('span', { class: `dot ${task.done ? 'task' : ''}`, style: { width: '8px', height: '8px', borderRadius: '50%', background: task.done ? 'var(--green)' : 'var(--muted)' } })
+      ]));
+    }
+  }
+  return root;
+}

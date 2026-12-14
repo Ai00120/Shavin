@@ -1,0 +1,166 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:d29b5904-4c19-590f-9ae3-993cb96e9b8c",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-13T00:00:00Z",
+    "component": {
+      "type": "application",
+      "name": "Shavin Calendar",
+      "version": "4.0.0-preview.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary / project license"
+          }
+        }
+      ]
+    },
+    "tools": [
+      {
+        "name": "OpenHands release script"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "application",
+      "name": "ShavinCalendar.App",
+      "version": "4.0.0-preview.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary / project license"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ShavinCalendar.Core",
+      "version": "4.0.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Proprietary / project license"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Web.WebView2",
+      "version": "1.0.4370.26",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft"
+          }
+        }
+      ],
+      "purl": "pkg:nuget/Microsoft.Web.WebView2@1.0.4370.26"
+    },
+    {
+      "type": "framework",
+      "name": "Microsoft.NETCore.App.Runtime.win-x64",
+      "version": "10.0.16",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "framework",
+      "name": "Microsoft.WindowsDesktop.App.Runtime.win-x64",
+      "version": "10.0.16",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Vazirmatn",
+      "version": "33.003",
+      "licenses": [
+        {
+          "license": {
+            "id": "OFL-1.1"
+          }
+        }
+      ],
+      "purl": "pkg:github/rastikerdar/vazirmatn"
+    },
+    {
+      "type": "library",
+      "name": "NSIS",
+      "version": "3.x",
+      "licenses": [
+        {
+          "license": {
+            "id": "Zlib"
+          }
+        }
+      ],
+      "scope": "build"
+    },
+    {
+      "type": "library",
+      "name": "Playwright",
+      "version": "1.56.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "scope": "test"
+    },
+    {
+      "type": "library",
+      "name": "xunit",
+      "version": "2.9.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "scope": "test"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.NET.Test.Sdk",
+      "version": "17.14.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "test"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "ShavinCalendar.App",
+      "dependsOn": [
+        "ShavinCalendar.Core",
+        "Microsoft.Web.WebView2",
+        "Microsoft.NETCore.App.Runtime.win-x64",
+        "Microsoft.WindowsDesktop.App.Runtime.win-x64",
+        "Vazirmatn"
+      ]
+    }
+  ]
+}

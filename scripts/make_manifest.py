@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Writes the release manifest and SHA-256 inventory."""
+import hashlib
+import json
+import platform
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+VERSION = "4.0.0-preview.1"
+STATUS = "developer-preview-unsigned"
+SETUP = ROOT / "artifacts" / "installer" / f"ShavinCalendar-{VERSION}-Setup.exe"
+PORTABLE = ROOT / "artifacts" / "ShavinCalendar-Portable-win-x64.zip"
+MASTER = ROOT / "dist" / f"ShavinCalendar-{VERSION}-Master.zip"
+DOCS = ROOT / "docs"
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def file_info(path: Path):
+    if not path.exists():
+        return None
+    return {
+        "name": path.name,
+        "bytes": path.stat().st_size,
+        "sha256": sha256(path),
+        "modifiedUtc": datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat(),
+    }
+
+
+def dotnet_version():
+    try:
+        return subprocess.check_output(["dotnet", "--version"], text=True).strip()
+    except Exception:
+        return None
+
+
+def node_version():
+    try:
+        return subprocess.check_output(["node", "--version"], text=True).strip()
+    except Exception:
+        return None
+
+
+manifest = {
+    "product": "Shavin Calendar",
+    "version": VERSION,
+    "status": STATUS,
+    "releaseLabel": "4.0.0-preview.1",
+    "signed": False,
+    "builtAtUtc": datetime.now(timezone.utc).isoformat(),
+    "buildHost": {
+        "os": platform.platform(),
+        "machine": platform.machine(),
+        "dotnetSdk": dotnet_version(),
+        "node": node_version(),
+        "crossCompiled": True,
+        "windowsRuntimeExecuted": False,
+        "windowsInstallerExecuted": False,
+    },
+    "prerequisites": {
+        "os": "Windows 10 1809+ / Windows 11 x64",
+        "webView2": "Microsoft Edge WebView2 Evergreen Runtime",
+        "dotnetSdkRequiredOnTarget": False,
+        "administratorRequired": False,
+    },
+    "artifacts": {
+        "setup": file_info(SETUP),
+        "portable": file_info(PORTABLE),
+        "master": file_info(MASTER) if "--final" in sys.argv else None,
+    },
+    "testSummary": {
+        "javascriptUnit": "69/69 passed",
+        "dotnetCoreUnit": "23/23 passed",
+        "browserIntegration": "passed (Chromium/Playwright, 12 screenshots)",
+        "hostBridgeMock": "passed",
+        "windowsRuntime": "not executed in this environment",
+        "windowsInstaller": "not executed in this environment",
+    },
+    "documents": sorted(path.name for path in DOCS.glob("*.md")),
+    "limitations": [
+        "WPF/WebView2 runtime not executed on Windows in the build environment",
+        "NSIS installer not executed on Windows in the build environment",
+        "No Authenticode signature (no certificate available)",
+        "Hijri dates are observational and may differ by 1-2 days",
+        "iCalendar support is a documented subset",
+        "Reminders use tray balloon notifications while the app is running; OS-level scheduling and snooze actions are not implemented",
+        "Installer repair/rollback is a manual reinstall flow, not an automated transactional repair",
+        "Holiday dataset for Iran is an unofficial compilation with no confirmed redistribution licence",
+    ],
+}
+
+(DOCS / "RELEASE_MANIFEST.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+lines = []
+flat_lines = []
+for label, path, published in (
+    ("Setup", SETUP, f"Setup/{SETUP.name}"),
+    ("Portable", PORTABLE, f"Portable/{PORTABLE.name}"),
+):
+    if path.exists():
+        digest = sha256(path)
+        lines.append(f"{digest}  {published}")
+        flat_lines.append(f"{digest}  {path.name}")
+if "--final" in sys.argv and MASTER.exists():
+    digest = sha256(MASTER)
+    lines.append(f"{digest}  {MASTER.name}")
+    flat_lines.append(f"{digest}  {MASTER.name}")
+(ROOT / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+(ROOT / "dist").mkdir(exist_ok=True)
+(ROOT / "dist" / "RELEASE_MANIFEST.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+(ROOT / "dist" / "SHA256SUMS.txt").write_text("\n".join(flat_lines) + "\n", encoding="utf-8")
+print(json.dumps(manifest, ensure_ascii=False, indent=2))

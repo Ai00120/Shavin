@@ -1,0 +1,25 @@
+# Build outputs
+bin/
+obj/
+artifacts/
+dist/
+node_modules/
+*.user
+*.suo
+.vs/
+
+# Test / tooling
+/evidence/
+.playwright/
+test-results/
+*.trx
+
+# Local runtime data must never be committed
+ShavinCalendar.data.json
+ShavinCalendar.log
+*.bak
+*.corrupt-*
+
+# OS noise
+Thumbs.db
+.DS_Store

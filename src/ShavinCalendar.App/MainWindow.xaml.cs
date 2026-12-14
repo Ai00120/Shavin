@@ -1,0 +1,841 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
+using ShavinCalendar.Core;
+using Forms = System.Windows.Forms;
+using MessageBox = System.Windows.MessageBox;
+
+namespace ShavinCalendar;
+
+public partial class MainWindow : Window
+{
+    private const string WebHost = "shavin.local";
+    private const string WebAppUrl = "https://shavin.local/index.html";
+    private const int DockSize = 72;
+    private const int PopupWidth = 400;
+    private const int PopupHeight = 650;
+    private const int FullWidth = 1100;
+    private const int FullHeight = 780;
+
+    private readonly DataFileStore _store = new();
+    private Forms.NotifyIcon? _trayIcon;
+    private Forms.ContextMenuStrip? _trayMenu;
+    private string _mode = "dock";
+    private bool _webReady;
+    private bool _uiReady;
+    private bool _initialDataSent;
+    private bool _overlayOpen;
+    private bool _dialogOpen;
+    private bool _reallyExit;
+    private bool _effectsApplied;
+    private bool _themeDark = true;
+    private DateTimeOffset _lastSaveAt = DateTimeOffset.MinValue;
+    private string? _lastNotificationDate;
+    private double _dockLeft = double.NaN;
+    private double _dockTop = double.NaN;
+    private bool _hasDockPosition;
+    private bool _settingMode;
+    private DispatcherTimer? _dockSaveTimer;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        ShowActivated = false;
+        Width = DockSize;
+        Height = DockSize;
+        LoadDockPosition();
+        var initialArea = SystemParameters.WorkArea;
+        if (!_hasDockPosition)
+        {
+            _dockLeft = initialArea.Right - DockSize - 16;
+            _dockTop = initialArea.Bottom - DockSize - 16;
+        }
+        Left = _hasDockPosition ? _dockLeft : Clamp(_dockLeft, initialArea.Left + 8, initialArea.Right - DockSize - 8);
+        Top = _hasDockPosition ? _dockTop : Clamp(_dockTop, initialArea.Top + 8, initialArea.Bottom - DockSize - 8);
+        _dockSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _dockSaveTimer.Tick += (_, _) => { _dockSaveTimer!.Stop(); SaveDockPosition(); };
+        LocationChanged += OnLocationChanged;
+        Loaded += OnLoaded;
+        Deactivated += OnDeactivated;
+        Closing += OnClosing;
+        Closed += OnClosed;
+        SourceInitialized += OnSourceInitialized;
+        SizeChanged += OnSizeChanged;
+        DpiChanged += (_, _) => ApplyWindowRegion();
+    }
+
+    public void ActivateFromExternalLaunch()
+    {
+        if (!IsVisible || _mode == "dock")
+        {
+            SetMode("popup", force: true);
+            return;
+        }
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        ApplyWindowRegion();
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!IsLoaded) return;
+            SetMode(_mode, force: true);
+            ClampDockPosition();
+        }), DispatcherPriority.Normal);
+    }
+
+    private void OnLocationChanged(object? sender, EventArgs e)
+    {
+        if (_settingMode || _mode != "dock" || !IsLoaded) return;
+        _dockLeft = Left;
+        _dockTop = Top;
+        _hasDockPosition = true;
+        _dockSaveTimer?.Stop();
+        _dockSaveTimer?.Start();
+    }
+
+    private void LoadDockPosition()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\ShavinCalendar", writable: false);
+            if (key?.GetValue("DockLeft") is string left && key.GetValue("DockTop") is string top &&
+                double.TryParse(left, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var l) &&
+                double.TryParse(top, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t))
+            {
+                _dockLeft = l;
+                _dockTop = t;
+                _hasDockPosition = true;
+            }
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("LoadDockPosition", error);
+        }
+    }
+
+    private void SaveDockPosition()
+    {
+        if (!_hasDockPosition) return;
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(@"Software\ShavinCalendar", writable: true);
+            if (key is null) return;
+            key.SetValue("DockLeft", _dockLeft.ToString(System.Globalization.CultureInfo.InvariantCulture), RegistryValueKind.String);
+            key.SetValue("DockTop", _dockTop.ToString(System.Globalization.CultureInfo.InvariantCulture), RegistryValueKind.String);
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("SaveDockPosition", error);
+        }
+    }
+
+    private void ClampDockPosition()
+    {
+        if (!_hasDockPosition) return;
+        var work = GetWorkArea();
+        _dockLeft = Clamp(_dockLeft, work.Left + 8, work.Right - DockSize - 8);
+        _dockTop = Clamp(_dockTop, work.Top + 8, work.Bottom - DockSize - 8);
+        if (_mode == "dock")
+        {
+            _settingMode = true;
+            try { Left = _dockLeft; Top = _dockTop; }
+            finally { _settingMode = false; }
+        }
+        SaveDockPosition();
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_webReady) return;
+        try
+        {
+            SetMode("dock", force: true);
+            AppPaths.EnsureRoot();
+            Directory.CreateDirectory(AppPaths.WebView2Folder);
+            Directory.CreateDirectory(Path.Combine(AppPaths.RootPath, "Logs"));
+
+            var runtimeVersion = CoreWebView2Environment.GetAvailableBrowserVersionString();
+            if (string.IsNullOrWhiteSpace(runtimeVersion))
+                throw new InvalidOperationException("Microsoft Edge WebView2 Runtime is not installed.");
+
+            var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: AppPaths.WebView2Folder);
+            await WebView.EnsureCoreWebView2Async(environment);
+            ConfigureWebView();
+            WebView.CoreWebView2.Navigate(WebAppUrl);
+            SetMode("dock", force: true);
+            SetupTray();
+            AppLog.Info($"WebView2 initialized. Runtime={runtimeVersion}; WebRoot={ResolveWebRoot()}");
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("WebViewInitialization", error);
+            MessageBox.Show(
+                "اجرای رابط کاربری به Microsoft Edge WebView2 Runtime نیاز دارد.\n" +
+                "لطفاً بسته Runtime را از وب‌سایت رسمی مایکروسافت نصب کنید و برنامه را دوباره اجرا کنید.\n\n" +
+                $"جزئیات فنی: {error.Message}",
+                "Shavin Calendar", MessageBoxButton.OK, MessageBoxImage.Error);
+            ShutdownApplication();
+        }
+    }
+
+    private void ConfigureWebView()
+    {
+        var core = WebView.CoreWebView2;
+        var settings = core.Settings;
+        settings.IsStatusBarEnabled = false;
+        settings.AreDevToolsEnabled = false;
+        settings.AreDefaultContextMenusEnabled = false;
+        settings.AreDefaultScriptDialogsEnabled = false;
+        settings.IsWebMessageEnabled = true;
+        settings.IsZoomControlEnabled = false;
+        settings.IsSwipeNavigationEnabled = false;
+        settings.IsPasswordAutosaveEnabled = false;
+        settings.IsGeneralAutofillEnabled = false;
+        settings.UserAgent = $"{settings.UserAgent} ShavinCalendar/4.0";
+
+        WebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
+        core.SetVirtualHostNameToFolderMapping(WebHost, ResolveWebRoot(), CoreWebView2HostResourceAccessKind.DenyCors);
+
+        core.WebMessageReceived += OnWebMessageReceived;
+        core.NavigationStarting += OnNavigationStarting;
+        core.NavigationCompleted += OnNavigationCompleted;
+        core.NewWindowRequested += (_, args) => args.Handled = true;
+        core.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
+        core.DownloadStarting += (_, args) => args.Cancel = true;
+        core.ProcessFailed += (_, args) =>
+        {
+            AppLog.Error("WebViewProcessFailed", args.ProcessFailedKind.ToString());
+            Dispatcher.BeginInvoke(new Action(() => SetMode("dock", force: true)));
+        };
+    }
+
+    private static string ResolveWebRoot()
+    {
+        var candidates = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "Web"),
+            Path.Combine(Environment.CurrentDirectory, "Web")
+        };
+        foreach (var candidate in candidates)
+        {
+            if (File.Exists(Path.Combine(candidate, "index.html"))) return candidate;
+        }
+        throw new DirectoryNotFoundException("The bundled Web application folder was not found.");
+    }
+
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) ||
+            !uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) ||
+            !uri.Host.Equals(WebHost, StringComparison.OrdinalIgnoreCase))
+        {
+            e.Cancel = true;
+            AppLog.Warning($"Blocked navigation to an untrusted origin. Host={uri?.Host ?? "unknown"}");
+        }
+    }
+
+    private async void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        if (!e.IsSuccess)
+        {
+            AppLog.Error("WebViewNavigation", e.WebErrorStatus.ToString());
+            return;
+        }
+        _webReady = true;
+        await PushInitialDataAsync();
+    }
+
+    private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        string? requestId = null;
+        try
+        {
+            if (!IsTrustedWebSource())
+            {
+                AppLog.Warning("Rejected a bridge message from an untrusted document origin.");
+                return;
+            }
+
+            var message = BridgeMessageValidator.Validate(e.WebMessageAsJson);
+            requestId = GetRequestId(message.Root);
+            switch (message.Action)
+            {
+                case "ready":
+                    _uiReady = true;
+                    await PushInitialDataAsync();
+                    break;
+                case "save":
+                    await HandleSaveAsync(message);
+                    break;
+                case "mode":
+                    SetMode(GetString(message.Root, "mode") ?? "dock");
+                    break;
+                case "uiState":
+                    _overlayOpen = GetBool(message.Root, "overlayOpen");
+                    break;
+                case "drag":
+                    try { DragMove(); } catch (InvalidOperationException) { }
+                    break;
+                case "close":
+                    SetMode("dock");
+                    break;
+                case "exit":
+                    ShutdownApplication();
+                    break;
+                case "pickFile":
+                    await HandlePickFileAsync(message, requestId);
+                    break;
+                case "saveFile":
+                    await HandleSaveFileAsync(message, requestId);
+                    break;
+                case "backup":
+                    await HandleBackupAsync(requestId);
+                    break;
+                case "listBackups":
+                    await HandleListBackupsAsync(requestId);
+                    break;
+                case "restoreBackup":
+                    await HandleRestoreAsync(message, requestId);
+                    break;
+                case "openDataFolder":
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.RootPath}\"") { UseShellExecute = true });
+                    await RespondAsync(requestId, new { ok = true });
+                    break;
+                case "diagnostics":
+                    var diagnostics = DiagnosticsService.Export();
+                    await RespondAsync(requestId, new { ok = true, path = diagnostics });
+                    break;
+                case "notify":
+                    _lastNotificationDate = GetString(message.Root, "date");
+                    ShowNotification(
+                        GetString(message.Root, "title") ?? "Shavin Calendar",
+                        GetString(message.Root, "body") ?? string.Empty);
+                    await RespondAsync(requestId, new { ok = true });
+                    break;
+                case "setStartup":
+                    var enabled = GetBool(message.Root, "enabled");
+                    var startup = StartupRegistration.SetEnabled(enabled);
+                    await RespondAsync(requestId, new { ok = startup.Ok, error = startup.Error });
+                    break;
+                case "startupState":
+                    await RespondAsync(requestId, new { ok = true, enabled = StartupRegistration.IsEnabled() });
+                    break;
+                case "theme":
+                    _themeDark = !string.Equals(GetString(message.Root, "theme"), "light", StringComparison.OrdinalIgnoreCase);
+                    WindowEffects.Apply(this, _themeDark);
+                    break;
+                case "dataPath":
+                    await RespondAsync(requestId, new { ok = true, path = AppPaths.DataPath });
+                    break;
+                default:
+                    await RespondAsync(requestId, new { ok = false, error = "unsupported-action" });
+                    break;
+            }
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("BridgeMessage", error);
+            if (requestId is not null) await RespondAsync(requestId, new { ok = false, error = error.Message });
+        }
+    }
+
+    private bool IsTrustedWebSource()
+    {
+        var source = WebView.CoreWebView2?.Source;
+        if (!Uri.TryCreate(source, UriKind.Absolute, out var uri)) return false;
+        return uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) &&
+               uri.Host.Equals(WebHost, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task PushInitialDataAsync()
+    {
+        if (!_webReady || !_uiReady || _initialDataSent) return;
+        _initialDataSent = true;
+        try
+        {
+            var load = await _store.LoadAsync();
+            string? quarantine = null;
+            if (load.PrimaryInvalid)
+                quarantine = await _store.QuarantinePrimaryAsync();
+
+            object payload;
+            if (load.Data.ValueKind == JsonValueKind.Undefined)
+            {
+                payload = new
+                {
+                    schemaVersion = 3,
+                    preferences = new { uiLocale = "fa" },
+                    notes = new Dictionary<string, string>(),
+                    events = Array.Empty<object>(),
+                    tasks = Array.Empty<object>()
+                };
+            }
+            else
+            {
+                payload = load.Data;
+            }
+
+            var json = JsonSerializer.Serialize(payload);
+            await ExecuteScriptAsync($"window.receiveData && window.receiveData({json});");
+            await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostModeChanged('{_mode}');");
+
+            if (load.LoadedFromBackup || quarantine is not null)
+            {
+                var message = load.LoadedFromBackup
+                    ? "داده اصلی قابل خواندن نبود؛ نسخه پشتیبان معتبر بارگذاری شد. فایل اصلی دست‌نخورده کنار گذاشته شد."
+                    : load.Warning ?? "داده اصلی قابل خواندن نبود.";
+                await SendHostEventAsync(new { type = "warning", message });
+            }
+            AppLog.Info($"Initial data delivered. LoadedFromBackup={load.LoadedFromBackup}; PrimaryInvalid={load.PrimaryInvalid}; Quarantined={quarantine is not null}");
+        }
+        catch (Exception error)
+        {
+            _initialDataSent = false;
+            AppLog.Exception("PushInitialData", error);
+        }
+    }
+
+    private async Task HandleSaveAsync(BridgeMessage message)
+    {
+        if (message.Data is null || message.Data.Value.ValueKind != JsonValueKind.Object)
+        {
+            await ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.saveConfirmed(false, 'invalid-data');");
+            return;
+        }
+
+        var reason = GetString(message.Root, "reason") ?? "change";
+        var migration = reason.Equals("migration", StringComparison.OrdinalIgnoreCase);
+        var result = await _store.SaveAsync(message.Data.Value, migration);
+        if (result.Ok)
+        {
+            _lastSaveAt = DateTimeOffset.Now;
+            AppLog.Info($"Data saved. Reason={reason}; Migration={migration}");
+        }
+        else
+        {
+            AppLog.Error("DataSave", result.Error ?? "unknown");
+        }
+
+        var info = result.Ok ? "saved" : (result.Error ?? "save-failed");
+        var escaped = JsonSerializer.Serialize(info);
+        await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.saveConfirmed({(result.Ok ? "true" : "false")}, {escaped});");
+    }
+
+    private async Task HandlePickFileAsync(BridgeMessage message, string? requestId)
+    {
+        _dialogOpen = true;
+        try
+        {
+            using var dialog = new Forms.OpenFileDialog
+            {
+                Title = "انتخاب فایل تقویم",
+                CheckFileExists = true,
+                Multiselect = false,
+                Filter = "تقویم iCalendar (*.ics)|*.ics|پشتیبان JSON (*.json)|*.json|همه فایل‌ها (*.*)|*.*"
+            };
+            if (dialog.ShowDialog() != Forms.DialogResult.OK)
+            {
+                await RespondAsync(requestId, new { ok = false, cancelled = true });
+                return;
+            }
+
+            var info = new FileInfo(dialog.FileName);
+            if (info.Length > AppPaths.MaxDataBytes)
+            {
+                await RespondAsync(requestId, new { ok = false, error = "too-large" });
+                return;
+            }
+            var content = await File.ReadAllTextAsync(dialog.FileName, Encoding.UTF8);
+            await RespondAsync(requestId, new
+            {
+                ok = true,
+                name = Path.GetFileName(dialog.FileName),
+                content = content.TrimStart('\uFEFF')
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("PickFile", error);
+            await RespondAsync(requestId, new { ok = false, error = error.Message });
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+    }
+
+    private async Task HandleSaveFileAsync(BridgeMessage message, string? requestId)
+    {
+        _dialogOpen = true;
+        try
+        {
+            var name = GetString(message.Root, "name") ?? "ShavinCalendar.ics";
+            var content = GetString(message.Root, "content") ?? string.Empty;
+            using var dialog = new Forms.SaveFileDialog
+            {
+                Title = "ذخیره خروجی",
+                FileName = name,
+                OverwritePrompt = true,
+                AddExtension = true,
+                Filter = name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                    ? "پشتیبان JSON (*.json)|*.json|همه فایل‌ها (*.*)|*.*"
+                    : "تقویم iCalendar (*.ics)|*.ics|همه فایل‌ها (*.*)|*.*"
+            };
+            if (dialog.ShowDialog() != Forms.DialogResult.OK)
+            {
+                await RespondAsync(requestId, new { ok = false, cancelled = true });
+                return;
+            }
+            await File.WriteAllTextAsync(dialog.FileName, content, new UTF8Encoding(false));
+            await RespondAsync(requestId, new { ok = true, path = dialog.FileName });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("SaveFile", error);
+            await RespondAsync(requestId, new { ok = false, error = error.Message });
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+    }
+
+    private async Task HandleBackupAsync(string? requestId)
+    {
+        try
+        {
+            var path = await _store.CreateTimestampedBackupAsync();
+            await RespondAsync(requestId, new { ok = path is not null, path, error = path is null ? "no-data" : null });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("Backup", error);
+            await RespondAsync(requestId, new { ok = false, error = error.Message });
+        }
+    }
+
+    private async Task HandleListBackupsAsync(string? requestId)
+    {
+        try
+        {
+            var backups = _store.ListBackups().Select(item => new
+            {
+                name = item.Name,
+                size = item.Size,
+                modified = item.Modified
+            }).ToArray();
+            await RespondAsync(requestId, new { ok = true, backups });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("ListBackups", error);
+            await RespondAsync(requestId, new { ok = false, backups = Array.Empty<object>(), error = error.Message });
+        }
+    }
+
+    private async Task HandleRestoreAsync(BridgeMessage message, string? requestId)
+    {
+        try
+        {
+            var name = GetString(message.Root, "name");
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                await RespondAsync(requestId, new { ok = false, error = "missing-name" });
+                return;
+            }
+            var result = await _store.RestoreAsync(name);
+            await RespondAsync(requestId, new
+            {
+                ok = result.Ok,
+                data = result.Ok ? result.Data : (JsonElement?)null,
+                safetyBackup = result.SafetyBackup,
+                error = result.Error
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("RestoreBackup", error);
+            await RespondAsync(requestId, new { ok = false, error = error.Message });
+        }
+    }
+
+    private async Task RespondAsync(string? requestId, object payload)
+    {
+        if (requestId is null) return;
+        var json = JsonSerializer.Serialize(payload);
+        // Inject the request id without re-serializing the payload twice.
+        var withId = json.Length > 2 ? json[..^1] + $",\"requestId\":{JsonSerializer.Serialize(requestId)}" + "}" : json;
+        await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostEvent({withId});");
+    }
+
+    private async Task SendHostEventAsync(object payload)
+    {
+        var json = JsonSerializer.Serialize(payload);
+        await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostEvent({json});");
+    }
+
+    private Task ExecuteScriptAsync(string script)
+    {
+        if (!_webReady || WebView.CoreWebView2 is null) return Task.CompletedTask;
+        return WebView.CoreWebView2.ExecuteScriptAsync(script);
+    }
+
+    private static string? GetString(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static bool GetBool(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private static string? GetRequestId(JsonElement root) => GetString(root, "requestId");
+
+    private void SetMode(string? mode, bool force = false)
+    {
+        var next = mode is "dock" or "popup" or "full" ? mode : "dock";
+        if (!force && _mode == next && IsVisible) return;
+        _mode = next;
+        if (next == "dock") _overlayOpen = false;
+
+        var work = GetWorkArea();
+        _settingMode = true;
+        var previousTopmost = Topmost;
+        Topmost = next != "full";
+        ResizeMode = next == "full" ? ResizeMode.CanResize : ResizeMode.NoResize;
+        MinWidth = next == "full" ? 900 : 0;
+        MinHeight = next == "full" ? 600 : 0;
+        WindowState = WindowState.Normal;
+
+        switch (next)
+        {
+            case "popup":
+                Width = Math.Min(PopupWidth, work.Width - 24);
+                Height = Math.Min(PopupHeight, work.Height - 24);
+                var dockLeft = _hasDockPosition ? _dockLeft : work.Right - DockSize - 16;
+                var dockTop = _hasDockPosition ? _dockTop : work.Bottom - DockSize - 16;
+                Left = Clamp(dockLeft + DockSize - Width, work.Left + 8, work.Right - Width - 8);
+                var above = dockTop - Height - 12;
+                Top = Clamp(above >= work.Top + 8 ? above : dockTop + DockSize + 12,
+                    work.Top + 8, work.Bottom - Height - 8);
+                break;
+            case "full":
+                Width = Math.Min(FullWidth, Math.Max(900, work.Width - 40));
+                Height = Math.Min(FullHeight, Math.Max(600, work.Height - 40));
+                Left = work.Left + (work.Width - Width) / 2;
+                Top = work.Top + (work.Height - Height) / 2;
+                break;
+            default:
+                Width = DockSize;
+                Height = DockSize;
+                if (!_hasDockPosition)
+                {
+                    _dockLeft = work.Right - DockSize - 16;
+                    _dockTop = work.Bottom - DockSize - 16;
+                }
+                Left = Clamp(_dockLeft, work.Left + 8, work.Right - DockSize - 8);
+                Top = Clamp(_dockTop, work.Top + 8, work.Bottom - DockSize - 8);
+                break;
+        }
+        _settingMode = false;
+
+        ShowActivated = next != "dock";
+        if (!IsVisible) Show();
+        if (next == "full")
+        {
+            Topmost = false;
+            Activate();
+        }
+        else if (next == "popup")
+        {
+            Activate();
+        }
+        else if (previousTopmost)
+        {
+            Topmost = true;
+        }
+
+        ApplyWindowRegion();
+        if (!_effectsApplied)
+        {
+            _effectsApplied = true;
+            WindowEffects.Apply(this, _themeDark);
+        }
+
+        AnimateIn(next);
+        _ = ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostModeChanged('{next}');");
+        AppLog.Info($"Mode changed. Mode={next}; Size={Width}x{Height}");
+    }
+
+    private static double Clamp(double value, double min, double max) =>
+        max < min ? min : Math.Min(Math.Max(value, min), max);
+
+    private void AnimateIn(string mode)
+    {
+        if (mode == "dock")
+        {
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1;
+            return;
+        }
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        });
+    }
+
+    private Rect GetWorkArea()
+    {
+        try
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            var screen = handle != IntPtr.Zero ? Forms.Screen.FromHandle(handle) : Forms.Screen.PrimaryScreen;
+            screen ??= Forms.Screen.PrimaryScreen;
+            if (screen is null) return SystemParameters.WorkArea;
+            var area = screen.WorkingArea;
+            var dpi = VisualTreeHelper.GetDpi(this);
+            return new Rect(
+                area.Left / dpi.DpiScaleX,
+                area.Top / dpi.DpiScaleY,
+                area.Width / dpi.DpiScaleX,
+                area.Height / dpi.DpiScaleY);
+        }
+        catch
+        {
+            return SystemParameters.WorkArea;
+        }
+    }
+
+    private void ApplyWindowRegion()
+    {
+        if (!IsLoaded || WindowState == WindowState.Maximized) return;
+        try
+        {
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var logicalWidth = ActualWidth > 0 ? ActualWidth : Width;
+            var logicalHeight = ActualHeight > 0 ? ActualHeight : Height;
+            var width = (int)Math.Max(1, Math.Round(logicalWidth * dpi.DpiScaleX));
+            var height = (int)Math.Max(1, Math.Round(logicalHeight * dpi.DpiScaleY));
+            var radius = _mode switch { "dock" => 42, "popup" => 44, _ => 36 };
+            var handle = new WindowInteropHelper(this).Handle;
+            if (handle == IntPtr.Zero) return;
+            var region = NativeMethods.CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
+            NativeMethods.SetWindowRgn(handle, region, true);
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("ApplyWindowRegion", error);
+        }
+    }
+
+    private void OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_mode == "full") ApplyWindowRegion();
+    }
+
+    private void OnDeactivated(object? sender, EventArgs e)
+    {
+        if (_mode == "popup" && !_overlayOpen && !_dialogOpen)
+        {
+            SetMode("dock");
+        }
+    }
+
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_reallyExit) return;
+        e.Cancel = true;
+        SetMode("dock");
+    }
+
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        try { SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
+        _dockSaveTimer?.Stop();
+        _trayIcon?.Dispose();
+        _trayMenu?.Dispose();
+        WebView.Dispose();
+    }
+
+    private void SetupTray()
+    {
+        if (_trayIcon is not null) return;
+        var icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? string.Empty)
+                   ?? System.Drawing.SystemIcons.Application;
+        _trayMenu = new Forms.ContextMenuStrip();
+        _trayMenu.Items.Add("باز کردن تقویم", null, (_, _) => Dispatcher.BeginInvoke(new Action(() => SetMode("full", force: true))));
+        _trayMenu.Items.Add("نمای سریع", null, (_, _) => Dispatcher.BeginInvoke(new Action(() => SetMode("popup", force: true))));
+        _trayMenu.Items.Add("پشتیبان‌گیری اکنون", null, async (_, _) =>
+        {
+            var path = await _store.CreateTimestampedBackupAsync();
+            ShowNotification("تقویم شاوین", path is null ? "داده‌ای برای پشتیبان‌گیری وجود ندارد." : "نسخه پشتیبان ساخته شد.");
+        });
+        _trayMenu.Items.Add("پوشه داده", null, (_, _) =>
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.RootPath}\"") { UseShellExecute = true }));
+        _trayMenu.Items.Add(new Forms.ToolStripSeparator());
+        _trayMenu.Items.Add("خروج", null, (_, _) => ShutdownApplication());
+
+        _trayIcon = new Forms.NotifyIcon
+        {
+            Icon = icon,
+            Text = "Shavin Calendar 4.0",
+            Visible = true,
+            ContextMenuStrip = _trayMenu
+        };
+        _trayIcon.DoubleClick += (_, _) => Dispatcher.BeginInvoke(new Action(() => SetMode("popup", force: true)));
+        _trayIcon.BalloonTipClicked += (_, _) => Dispatcher.BeginInvoke(new Action(async () =>
+        {
+            var date = _lastNotificationDate;
+            await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.notificationClicked({System.Text.Json.JsonSerializer.Serialize(new { date })});");
+            SetMode("popup", force: true);
+        }));
+        AppLog.Info("Tray icon initialized.");
+    }
+
+    private void ShowNotification(string title, string body)
+    {
+        try
+        {
+            SetupTray();
+            _trayIcon?.ShowBalloonTip(5000, title, body, Forms.ToolTipIcon.Info);
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("Notification", error);
+        }
+    }
+
+    public void ShutdownApplication()
+    {
+        _reallyExit = true;
+        try { _trayIcon?.Dispose(); } catch { }
+        System.Windows.Application.Current.Shutdown();
+    }
+
+    private static class NativeMethods
+    {
+        [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+        internal static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        internal static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
+    }
+}

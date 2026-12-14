@@ -1,0 +1,210 @@
+{
+  "id": "ir-official",
+  "country": "IR",
+  "nameFa": "تعطیلات ایران (فهرست غیررسمی)",
+  "nameEn": "Iran holidays (unofficial compilation)",
+  "version": "2026.1",
+  "provider": "Unofficial compilation based on time.ir; not an official government dataset",
+  "sourceUrl": "https://www.time.ir/",
+  "license": "No explicit redistribution licence confirmed; verify with the source before redistribution",
+  "retrievedAt": "2026-12-13",
+  "effectiveYears": [
+    1403,
+    1405
+  ],
+  "notesFa": "این فایل یک تلفیق غیررسمی از تقویم رایج ایران است و ادعای «داده رسمی دولت» ندارد. تعطیلات ثابت شمسی و مناسبت‌های قمری ممکن است با اعلام رسمی هر سال یا رؤیت هلال محلی ۱–۲ روز اختلاف داشته باشند. پیش از استفاده حقوقی، اعلام مرجع رسمی را ملاک قرار دهید.",
+  "official": [
+    {
+      "kind": "jalali",
+      "month": 1,
+      "day": 1,
+      "titleFa": "جشن نوروز",
+      "titleEn": "Nowruz"
+    },
+    {
+      "kind": "jalali",
+      "month": 1,
+      "day": 2,
+      "titleFa": "عید نوروز",
+      "titleEn": "Nowruz holiday"
+    },
+    {
+      "kind": "jalali",
+      "month": 1,
+      "day": 3,
+      "titleFa": "عید نوروز",
+      "titleEn": "Nowruz holiday"
+    },
+    {
+      "kind": "jalali",
+      "month": 1,
+      "day": 4,
+      "titleFa": "عید نوروز",
+      "titleEn": "Nowruz holiday"
+    },
+    {
+      "kind": "jalali",
+      "month": 1,
+      "day": 12,
+      "titleFa": "روز جمهوری اسلامی",
+      "titleEn": "Islamic Republic Day"
+    },
+    {
+      "kind": "jalali",
+      "month": 1,
+      "day": 13,
+      "titleFa": "روز طبیعت (سیزده‌بدر)",
+      "titleEn": "Nature Day"
+    },
+    {
+      "kind": "jalali",
+      "month": 3,
+      "day": 14,
+      "titleFa": "رحلت امام خمینی",
+      "titleEn": "Demise of Imam Khomeini"
+    },
+    {
+      "kind": "jalali",
+      "month": 3,
+      "day": 15,
+      "titleFa": "قیام ۱۵ خرداد",
+      "titleEn": "Khordad 15 uprising"
+    },
+    {
+      "kind": "jalali",
+      "month": 11,
+      "day": 22,
+      "titleFa": "پیروزی انقلاب اسلامی",
+      "titleEn": "Islamic Revolution Day"
+    },
+    {
+      "kind": "jalali",
+      "month": 12,
+      "day": 29,
+      "titleFa": "ملی شدن صنعت نفت",
+      "titleEn": "Oil Nationalisation Day"
+    }
+  ],
+  "religious": [
+    {
+      "kind": "hijri",
+      "month": 1,
+      "day": 9,
+      "titleFa": "تاسوعای حسینی",
+      "titleEn": "Tasua"
+    },
+    {
+      "kind": "hijri",
+      "month": 1,
+      "day": 10,
+      "titleFa": "عاشورای حسینی",
+      "titleEn": "Ashura"
+    },
+    {
+      "kind": "hijri",
+      "month": 2,
+      "day": 20,
+      "titleFa": "اربعین حسینی",
+      "titleEn": "Arbaeen"
+    },
+    {
+      "kind": "hijri",
+      "month": 2,
+      "day": 28,
+      "titleFa": "رحلت پیامبر و شهادت امام حسن",
+      "titleEn": "Demise of the Prophet"
+    },
+    {
+      "kind": "hijri",
+      "month": 2,
+      "day": 30,
+      "titleFa": "شهادت امام رضا",
+      "titleEn": "Martyrdom of Imam Reza"
+    },
+    {
+      "kind": "hijri",
+      "month": 3,
+      "day": 8,
+      "titleFa": "شهادت امام حسن عسکری",
+      "titleEn": "Martyrdom of Imam Askari"
+    },
+    {
+      "kind": "hijri",
+      "month": 3,
+      "day": 17,
+      "titleFa": "میلاد پیامبر و امام صادق",
+      "titleEn": "Birthday of the Prophet"
+    },
+    {
+      "kind": "hijri",
+      "month": 6,
+      "day": 3,
+      "titleFa": "شهادت حضرت فاطمه",
+      "titleEn": "Martyrdom of Fatima"
+    },
+    {
+      "kind": "hijri",
+      "month": 7,
+      "day": 13,
+      "titleFa": "ولادت امام علی",
+      "titleEn": "Birthday of Imam Ali"
+    },
+    {
+      "kind": "hijri",
+      "month": 7,
+      "day": 27,
+      "titleFa": "مبعث پیامبر",
+      "titleEn": "Mab'ath"
+    },
+    {
+      "kind": "hijri",
+      "month": 8,
+      "day": 15,
+      "titleFa": "ولادت امام مهدی",
+      "titleEn": "Birthday of Imam Mahdi"
+    },
+    {
+      "kind": "hijri",
+      "month": 9,
+      "day": 21,
+      "titleFa": "شهادت امام علی",
+      "titleEn": "Martyrdom of Imam Ali"
+    },
+    {
+      "kind": "hijri",
+      "month": 10,
+      "day": 1,
+      "titleFa": "عید فطر",
+      "titleEn": "Eid al-Fitr"
+    },
+    {
+      "kind": "hijri",
+      "month": 10,
+      "day": 2,
+      "titleFa": "تعطیلات عید فطر",
+      "titleEn": "Eid al-Fitr holiday"
+    },
+    {
+      "kind": "hijri",
+      "month": 10,
+      "day": 25,
+      "titleFa": "شهادت امام صادق",
+      "titleEn": "Martyrdom of Imam Sadeq"
+    },
+    {
+      "kind": "hijri",
+      "month": 12,
+      "day": 10,
+      "titleFa": "عید قربان",
+      "titleEn": "Eid al-Adha"
+    },
+    {
+      "kind": "hijri",
+      "month": 12,
+      "day": 18,
+      "titleFa": "عید غدیر",
+      "titleEn": "Eid al-Ghadir"
+    }
+  ],
+  "coverage": "unofficial-partial"
+}

@@ -1,0 +1,8 @@
+Shavin Calendar 3.1.0 — Engineering Foundation
+Release status: Developer Preview / Windows validation required
+Target: .NET 10 LTS / Windows 10 build 17763+ / Windows 11 x64
+UI: WPF + WebView2CompositionControl
+Calendar engine: Jalali/Gregorian conversion module with automated tests
+Data: Existing v2 JSON shape retained; no automatic destructive migration
+Bridge: WebView2 bridge protocol v1
+Important: This source package is not a signed commercial installer.

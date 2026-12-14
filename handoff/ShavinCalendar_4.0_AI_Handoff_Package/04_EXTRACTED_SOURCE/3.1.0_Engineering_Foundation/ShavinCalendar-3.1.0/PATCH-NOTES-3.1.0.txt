@@ -1,0 +1,25 @@
+Shavin Calendar 3.1.0 — Engineering Foundation
+
+- Explicit WPF startup, early application logging and global exception capture.
+- Named current-user single-instance mutex with activation signal.
+- WebView2 NavigationCompleted + JavaScript Ready handshake with timeout.
+- WebView2 origin allowlist, navigation restrictions, download blocking and denied permissions.
+- Versioned WebMessage bridge protocol v1 with message size checks.
+- No user-controlled event/holiday text is rendered through innerHTML.
+- Shared settings overlay is available in Popup and Full modes.
+- Added user-event editing and deletion.
+- Added base JSON shape validation, size limit, atomic replacement and backup-first recovery.
+- Extracted Jalali calendar engine into a separately testable module.
+- Added exhaustive Gregorian/Jalali round-trip tests (1900–2100), ICU Persian calendar boundary checks, leap-year/month checks and navigation tests.
+- Target framework updated to .NET 10 Windows; WebView2 NuGet updated to stable 1.0.4370.26 as checked 2026-12-13.
+- Preview installer now stages builds and preserves prior application binaries as rollback copy.
+- User data path remains %LOCALAPPDATA%\ShavinCalendar\ShavinCalendar.data.json.
+
+NOT VERIFIED:
+- WPF compile on Windows.
+- WebView2CompositionControl runtime and actual UI.
+- Dock visibility, Popup positioning, Acrylic, multi-monitor/DPI.
+- Production signing and commercial deployment.
+- Full international calendar, recurrence, reminders, holiday feeds and iCalendar implementation.
+- Recovery path corrected to quarantine a corrupt primary file while preserving the valid backup when recovered data is saved.
+- Added source baseline hash, original engineering handoff, global product specification, draft future data schema and Windows validation checklist.

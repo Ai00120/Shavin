@@ -1,0 +1,54 @@
+{
+  "package_name": "ShavinCalendar_4.0_AI_Handoff_Package",
+  "purpose": "Single upload package for the next AI/engineering team to build Shavin Calendar 4.0",
+  "created_utc": "2026-12-13T19:48:35Z",
+  "included_input_files": [
+    {
+      "role": "prompt",
+      "filename": "MASTER_PROMPT_SHAVIN_CALENDAR_4_0_FA.md",
+      "sha256": "e75753afff8f4d4872071fe34838f937007d17859d0d198c5e3baab3191ae9fa",
+      "size_bytes": 33236
+    },
+    {
+      "role": "handoff",
+      "filename": "ShavinCalendar_Engineering_Handoff_2026-12-13_FA.md",
+      "sha256": "609a08a6c8717919b15730aedf676d17f595b9c5e4cdd467bb6a91b824f7fcd7",
+      "size_bytes": 81204
+    },
+    {
+      "role": "product_spec",
+      "filename": "WORLD_CLASS_PRODUCT_SPEC_FA.md",
+      "sha256": "2083de0ed28bb32983f2f9321f7ebf43235e1a56b2a318db9eaa5be9654924b4",
+      "size_bytes": 24477
+    },
+    {
+      "role": "windows_checklist",
+      "filename": "WINDOWS_VALIDATION_CHECKLIST_FA.md",
+      "sha256": "3a3a9165e693225f65fd49656f0cf0512b1f8fa084d8e5f35525e237c813c55d",
+      "size_bytes": 2643
+    },
+    {
+      "role": "status",
+      "filename": "SHAVIN_CALENDAR_3_1_0_STATUS_FA.md",
+      "sha256": "72d51d14b2bd1e2f6224f90744c6a6faa6ce835747b758822dd3d8b2d915f6bd",
+      "size_bytes": 4587
+    },
+    {
+      "role": "zip31",
+      "filename": "ShavinCalendar_3.1.0_Engineering_Foundation.zip",
+      "sha256": "6805d7f18d962c6019020663e8371d62e11d6387dd2adf39009e1fb67aad3604",
+      "size_bytes": 81496
+    },
+    {
+      "role": "zip302",
+      "filename": "ShavinCalendar-3.0.2-WebView2-Fix.zip",
+      "sha256": "24e383a8c2583ea3c8f70aea6bee1b61ef5ebcd2a300cfb2d4f7e17cf56b09a3",
+      "size_bytes": 26334
+    }
+  ],
+  "notes": [
+    "The v2.1 ZIP was not available among the current conversation files and is not included.",
+    "The 3.1.0 source is a Developer Preview/engineering foundation and had known Windows build errors.",
+    "The package is a handoff/source package, not a Shavin Calendar 4.0 installer."
+  ]
+}

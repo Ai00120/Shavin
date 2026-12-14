@@ -1,0 +1,202 @@
+// Domain model helpers: validation, normalisation and derived occurrence data.
+import { isValidISO, compareISO, addDaysToISO, daysBetweenISO } from './civil.js';
+import { isValidTimeZone, wallTimeToInstant, systemTimeZone } from './timezone.js';
+import { eventDurationMinutes, parseRRule, buildRRule } from './recurrence.js';
+
+export const PRIORITIES = Object.freeze(['none', 'low', 'normal', 'high', 'urgent']);
+export const STATUSES = Object.freeze(['confirmed', 'tentative', 'cancelled']);
+export const DEFAULT_CATEGORIES = Object.freeze([
+  { id: 'work', nameFa: 'کاری', nameEn: 'Work', color: '#4f8cff' },
+  { id: 'personal', nameFa: 'شخصی', nameEn: 'Personal', color: '#22c55e' },
+  { id: 'family', nameFa: 'خانواده', nameEn: 'Family', color: '#f59e0b' },
+  { id: 'health', nameFa: 'سلامت', nameEn: 'Health', color: '#ef4444' },
+  { id: 'study', nameFa: 'تحصیل', nameEn: 'Study', color: '#a855f7' }
+]);
+
+export function generateId(prefix = 'evt') {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  if (uuid) return `${prefix}_${uuid}`;
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function isTime(value) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ''));
+}
+
+export function normalizeEvent(input = {}, context = {}) {
+  const now = context.now || new Date().toISOString();
+  const allDay = Boolean(input.allDay);
+  const tz = input.start?.tz || input.timeZoneId || context.defaultTimeZone || systemTimeZone();
+  if (!isValidTimeZone(tz)) throw new RangeError(`Invalid time zone: ${tz}`);
+  const start = {
+    date: input.start?.date || context.defaultDate || now.slice(0, 10),
+    time: allDay ? null : (input.start?.time || '09:00'),
+    tz
+  };
+  if (!isValidISO(start.date)) throw new RangeError('Event start date is invalid');
+  if (!allDay && !isTime(start.time)) throw new RangeError('Event start time is invalid');
+
+  let duration = Number.isFinite(input.durationMinutes)
+    ? Math.max(0, Math.round(input.durationMinutes))
+    : null;
+  if (duration == null && input.end?.date) {
+    if (allDay) {
+      duration = Math.max(1, daysBetweenISO(start.date, input.end.date) + 1) * 1440;
+    } else {
+      const a = new Date(`${start.date}T${start.time}:00Z`);
+      const b = new Date(`${input.end.date}T${input.end.time || start.time}:00Z`);
+      duration = Math.max(0, Math.round((b - a) / 60000));
+    }
+  }
+  if (duration == null) duration = allDay ? 1440 : 60;
+  if (allDay) duration = Math.max(1440, Math.ceil(duration / 1440) * 1440);
+
+  const end = occurrenceEnd(start.date, allDay ? null : start.time, duration, allDay);
+
+  let recurrence = null;
+  if (input.recurrence) {
+    recurrence = typeof input.recurrence === 'string' ? parseRRule(input.recurrence) : { ...input.recurrence };
+    recurrence = parseRRule(buildRRule(recurrence));
+  }
+
+  return {
+    id: input.id || generateId('evt'),
+    uid: input.uid || `${input.id || generateId('uid')}@shavin.calendar`,
+    calendarId: input.calendarId || 'personal',
+    title: String(input.title ?? '').trim().slice(0, 200) || '(بدون عنوان)',
+    description: String(input.description ?? '').slice(0, 20000),
+    location: String(input.location ?? '').slice(0, 500),
+    url: String(input.url ?? '').slice(0, 2000),
+    allDay,
+    start,
+    end,
+    durationMinutes: duration,
+    timeZoneId: tz,
+    recurrence,
+    exdates: Array.isArray(input.exdates) ? input.exdates.filter((v) => /^\d{4}-\d{2}-\d{2}/.test(String(v))) : [],
+    rdates: Array.isArray(input.rdates) ? input.rdates.filter((v) => /^\d{4}-\d{2}-\d{2}/.test(String(v))) : [],
+    overrides: Array.isArray(input.overrides) ? input.overrides : [],
+    recurrenceId: input.recurrenceId || null,
+    reminders: normalizeReminders(input.reminders),
+    category: input.category || null,
+    color: /^#[0-9a-fA-F]{6}$/.test(input.color || '') ? input.color : null,
+    priority: PRIORITIES.includes(input.priority) ? input.priority : 'none',
+    status: STATUSES.includes(input.status) ? input.status : 'confirmed',
+    attendees: Array.isArray(input.attendees) ? input.attendees.slice(0, 50).map(String) : [],
+    createdAt: input.createdAt || now,
+    updatedAt: now
+  };
+}
+
+function occurrenceEnd(startDate, startTime, durationMinutes, allDay) {
+  if (allDay) {
+    const days = Math.max(1, Math.round(durationMinutes / 1440));
+    const date = addDaysToISO(startDate, days - 1);
+    return { date, time: null, tz: null };
+  }
+  const base = new Date(`${startDate}T${startTime || '00:00'}:00Z`);
+  const end = new Date(base.getTime() + durationMinutes * 60000);
+  return {
+    date: `${end.getUTCFullYear()}-${String(end.getUTCMonth() + 1).padStart(2, '0')}-${String(end.getUTCDate()).padStart(2, '0')}`,
+    time: `${String(end.getUTCHours()).padStart(2, '0')}:${String(end.getUTCMinutes()).padStart(2, '0')}`,
+    tz: null
+  };
+}
+
+export function normalizeReminders(reminders) {
+  if (!Array.isArray(reminders)) return [];
+  return reminders
+    .map((r) => (Number.isFinite(r) ? { minutesBefore: r, method: 'popup' } : r))
+    .filter((r) => r && Number.isFinite(r.minutesBefore) && r.minutesBefore >= 0 && r.minutesBefore <= 60 * 24 * 30)
+    .slice(0, 8)
+    .map((r) => ({ minutesBefore: Math.round(r.minutesBefore), method: r.method === 'notification' ? 'notification' : 'popup' }));
+}
+
+export function validateEvent(event) {
+  const errors = [];
+  if (!event || typeof event !== 'object') return { ok: false, errors: ['event'] };
+  if (!event.id) errors.push('id');
+  if (!event.start?.date || !isValidISO(event.start.date)) errors.push('start.date');
+  if (!event.allDay && !isTime(event.start?.time)) errors.push('start.time');
+  if (!isValidTimeZone(event.start?.tz || 'UTC')) errors.push('start.tz');
+  if (!Number.isFinite(event.durationMinutes) || event.durationMinutes < 0) errors.push('durationMinutes');
+  if (event.recurrence && !event.recurrence.freq) errors.push('recurrence');
+  return { ok: errors.length === 0, errors };
+}
+
+export function eventInstants(event, timeZoneId = event.timeZoneId) {
+  if (event.allDay) {
+    return {
+      startISO: `${event.start.date}T00:00:00`,
+      endISO: `${event.end.date}T00:00:00`,
+      allDay: true,
+      status: 'ok'
+    };
+  }
+  const tz = event.start.tz || timeZoneId;
+  const start = wallTimeToInstant(event.start.date, event.start.time, tz);
+  const duration = eventDurationMinutes(event);
+  const endInstant = new Date(start.instant.getTime() + duration * 60000);
+  return {
+    startISO: start.instant.toISOString(),
+    endISO: endInstant.toISOString(),
+    status: start.status,
+    startCandidate: start,
+    allDay: false
+  };
+}
+
+export function normalizeTask(input = {}, context = {}) {
+  const now = context.now || new Date().toISOString();
+  return {
+    id: input.id || generateId('task'),
+    title: String(input.title ?? '').trim().slice(0, 200) || '(بدون عنوان)',
+    notes: String(input.notes ?? '').slice(0, 5000),
+    dueDate: input.dueDate && isValidISO(input.dueDate) ? input.dueDate : null,
+    dueTime: isTime(input.dueTime) ? input.dueTime : null,
+    done: Boolean(input.done),
+    completedAt: input.done ? (input.completedAt || now) : null,
+    priority: PRIORITIES.includes(input.priority) ? input.priority : 'normal',
+    category: input.category || null,
+    reminderMinutes: Number.isFinite(input.reminderMinutes) ? input.reminderMinutes : null,
+    createdAt: input.createdAt || now,
+    updatedAt: now
+  };
+}
+
+export function validateTask(task) {
+  const errors = [];
+  if (!task?.title) errors.push('title');
+  if (task?.dueDate && !isValidISO(task.dueDate)) errors.push('dueDate');
+  if (task?.dueTime && !isTime(task.dueTime)) errors.push('dueTime');
+  return { ok: errors.length === 0, errors };
+}
+
+export function duplicateEvent(event, { date, time } = {}) {
+  const copy = JSON.parse(JSON.stringify(event));
+  delete copy.overrides;
+  copy.id = generateId('evt');
+  copy.uid = `${copy.id}@shavin.calendar`;
+  copy.recurrenceId = null;
+  if (date) copy.start.date = date;
+  if (time !== undefined) copy.start.time = time;
+  copy.createdAt = new Date().toISOString();
+  copy.updatedAt = copy.createdAt;
+  return copy;
+}
+
+export function searchEvents(events, query, filters = {}) {
+  const q = String(query || '').trim().toLocaleLowerCase();
+  return events.filter((event) => {
+    if (filters.calendarId && event.calendarId !== filters.calendarId) return false;
+    if (filters.category && event.category !== filters.category) return false;
+    if (filters.priority && event.priority !== filters.priority) return false;
+    if (filters.status && event.status !== filters.status) return false;
+    if (filters.from && compareISO(event.start.date, filters.from) < 0) return false;
+    if (filters.to && compareISO(event.start.date, filters.to) > 0) return false;
+    if (!q) return true;
+    return [event.title, event.description, event.location, event.url]
+      .filter(Boolean)
+      .some((value) => String(value).toLocaleLowerCase().includes(q));
+  });
+}
