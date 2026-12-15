@@ -123,7 +123,7 @@ test('merge is transactional when a later incoming event fails normalization', (
   const incoming = {
     events: [
       normalizeEvent({ uid: 'new@uid', title: 'New event', start: { date: '2024-01-02', time: '10:00', tz: 'UTC' } }),
-      { ...existing, title: '' }
+      { ...existing, start: { ...existing.start, tz: 'Invalid/Time_Zone' } }
     ],
     tasks: [],
     notes: {}
