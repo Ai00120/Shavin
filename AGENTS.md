@@ -60,3 +60,11 @@ python3 scripts/make_manifest.py --final
   for Windows `SessionEnding`) and prompts or logs on failure. Window close still
   only returns to the dock. Guarded by `tests-js/shutdown-flush.test.js` and
   `tests-js/browser/shutdown-flush.mjs`.
+- Damaged settings never block startup: `normalizePreferences` in `storage.js`
+  validates and defaults every preference key on its own, unknown keys are kept,
+  and a broken `preferences` block is not a document error (neither
+  `DataShapeValidator` nor the bridge payload gate rejects it). Only key names
+  are reported in `meta.preferenceIssues`. A document whose `schemaVersion` is
+  newer than `SCHEMA_VERSION` opens read-only (`meta.readOnlyReason`) and is
+  never written back. Guarded by `tests-js/preferences-recovery.test.js`,
+  `tests-js/browser/preferences-recovery.mjs` and the Core tests.

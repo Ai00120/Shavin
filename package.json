@@ -13,6 +13,7 @@
     "test:browser:host": "node tests-js/browser/host-bridge.mjs",
     "test:browser:handshake": "node tests-js/browser/handshake.mjs",
     "test:browser:shutdown": "node tests-js/browser/shutdown-flush.mjs",
+    "test:browser:preferences": "node tests-js/browser/preferences-recovery.mjs",
     "test:all": "bash scripts/test-all.sh",
     "build:windows": "bash scripts/build-windows.sh",
     "package:portable": "python3 scripts/make_portable.py",

@@ -75,6 +75,30 @@ public sealed class DataFileStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Unreadable_preferences_load_with_their_events_instead_of_being_quarantined()
+    {
+        var json = """
+        {
+          "schemaVersion": 3,
+          "preferences": null,
+          "notes": { "1404/01/01": "یادداشت" },
+          "events": [ { "id": "e1", "title": "رویداد", "start": { "date": "2025-03-21", "time": "09:00", "tz": "UTC" }, "allDay": false, "durationMinutes": 60 } ],
+          "tasks": []
+        }
+        """;
+        await File.WriteAllTextAsync(_dataPath, json, new UTF8Encoding(false));
+        var loaded = await _store.LoadAsync();
+        Assert.False(loaded.PrimaryInvalid);
+        Assert.False(loaded.LoadedFromBackup);
+        Assert.Equal(JsonValueKind.Null, loaded.Data.GetProperty("preferences").ValueKind);
+        Assert.Equal(1, loaded.Data.GetProperty("events").GetArrayLength());
+        Assert.Equal("1404/01/01", loaded.Data.GetProperty("notes").EnumerateObject().First().Name);
+        // Nothing was moved aside or rewritten, so the user's document is still in place.
+        Assert.True(File.Exists(_dataPath));
+        Assert.Equal(json, await File.ReadAllTextAsync(_dataPath));
+    }
+
+    [Fact]
     public async Task Corrupt_primary_falls_back_to_backup_without_overwriting_primary()
     {
         await _store.SaveAsync(Document("first"));

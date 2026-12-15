@@ -126,4 +126,15 @@ public sealed class ValidationAndLoggingTests
         Assert.Throws<InvalidDataException>(() => DataShapeValidator.Parse("[]"));
         Assert.Throws<InvalidDataException>(() => DataShapeValidator.Parse("""{"notes":{},"events":"nope"}"""));
     }
+
+    [Fact]
+    public void Shape_validator_passes_through_unreadable_preferences_so_events_stay_loadable()
+    {
+        foreach (var preferences in new[] { "null", "[]", "\"oops\"", "7", "false" })
+        {
+            var json = $$"""{"schemaVersion":3,"preferences":{{preferences}},"notes":{},"events":[{"id":"e1"}],"tasks":[]}""";
+            var parsed = DataShapeValidator.Parse(json);
+            Assert.Equal(1, parsed.GetProperty("events").GetArrayLength());
+        }
+    }
 }
