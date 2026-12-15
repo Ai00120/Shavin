@@ -21,7 +21,7 @@ for item in ["src", "tests-js", "installer", "scripts", "docs", ".github"]:
     source = ROOT / item
     if source.exists():
         shutil.copytree(source, STAGE / "Source" / item, dirs_exist_ok=True, ignore=ignore)
-for name in ["package.json", "package-lock.json", ".gitignore", "README_FA.md", "SHA256SUMS.txt", "RELEASE_MANIFEST.json"]:
+for name in ["package.json", "package-lock.json", ".gitignore", "README_FA.md", "SHA256SUMS.txt", "RELEASE_MANIFEST.json", "ShavinCalendar.sln"]:
     source = ROOT / name
     if source.exists():
         target = STAGE / "Source" / name if name not in ("SHA256SUMS.txt", "RELEASE_MANIFEST.json") else STAGE / name

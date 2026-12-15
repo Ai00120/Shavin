@@ -9,7 +9,7 @@
 - **تأیید مستقل WPF/WebView2 توسط تیم انجام نشده است.** محیط ساخت Linux بود. کاربر نصب و اجرای موفق روی Windows را گزارش کرده است، اما نسخه Windows، WebView2، DPI، لاگ و ویدئو ارائه نشده‌اند. رفتار واقعی پنجره شفاف، Acrylic، DPI مختلط، Tray، نوتیفیکیشن، Startup و WebView2 Runtime باید طبق `WINDOWS_VALIDATION_CHECKLIST_FA.md` تأیید شود.
 - **Setup/Uninstall توسط تیم روی Windows اجرا نشده است.** نصب‌کننده با NSIS ساخته شده و فایل آن وجود دارد. کاربر نصب موفق را گزارش کرده، اما ارتقا، حذف، Repair و رفتار WebView2 missing هنوز با شواهد کامل تأیید نشده است.
 - **امضای Authenticode ندارد.** SmartScreen ممکن است هشدار دهد. روش امضا در `SIGNING_FA.md` آمده است.
-- **CI ویندوزی متصل نبود.** workflow ویندوزی در `.github/workflows/windows.yml` آماده است اما در این محیط اجرا نشده است.
+- **CI ویندوزی متصل نبود.** workflowهای ویندوزی در `.github/workflows/` (`pr-validation.yml`، `nightly-validation.yml`، `release-windows.yml`) آماده‌اند اما در این محیط Linux اجرا نشده‌اند.
 - **بازخورد میدانی کاربر:** نصب موفق، اما رفتار Dock/Hover، خوانایی ساعت، عمق تنظیمات، شخصی‌سازی و سرعت رضایت‌بخش نیست. تحلیل کامل در `AI_AUDIT_AND_IMPROVEMENT_BRIEF_FA.md`.
 
 ## ۲. تقویم هجری قمری
