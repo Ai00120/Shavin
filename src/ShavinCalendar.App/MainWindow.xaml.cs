@@ -491,6 +491,11 @@ public partial class MainWindow : Window
         await RespondAsync(requestId, new { ok = result.Ok, error = result.Error });
     }
 
+    // Only iCalendar files get the smaller documented cap; anything else is
+    // treated as a JSON document so a misnamed backup can still be imported.
+    private static bool IsIcsFile(string path) =>
+        path.EndsWith(".ics", StringComparison.OrdinalIgnoreCase);
+
     private async Task HandlePickFileAsync(BridgeMessage message, string? requestId)
     {
         _dialogOpen = true;
@@ -510,9 +515,10 @@ public partial class MainWindow : Window
             }
 
             var info = new FileInfo(dialog.FileName);
-            if (info.Length > AppPaths.MaxDataBytes)
+            var limit = IsIcsFile(dialog.FileName) ? AppPaths.MaxIcsImportBytes : AppPaths.MaxJsonImportBytes;
+            if (info.Length > limit)
             {
-                await RespondAsync(requestId, new { ok = false, error = "too-large" });
+                await RespondAsync(requestId, new { ok = false, error = "too-large", limit });
                 return;
             }
             var content = await File.ReadAllTextAsync(dialog.FileName, Encoding.UTF8);
@@ -541,6 +547,11 @@ public partial class MainWindow : Window
         {
             var name = GetString(message.Root, "name") ?? "ShavinCalendar.ics";
             var content = GetString(message.Root, "content") ?? string.Empty;
+            if (Encoding.UTF8.GetByteCount(content) > AppPaths.MaxExportBytes)
+            {
+                await RespondAsync(requestId, new { ok = false, error = "too-large", limit = AppPaths.MaxExportBytes });
+                return;
+            }
             using var dialog = new Forms.SaveFileDialog
             {
                 Title = "ذخیره خروجی",

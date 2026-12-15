@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using ShavinCalendar.Core;
 using Xunit;
@@ -33,6 +34,18 @@ public sealed class DataFileStoreTests : IDisposable
           "tasks": []
         }
         """;
+        return DataShapeValidator.Parse(json);
+    }
+
+    // Persian text is two UTF-8 bytes per character, so the character count and
+    // the byte count are not interchangeable.
+    private const string PersianNote = "یادداشت فارسی ";
+
+    private static JsonElement PersianDocument(long canonicalBytes)
+    {
+        var repeat = (int)(canonicalBytes / Encoding.UTF8.GetByteCount(PersianNote));
+        var note = string.Concat(Enumerable.Repeat(PersianNote, Math.Max(1, repeat)));
+        var json = $$"""{"schemaVersion":3,"preferences":{},"notes":{"1403/01/01":"{{note}}"},"events":[],"tasks":[]}""";
         return DataShapeValidator.Parse(json);
     }
 
@@ -163,5 +176,82 @@ public sealed class DataFileStoreTests : IDisposable
         var result = await _store.SaveAsync(Document("migrated"), migration: true);
         Assert.True(result.Ok, result.Error);
         Assert.Contains(_store.ListBackups(), entry => entry.Name.Contains("pre-migration"));
+    }
+
+    [Fact]
+    public async Task Persian_document_within_the_canonical_cap_is_saved_as_raw_utf8()
+    {
+        var data = PersianDocument(AppPaths.MaxDataBytes - 8192);
+        var canonical = DataFileStore.CanonicalByteCount(data);
+        Assert.InRange(canonical, AppPaths.MaxDataBytes / 2, AppPaths.MaxDataBytes);
+
+        var result = await _store.SaveAsync(data);
+        Assert.True(result.Ok, result.Error);
+
+        var bytes = await File.ReadAllBytesAsync(_dataPath);
+        // The on-disk size is the canonical UTF-8 size: no \uXXXX expansion, so
+        // the host enforces exactly the cap the UI enforces.
+        Assert.Equal(canonical, (long)bytes.Length);
+        var text = Encoding.UTF8.GetString(bytes);
+        Assert.Contains("یادداشت", text);
+        Assert.DoesNotContain("\\u06", text);
+    }
+
+    [Fact]
+    public async Task Legacy_escaped_primary_above_the_canonical_cap_still_loads()
+    {
+        var data = PersianDocument(AppPaths.MaxDataBytes - 8192);
+        var note = data.GetProperty("notes").GetProperty("1403/01/01").GetString();
+        // The previous host build wrote \uXXXX escapes, which is ~3x the UTF-8 size.
+        var escaped = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+        var escapedBytes = Encoding.UTF8.GetByteCount(escaped);
+        Assert.InRange((long)escapedBytes, AppPaths.MaxDataBytes + 1, AppPaths.MaxJsonImportBytes);
+        await File.WriteAllTextAsync(_dataPath, escaped, new UTF8Encoding(false));
+
+        var loaded = await _store.LoadAsync();
+
+        Assert.False(loaded.PrimaryInvalid, loaded.Warning);
+        Assert.Equal(note, loaded.Data.GetProperty("notes").GetProperty("1403/01/01").GetString());
+    }
+
+    [Fact]
+    public async Task Primary_beyond_the_legacy_input_limit_is_rejected()
+    {
+        var json = $$"""{"schemaVersion":3,"preferences":{},"notes":{"k":"{{new string('x', (int)AppPaths.MaxJsonImportBytes + 1024)}}"},"events":[],"tasks":[]}""";
+        await File.WriteAllTextAsync(_dataPath, json, new UTF8Encoding(false));
+
+        var loaded = await _store.LoadAsync();
+
+        Assert.True(loaded.PrimaryInvalid);
+        Assert.Contains("20 MB", loaded.Warning);
+    }
+
+    [Fact]
+    public async Task Legacy_primary_whose_canonical_form_exceeds_the_cap_is_rejected()
+    {
+        var data = PersianDocument((long)(AppPaths.MaxDataBytes * 1.1));
+        var escaped = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+        var escapedBytes = Encoding.UTF8.GetByteCount(escaped);
+        Assert.InRange((long)escapedBytes, 1L, AppPaths.MaxJsonImportBytes);
+        Assert.True(DataFileStore.CanonicalByteCount(data) > AppPaths.MaxDataBytes);
+        await File.WriteAllTextAsync(_dataPath, escaped, new UTF8Encoding(false));
+
+        var loaded = await _store.LoadAsync();
+
+        Assert.True(loaded.PrimaryInvalid);
+        Assert.Contains("5 MB", loaded.Warning);
+    }
+
+    [Fact]
+    public async Task Rejected_save_leaves_the_primary_file_byte_identical()
+    {
+        await _store.SaveAsync(Document("keep"));
+        var before = await File.ReadAllBytesAsync(_dataPath);
+
+        var result = await _store.SaveAsync(Document(new string('x', (int)AppPaths.MaxDataBytes + 100)));
+
+        Assert.False(result.Ok);
+        Assert.Equal(before, await File.ReadAllBytesAsync(_dataPath));
+        Assert.False(File.Exists(_dataPath + ".tmp"));
     }
 }

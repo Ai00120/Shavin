@@ -1,7 +1,10 @@
 // Bridge to the native WPF/WebView2 host, with a fully functional browser
 // fallback (localStorage + download/upload) so the same UI can be validated
 // outside Windows and used as a portable web build.
-import { createDefaultData, upgradeData, serializeData, SCHEMA_VERSION } from '../core/storage.js';
+import {
+  createDefaultData, upgradeData, serializeData, SCHEMA_VERSION,
+  MAX_JSON_IMPORT_BYTES, MAX_EXPORT_BYTES, utf8ByteLength
+} from '../core/storage.js';
 
 const HOST = typeof window !== 'undefined' && Boolean(window.chrome?.webview);
 const STORAGE_KEY = 'shavin.calendar.v3';
@@ -247,7 +250,7 @@ export const bridge = {
   shutdownComplete(ok) {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'shutdownComplete', ok: Boolean(ok) });
   },
-  async pickFile({ accept = '.ics,text/calendar,application/json,text/plain', maxBytes = 5 * 1024 * 1024 } = {}) {
+  async pickFile({ accept = '.ics,text/calendar,application/json,text/plain', maxBytes = MAX_JSON_IMPORT_BYTES } = {}) {
     if (HOST) return request('pickFile', { accept, maxBytes }, 120000);
     return new Promise((resolve) => {
       const input = document.createElement('input');
@@ -259,13 +262,14 @@ export const bridge = {
         const file = input.files?.[0];
         input.remove();
         if (!file) return resolve({ ok: false, cancelled: true });
-        if (file.size > maxBytes) return resolve({ ok: false, error: 'too-large' });
+        if (file.size > maxBytes) return resolve({ ok: false, error: 'too-large', limit: maxBytes });
         resolve({ ok: true, name: file.name, content: await file.text() });
       });
       input.click();
     });
   },
   async saveFile(name, content, { mime = 'text/calendar;charset=utf-8' } = {}) {
+    if (utf8ByteLength(content) > MAX_EXPORT_BYTES) return { ok: false, error: 'too-large', limit: MAX_EXPORT_BYTES };
     if (HOST) return request('saveFile', { name, content, mime }, 120000);
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);

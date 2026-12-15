@@ -48,7 +48,7 @@
 
 کنترل‌ها:
 
-- اعتبارسنجی ساختار و اندازه (۵ مگابایت).
+- اعتبارسنجی ساختار و اندازه (سند canonical ۵ مگابایت، ورود JSON خام ۲۰ مگابایت، `.ics` ۵ مگابایت).
 - حداکثر عمق JSON.
 - escape کردن متن در iCalendar.
 - رندر DOM فقط با `textContent` و `setAttribute`؛ هیچ `innerHTML` برای محتوای کاربر.
@@ -60,7 +60,7 @@
 
 - فقط origin `https://shavin.local` پذیرفته می‌شود.
 - allowlist اکشن‌ها.
-- محدودیت اندازه پیام (۶ مگابایت؛ سقف سند ۵ مگابایت + envelope).
+- محدودیت اندازه پیام (۱۲ مگابایت؛ دو برابر سقف فایل خروجی ۵.۵ مگابایت + envelope).
 - ناوبری خارجی، popup، permission و download مسدود.
 - دیالوگ فایل فقط از Native.
 - مسیر فایل‌ها با `Path.GetFileName` و بررسی prefix محدود می‌شود (جلوگیری از path traversal در بازیابی).
@@ -132,8 +132,8 @@
 - CSP بدون `unsafe-eval` و بدون inline script.
 - `SetVirtualHostNameToFolderMapping` فقط برای `shavin.local`.
 - رد ناوبری خارجی، popup، download و permission.
-- اعتبارسنجی envelope پل با allowlist و سقف ۶ مگابایت.
+- اعتبارسنجی envelope پل با allowlist و سقف ۱۲ مگابایت.
 - عدم ارسال عنوان/توضیح/یادداشت به لاگ؛ `LogSanitizer` مسیر کاربر را حذف می‌کند.
-- دیالوگ فایل فقط Native؛ خواندن حداکثر ۵ مگابایت.
+- دیالوگ فایل فقط Native؛ خواندن حداکثر ۲۰ مگابایت برای JSON و ۵ مگابایت برای `.ics`.
 - Startup فقط HKCU و قابل خاموش‌کردن.
 - حذف‌کننده به‌طور پیش‌فرض داده را نگه می‌دارد.

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace ShavinCalendar.Core;
@@ -22,6 +23,18 @@ public sealed record SaveResult(bool Ok, string? Path, string? QuarantinePath, s
 /// </summary>
 public sealed class DataFileStore
 {
+    /// <summary>
+    /// Canonical on-disk form of the document.  <c>UnsafeRelaxedJsonEscaping</c>
+    /// keeps Persian/Arabic/emoji as raw UTF-8 instead of \uXXXX escapes, so the
+    /// byte count the host enforces is the same canonical UTF-8 count the UI
+    /// enforces (JSON.stringify with two-space indentation).
+    /// </summary>
+    private static readonly JsonSerializerOptions CanonicalJsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly string _dataPath;
     private readonly string _backupPath;
@@ -80,11 +93,21 @@ public sealed class DataFileStore
     private static async Task<JsonElement> ReadValidatedAsync(string path, CancellationToken cancellationToken)
     {
         var info = new FileInfo(path);
-        if (info.Length > AppPaths.MaxDataBytes)
-            throw new InvalidDataException("Calendar data exceeds the 5 MB safety limit.");
+        // A legacy document may be pretty-printed or \uXXXX-escaped and therefore
+        // larger than the canonical cap while its canonical form still fits.
+        if (info.Length > AppPaths.MaxJsonImportBytes)
+            throw new InvalidDataException(
+                $"Calendar data file exceeds the {AppPaths.MaxJsonImportBytes / (1024 * 1024)} MB legacy input limit.");
         var text = await File.ReadAllTextAsync(path, new UTF8Encoding(false), cancellationToken);
-        return DataShapeValidator.Parse(text);
+        var data = DataShapeValidator.Parse(text);
+        if (info.Length > AppPaths.MaxDataBytes && CanonicalByteCount(data) > AppPaths.MaxDataBytes)
+            throw new InvalidDataException("Calendar data exceeds the 5 MB safety limit.");
+        return data;
     }
+
+    /// <summary>UTF-8 size of the canonical serialised document.</summary>
+    public static long CanonicalByteCount(JsonElement data) =>
+        Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(data, CanonicalJsonOptions));
 
     public async Task<SaveResult> SaveAsync(JsonElement data, bool migration = false, CancellationToken cancellationToken = default)
     {
@@ -94,7 +117,7 @@ public sealed class DataFileStore
         {
             AppPaths.EnsureRoot();
             DataShapeValidator.Validate(data);
-            var json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+            var json = JsonSerializer.Serialize(data, CanonicalJsonOptions);
             if (Encoding.UTF8.GetByteCount(json) > AppPaths.MaxDataBytes)
                 throw new InvalidDataException("Calendar data exceeds the 5 MB safety limit.");
 

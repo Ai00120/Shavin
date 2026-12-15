@@ -152,11 +152,11 @@
 - فقط پیام‌های document با origin `https://shavin.local` پذیرفته می‌شوند.
 - `protocol` باید ۱ باشد.
 - `action` در allowlist و حداکثر ۳۲ کاراکتر.
-- کل پیام حداکثر ۶ مگابایت (سقف سند ۵ مگابایت + envelope).
+- کل پیام حداکثر ۱۲ مگابایت: دو برابر سقف فایل خروجی (۵.۵ مگابایت) به‌علاوه envelope، چون محتوای فایل خروجی به‌صورت رشته JSON داخل پیام قرار می‌گیرد و کاراکترهای `"`، `\` و newline می‌توانند دو برابر شوند.
 - JSON با max depth 32/64 parse می‌شود.
 - ناوبری به هر origin دیگری مسدود است.
 - پنجره جدید، permission، download و devtools غیرفعال‌اند.
-- دیالوگ فایل فقط از طریق Native و با محدودیت ۵ مگابایت.
+- دیالوگ فایل فقط از طریق Native؛ ورود JSON تا ۲۰ مگابایت متن خام (legacy Pretty/Escaped) و `.ics` تا ۵ مگابایت، و فایل خروجی تا ۵.۵ مگابایت.
 - داده ورودی (`.ics`, JSON, dataset) به‌عنوان ورودی غیرقابل‌اعتماد اعتبارسنجی می‌شود.
 - CSP: `default-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'none'`.
 
