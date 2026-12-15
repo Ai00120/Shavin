@@ -140,16 +140,16 @@ makensis installer/ShavinCalendar.nsi
 
 ## ۹. CI ویندوز
 
-workflow در `.github/workflows/windows.yml`:
+سه workflow مستقل:
 
-- checkout
-- setup .NET 10
-- restore/build
-- xUnit
-- publish win-x64
-- نصب NSIS (choco)
-- build installer
-- آپلود artifacts
-- (اختیاری) اجرای installer در runner و smoke test
+| Tier | فایل | تریگر | کار |
+|---|---|---|---|
+| A — اعتبارسنجی PR | `.github/workflows/pr-validation.yml` | `pull_request` | restore یک‌بار، build با `--no-restore`، تست .NET با `--no-restore`، تست واحد JS، بررسی syntax JS |
+| B — پس از merge | — | `push` به `main` | هیچ اجرای دوباره‌ای ندارد؛ پوشش کامل به Tier C سپرده شده است |
+| C — شبانه/انتشار | `.github/workflows/nightly-validation.yml`، `.github/workflows/release-windows.yml` | `schedule`، `workflow_dispatch`، تگ `v*` | npm ci، Playwright Chromium، تست‌های browser/host-bridge/handshake، publish، NSIS، installer، Portable ZIP، manifest، artifacts |
 
-این workflow در محیط Linux اجرا نشده است؛ برای تأیید نهایی باید روی GitHub Actions ویندوزی اجرا شود.
+- نام job در Tier A همان `build` است تا status check اجباری branch protection بدون تغییر بماند.
+- دانلود Chromium، نصب NSIS، publish و ساخت installer/ZIP فقط در Tier C اجرا می‌شود.
+- Tier C برای انتشار، همان مجموعه Tier C شبانه را به‌صورت `workflow_call` اجرا می‌کند و سپس بسته‌بندی می‌کند.
+
+این workflowها در محیط Linux اجرا نشده‌اند؛ فقط دستورهای Tier A (restore/build/test/JS) به‌صورت محلی روی Linux اجرا شده‌اند. برای تأیید نهایی باید روی GitHub Actions ویندوزی اجرا شوند.

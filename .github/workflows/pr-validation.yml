@@ -1,0 +1,56 @@
+name: pr-validation
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # The job name is the required status check context, so it stays "build"
+    # to keep branch protection working across the workflow restructure.
+    name: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Build.props', '**/global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore ShavinCalendar.sln
+
+      - name: Build application
+        run: dotnet build src/ShavinCalendar.App/ShavinCalendar.App.csproj -c Release --no-restore
+
+      - name: .NET tests
+        run: dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj -c Release --no-restore --logger "trx;LogFileName=dotnet-tests.trx"
+
+      - name: JavaScript unit tests
+        run: node --test tests-js/*.test.js
+
+      - name: JavaScript syntax check
+        run: npm run check

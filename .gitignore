@@ -12,6 +12,7 @@ node_modules/
 /evidence/
 .playwright/
 test-results/
+TestResults/
 *.trx
 
 # Local runtime data must never be committed

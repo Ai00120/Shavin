@@ -7,12 +7,26 @@ Jalali/Hijri/Gregorian, Persian-first UX, dock/popup/full modes.
 ## Build
 ```bash
 export DOTNET_ROOT=/workspace/dotnet PATH=/workspace/dotnet:$PATH
+dotnet restore ShavinCalendar.sln
 bash scripts/test-all.sh
 bash scripts/build-windows.sh
 python3 scripts/make_manifest.py
 python3 scripts/make_release.py
 python3 scripts/make_manifest.py --final
 ```
+
+## CI tiers
+- PR (`.github/workflows/pr-validation.yml`, job `build` is the required check):
+  restore solution once, build `--no-restore`, `dotnet test --no-restore`,
+  `node --test tests-js/*.test.js`, `npm run check`. No npm ci, no Chromium,
+  no publish, no NSIS, no artifacts.
+- `push` to main runs nothing; nightly covers main.
+- Heavy tier (`.github/workflows/nightly-validation.yml`, cron + manual +
+  `workflow_call`) adds npm ci, Playwright Chromium, browser/host-bridge/
+  handshake tests.
+- Packaging tier (`.github/workflows/release-windows.yml`, tags `v*` or manual)
+  calls the heavy tier, then publishes, builds the NSIS installer, portable
+  ZIP, manifest, and uploads artifacts.
 
 ## Layout
 - `src/ShavinCalendar.App` — WPF host, WebView2 bridge, window modes.
