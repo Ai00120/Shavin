@@ -2,7 +2,7 @@
 // fallback (localStorage + download/upload) so the same UI can be validated
 // outside Windows and used as a portable web build.
 import {
-  createDefaultData, upgradeData, serializeData, SCHEMA_VERSION,
+  createDefaultData, upgradeData, serializeData,
   MAX_JSON_IMPORT_BYTES, MAX_EXPORT_BYTES, utf8ByteLength
 } from '../core/storage.js';
 
@@ -106,12 +106,14 @@ function scheduleRetry(reason) {
 
 // A document that fails this check must never reach the UI: `upgradeData`
 // would turn it into defaults and the next save would overwrite the user data.
+// Preferences are not checked here on purpose: they are validated and defaulted
+// key by key on load, so a damaged settings block must not block startup.  A
+// newer or unreadable schema number is passed through as well; `upgradeData`
+// keeps a v3 shaped document intact and opens a newer schema read-only.
 function invalidInitialPayloadReason(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return 'payload-not-an-object';
   const version = Number(data.schemaVersion ?? data.version ?? 2);
-  if (!Number.isInteger(version) || version < 2 || version > SCHEMA_VERSION) return 'payload-schema-version';
-  if (data.preferences !== undefined &&
-      (!data.preferences || typeof data.preferences !== 'object' || Array.isArray(data.preferences))) return 'payload-preferences';
+  if (Number.isFinite(version) && version < 2) return 'payload-schema-version';
   if (data.notes !== undefined && (!data.notes || typeof data.notes !== 'object' || Array.isArray(data.notes))) return 'payload-notes';
   if (!data.events || typeof data.events !== 'object') return 'payload-events';
   if (data.tasks !== undefined && !Array.isArray(data.tasks)) return 'payload-tasks';

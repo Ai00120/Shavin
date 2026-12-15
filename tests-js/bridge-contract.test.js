@@ -79,10 +79,16 @@ test('the ready handshake carries an id that the host reads back', () => {
 });
 
 test('both sides validate the delivered document shape', () => {
-  for (const field of ['schemaVersion', 'preferences', 'notes', 'events', 'tasks']) {
+  for (const field of ['schemaVersion', 'notes', 'events', 'tasks']) {
     assert.match(bridgeJs, new RegExp(`data\\.${field}`), `bridge.js must validate payload.${field}`);
   }
-  assert.match(bridgeJs, /SCHEMA_VERSION/, 'bridge.js must bound the accepted schema version');
+  // Preferences are validated key by key in storage.js, so the bridge must not
+  // reject a document just because its settings block is damaged.
+  assert.doesNotMatch(bridgeJs, /payload-preferences/, 'a damaged settings block must not block startup');
+  assert.match(storageJs, /export function normalizePreferences\(/);
+  // A newer schema number is handled by upgradeData, which opens it read-only.
+  assert.match(storageJs, /if \(version > SCHEMA_VERSION\) return normalizeFutureSchema/);
+  assert.match(storageJs, /readOnlyReason: 'future-schema'/);
 });
 
 test('save-before-ready is rejected with the same error code on both sides', () => {

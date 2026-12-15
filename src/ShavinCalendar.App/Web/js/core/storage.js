@@ -6,6 +6,9 @@ import { isValidTimeZone, systemTimeZone } from './timezone.js';
 import { jalaliToISO, parseJalaliDateKey } from './jalali.js';
 import { normalizeEvent, normalizeTask, generateId } from './model.js';
 import { DEFAULT_CATEGORIES } from './model.js';
+import { CALENDAR_IDS, WEEK_START_INDEX } from './calendar-system.js';
+import { HIJRI_PROVIDERS } from './hijri.js';
+import { HOLIDAY_CATEGORIES } from './holidays.js';
 
 export const SCHEMA_VERSION = 3;
 export const APP_VERSION = '4.0.0-preview.1';
@@ -79,6 +82,95 @@ export function defaultPreferences(overrides = {}) {
     accent: '#5b8cff',
     ...overrides
   };
+}
+
+// Each preference is validated on its own so one damaged key cannot poison the
+// rest of the settings block (or the document) during startup.  A validator
+// returns the normalised value, or `undefined` when the stored value is
+// unusable and the documented default must be used instead.
+const isBoolean = (value) => (typeof value === 'boolean' ? value : undefined);
+const isHexColor = (value) => (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : undefined);
+
+const PREFERENCE_RULES = Object.freeze({
+  uiLocale: (value) => (value === 'fa' || value === 'en' ? value : undefined),
+  primaryCalendar: (value) => (CALENDAR_IDS.includes(value) ? value : undefined),
+  secondaryCalendars: (value) => {
+    if (!Array.isArray(value)) return undefined;
+    return [...new Set(value.filter((id) => CALENDAR_IDS.includes(id)))];
+  },
+  hijriProvider: (value) => (Object.hasOwn(HIJRI_PROVIDERS, value) ? value : undefined),
+  hijriAdjust: (value) => (Number.isInteger(value) && value >= -2 && value <= 2 ? value : undefined),
+  timeZoneId: (value) => (typeof value === 'string' && isValidTimeZone(value) ? value : undefined),
+  firstDayOfWeek: (value) => (Object.hasOwn(WEEK_START_INDEX, value) ? value : undefined),
+  numberingSystem: (value) => (value === 'arabext' || value === 'latn' ? value : undefined),
+  hourCycle: (value) => (value === 'h23' || value === 'h12' ? value : undefined),
+  theme: (value) => (value === 'dark' || value === 'light' || value === 'high-contrast' ? value : undefined),
+  density: (value) => (value === 'comfortable' || value === 'compact' ? value : undefined),
+  weekNumbers: isBoolean,
+  weekendDays: (value) => {
+    if (!Array.isArray(value)) return undefined;
+    const days = [...new Set(value.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6))];
+    return days.length ? days : undefined;
+  },
+  showHolidays: isBoolean,
+  holidayCountry: (value) => (typeof value === 'string' && /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : undefined),
+  holidayCategories: (value) => {
+    if (!isObject(value)) return undefined;
+    const categories = { ...value };
+    for (const category of HOLIDAY_CATEGORIES) {
+      if (typeof categories[category] !== 'boolean') categories[category] = true;
+    }
+    return categories;
+  },
+  remindersEnabled: isBoolean,
+  startupEnabled: isBoolean,
+  notificationsEnabled: isBoolean,
+  reducedMotion: isBoolean,
+  accent: isHexColor
+});
+
+/**
+ * Per-key validation of the stored preferences.  Every documented key is
+ * present in the result: valid stored values are kept, unusable ones fall back
+ * to the default for that key, and unknown keys are carried through untouched
+ * so a newer build's settings are not destroyed by an older one.
+ */
+export function normalizePreferences(raw) {
+  const source = isObject(raw) ? raw : {};
+  const preferences = defaultPreferences();
+  for (const [key, validate] of Object.entries(PREFERENCE_RULES)) {
+    const value = validate(source[key]);
+    if (value !== undefined) preferences[key] = value;
+  }
+  for (const [key, value] of Object.entries(source)) {
+    if (!Object.hasOwn(PREFERENCE_RULES, key)) preferences[key] = value;
+  }
+  return preferences;
+}
+
+/**
+ * Diagnostics for a stored preferences block.  Only key names are reported;
+ * values are never copied into logs or metadata because settings can carry
+ * personal choices.
+ */
+export function describePreferenceIssues(raw) {
+  if (!isObject(raw)) return { invalid: ['preferences'], unknown: [] };
+  const invalid = [];
+  for (const [key, validate] of Object.entries(PREFERENCE_RULES)) {
+    if (Object.hasOwn(raw, key) && validate(raw[key]) === undefined) invalid.push(key);
+  }
+  const unknown = Object.keys(raw).filter((key) => !Object.hasOwn(PREFERENCE_RULES, key)).sort();
+  return { invalid: invalid.sort(), unknown };
+}
+
+/**
+ * Reset scope for the settings surface: only preferences are replaced, and the
+ * language plus the machine time zone are kept so the app stays readable and
+ * events keep resolving in the same zone.
+ */
+export function resetPreferences(current = {}) {
+  const normalized = normalizePreferences(current);
+  return defaultPreferences({ uiLocale: normalized.uiLocale, timeZoneId: normalized.timeZoneId });
 }
 
 export function createDefaultData(overrides = {}) {
@@ -186,18 +278,37 @@ export function migrateV2ToV3(input, context = {}) {
 
 export function upgradeData(input, context = {}) {
   if (!isObject(input)) throw new TypeError('Calendar data must be a JSON object');
-  const version = Number(input.schemaVersion ?? input.version ?? 2);
+  const version = detectSchemaVersion(input);
+  if (version > SCHEMA_VERSION) return normalizeFutureSchema(input, version, context);
   if (version >= 3) {
     return normalizeV3(input, context);
   }
   return migrateV2ToV3(input, context);
 }
 
+// A v3 document whose schemaVersion is missing or unreadable must not be sent
+// through the v2 migration: that path only understands date-keyed event maps
+// and would drop every event.  The v3 field names decide.
+function looksLikeV3(input) {
+  return isObject(input.preferences) ||
+    Array.isArray(input.events) ||
+    Array.isArray(input.calendars) ||
+    Array.isArray(input.tasks);
+}
+
+function detectSchemaVersion(input) {
+  const raw = input.schemaVersion ?? input.version;
+  if (raw === undefined || raw === null) return looksLikeV3(input) ? SCHEMA_VERSION : 2;
+  const version = Number(raw);
+  if (!Number.isFinite(version)) return looksLikeV3(input) ? SCHEMA_VERSION : 2;
+  return version;
+}
+
 function normalizeV3(input, context = {}) {
   const data = createDefaultData();
   data.schemaVersion = SCHEMA_VERSION;
   data.appVersion = input.appVersion || APP_VERSION;
-  data.preferences = defaultPreferences({ ...(isObject(input.preferences) ? input.preferences : {}) });
+  data.preferences = normalizePreferences(input.preferences);
   if (Array.isArray(input.calendars) && input.calendars.length) data.calendars = input.calendars.slice(0, 20);
   if (Array.isArray(input.categories) && input.categories.length) data.categories = input.categories.slice(0, 50);
   data.notes = isObject(input.notes) ? { ...input.notes } : {};
@@ -223,6 +334,18 @@ function normalizeV3(input, context = {}) {
   data.holidays = isObject(input.holidays) ? { ...input.holidays } : { userOverrides: {}, disabledDatasets: [] };
   data.meta = { ...createDefaultData().meta, ...(isObject(input.meta) ? input.meta : {}), updatedAt: new Date().toISOString() };
   if (invalidEvents.length) data.meta.invalidEvents = invalidEvents;
+  const issues = describePreferenceIssues(input.preferences);
+  if (issues.invalid.length || issues.unknown.length) data.meta.preferenceIssues = issues;
+  return data;
+}
+
+// A document written by a newer build is rendered read-only: its preferences
+// are normalised for display, but nothing is written back, because rewriting it
+// as v3 would drop fields this build does not know about.  Preserving the file
+// needs a real forward migration, which is out of scope here.
+function normalizeFutureSchema(input, version, context = {}) {
+  const data = normalizeV3(input, context);
+  data.meta = { ...data.meta, futureSchemaVersion: version, readOnlyReason: 'future-schema' };
   return data;
 }
 

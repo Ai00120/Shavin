@@ -31,10 +31,9 @@ public static class DataShapeValidator
             (events.ValueKind != JsonValueKind.Object && events.ValueKind != JsonValueKind.Array))
             throw new InvalidDataException("Calendar data events must be an object or array.");
 
-        var preferences = data.TryGetProperty("preferences", out var p) ? p
-            : data.TryGetProperty("prefs", out var legacy) ? legacy : default;
-        if (preferences.ValueKind != JsonValueKind.Undefined && preferences.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException("Calendar preferences must be an object.");
+        // Preferences are field-level data: the UI validates and defaults every
+        // key on load, so a damaged settings block is passed through instead of
+        // rejecting a document whose events are still readable.
 
         if (data.TryGetProperty("tasks", out var tasks) && tasks.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Calendar tasks must be an array.");

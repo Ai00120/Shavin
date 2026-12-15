@@ -10,8 +10,8 @@ import {
 } from '../core/calendar-system.js';
 import { createI18n } from '../core/i18n.js';
 import {
-  createDefaultData, defaultPreferences, upgradeData, serializeData, exportDocument, importDocument,
-  mergeEvents, parseDataJson, APP_VERSION,
+  createDefaultData, normalizePreferences, resetPreferences, upgradeData, serializeData,
+  exportDocument, importDocument, mergeEvents, parseDataJson, APP_VERSION,
   MAX_JSON_IMPORT_BYTES, MAX_ICS_IMPORT_BYTES
 } from '../core/storage.js';
 import { normalizeEvent, normalizeTask, duplicateEvent, searchEvents, eventInstants } from '../core/model.js';
@@ -47,6 +47,8 @@ export class ShavinApp {
     this._dirty = false;
     this._changeSeq = 0;
     this._flushPromise = null;
+    this._readOnlyReason = this.data.meta?.readOnlyReason || null;
+    this._startupNoticeShown = false;
   }
 
   async init() {
@@ -69,6 +71,7 @@ export class ShavinApp {
     this.applyDocumentPreferences();
     this._fired = new Set(this.data.meta?.firedReminders || []);
     this._migrationPending = Boolean(this.data.meta?.migratedFrom && !this.data.meta?.migrationBackedUp);
+    this._readOnlyReason = this.data.meta?.readOnlyReason || null;
     this.rebuildSystems();
     this.todayISO = this.localTodayISO();
     this.selectedISO = this.todayISO;
@@ -78,8 +81,24 @@ export class ShavinApp {
     this.startReminders();
     const startup = await bridge.startupState();
     if (startup.ok) this.data.preferences.startupEnabled = Boolean(startup.enabled);
+    this.announceRecoveredState();
     this.persist({ silent: true });
     if (bridge.isHost) bridge.overlay(false);
+  }
+
+  // Recovery must be visible: settings that were reset and a document that was
+  // opened read-only both change what the user sees.
+  announceRecoveredState() {
+    if (this._startupNoticeShown) return;
+    this._startupNoticeShown = true;
+    if (this._readOnlyReason === 'future-schema') {
+      showToast(this.t('futureSchemaReadOnly'), 'error');
+      return;
+    }
+    const issues = this.data.meta?.preferenceIssues;
+    if (issues && (issues.invalid?.length || issues.unknown?.length)) {
+      showToast(this.t('preferencesRecovered'), 'warning');
+    }
   }
 
   async loadHolidayDatasets() {
@@ -108,10 +127,16 @@ export class ShavinApp {
   get system() { return this._system; }
   get secondarySystem() { return this._secondarySystem; }
 
+  // Stored preferences are normalised on load and on every update, so this
+  // guard only protects against a document mutated in memory.
+  get secondaryCalendarIds() {
+    return Array.isArray(this.prefs.secondaryCalendars) ? this.prefs.secondaryCalendars : [];
+  }
+
   rebuildSystems() {
     const options = { provider: this.prefs.hijriProvider, adjust: this.prefs.hijriAdjust };
     this._system = getCalendarSystem(this.prefs.primaryCalendar, options);
-    const secondaryId = (this.prefs.secondaryCalendars || []).find((id) => id !== this.prefs.primaryCalendar) || 'gregorian';
+    const secondaryId = this.secondaryCalendarIds.find((id) => id !== this.prefs.primaryCalendar) || 'gregorian';
     this._secondarySystem = getCalendarSystem(secondaryId, options);
   }
 
@@ -160,7 +185,7 @@ export class ShavinApp {
 
   formatSecondaryAll(iso) {
     const options = { provider: this.prefs.hijriProvider, adjust: this.prefs.hijriAdjust };
-    return (this.prefs.secondaryCalendars || [])
+    return this.secondaryCalendarIds
       .filter((id) => id !== this.prefs.primaryCalendar)
       .map((id) => {
         try {
@@ -371,6 +396,13 @@ export class ShavinApp {
       // Saving before the host delivered a validated document would overwrite
       // the user's file with the in-memory defaults.
       return { ok: false, error: 'handshake-not-ready' };
+    }
+    if (this._readOnlyReason) {
+      // The file on disk was written by a newer build.  Writing this v3 copy
+      // would drop fields this build does not know about, so the document stays
+      // read-only and the failure is reported instead of silently downgrading.
+      if (!silent) showToast(this.t('futureSchemaReadOnly'), 'error');
+      return { ok: false, error: this._readOnlyReason };
     }
     this.data.meta = { ...(this.data.meta || {}), updatedAt: new Date().toISOString(), firedReminders: [...this._fired].slice(-500) };
     this._dirty = true;
@@ -589,7 +621,7 @@ export class ShavinApp {
 
   // ---------- preferences ----------
   updatePrefs(patch) {
-    this.data.preferences = defaultPreferences({ ...this.data.preferences, ...patch });
+    this.data.preferences = normalizePreferences({ ...this.data.preferences, ...patch });
     this.rebuildSystems();
     this.applyDocumentPreferences();
     this.scheduleSave();
@@ -604,7 +636,7 @@ export class ShavinApp {
   }
 
   resetSettings() {
-    this.data.preferences = defaultPreferences({ uiLocale: this.locale, timeZoneId: this.prefs.timeZoneId });
+    this.data.preferences = resetPreferences(this.data.preferences);
     this.rebuildSystems();
     this.applyDocumentPreferences();
     this.scheduleSave();
@@ -613,6 +645,7 @@ export class ShavinApp {
 
   replaceData(data) {
     this.data = upgradeData(data);
+    this._readOnlyReason = this.data.meta?.readOnlyReason || null;
     this.rebuildSystems();
     this.applyDocumentPreferences();
     this.invalidate();
