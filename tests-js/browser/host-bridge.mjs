@@ -67,6 +67,8 @@ await page.addInitScript(() => {
           case 'startupState':
             host.hostEvent({ requestId: message.requestId, ok: true, enabled: false });
             break;
+          case 'dockSize':
+            break;
           default:
             break;
         }
@@ -87,6 +89,8 @@ assert.equal(ready.bridgeVersion, 1);
 assert.match(ready.handshakeId, /^hs_1_/);
 assert.equal(await page.evaluate(() => window.ShavinBridge.handshakeState().state), 'ready');
 assert.equal(await page.evaluate(() => window.ShavinApp.data.events.length), 1);
+// The persisted scale is posted to the host that owns the window size.
+assert.ok(await page.evaluate(() => window.__hostMessages.some((m) => m.action === 'dockSize' && m.size === 'medium')));
 assert.equal(await page.evaluate(() => window.ShavinApp.data.events[0].title), 'رویداد میزبان');
 
 // The startup save must request a pre-migration backup, then follow-up saves

@@ -24,7 +24,11 @@ public partial class MainWindow : Window
 {
     private const string WebHost = "shavin.local";
     private const string WebAppUrl = "https://shavin.local/index.html";
-    private const int DockSize = 72;
+    // Native dock sizes in DIPs. style.css keeps --dock-orb 8px smaller for
+    // each scale; tests-js/dock-readability.test.js compares both declarations.
+    private const int DockSizeSmall = 76;
+    private const int DockSizeMedium = 88;
+    private const int DockSizeLarge = 100;
     private const int PopupWidth = 400;
     private const int PopupHeight = 650;
     private const int FullWidth = 1100;
@@ -53,22 +57,23 @@ public partial class MainWindow : Window
     private bool _hasDockPosition;
     private bool _settingMode;
     private DispatcherTimer? _dockSaveTimer;
+    private int _dockSize = DockSizeMedium;
 
     public MainWindow()
     {
         InitializeComponent();
         ShowActivated = false;
-        Width = DockSize;
-        Height = DockSize;
+        Width = _dockSize;
+        Height = _dockSize;
         LoadDockPosition();
         var initialArea = SystemParameters.WorkArea;
         if (!_hasDockPosition)
         {
-            _dockLeft = initialArea.Right - DockSize - 16;
-            _dockTop = initialArea.Bottom - DockSize - 16;
+            _dockLeft = initialArea.Right - _dockSize - 16;
+            _dockTop = initialArea.Bottom - _dockSize - 16;
         }
-        Left = _hasDockPosition ? _dockLeft : Clamp(_dockLeft, initialArea.Left + 8, initialArea.Right - DockSize - 8);
-        Top = _hasDockPosition ? _dockTop : Clamp(_dockTop, initialArea.Top + 8, initialArea.Bottom - DockSize - 8);
+        Left = _hasDockPosition ? _dockLeft : Clamp(_dockLeft, initialArea.Left + 8, initialArea.Right - _dockSize - 8);
+        Top = _hasDockPosition ? _dockTop : Clamp(_dockTop, initialArea.Top + 8, initialArea.Bottom - _dockSize - 8);
         _dockSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         _dockSaveTimer.Tick += (_, _) => { _dockSaveTimer!.Stop(); SaveDockPosition(); };
         LocationChanged += OnLocationChanged;
@@ -158,8 +163,8 @@ public partial class MainWindow : Window
     {
         if (!_hasDockPosition) return;
         var work = GetWorkArea();
-        _dockLeft = Clamp(_dockLeft, work.Left + 8, work.Right - DockSize - 8);
-        _dockTop = Clamp(_dockTop, work.Top + 8, work.Bottom - DockSize - 8);
+        _dockLeft = Clamp(_dockLeft, work.Left + 8, work.Right - _dockSize - 8);
+        _dockTop = Clamp(_dockTop, work.Top + 8, work.Bottom - _dockSize - 8);
         if (_mode == "dock")
         {
             _settingMode = true;
@@ -358,6 +363,9 @@ public partial class MainWindow : Window
                 case "theme":
                     _themeDark = !string.Equals(GetString(message.Root, "theme"), "light", StringComparison.OrdinalIgnoreCase);
                     WindowEffects.Apply(this, _themeDark);
+                    break;
+                case "dockSize":
+                    ApplyDockSize(GetString(message.Root, "size"));
                     break;
                 case "dataPath":
                     await RespondAsync(requestId, new { ok = true, path = AppPaths.DataPath });
@@ -690,11 +698,11 @@ public partial class MainWindow : Window
             case "popup":
                 Width = Math.Min(PopupWidth, work.Width - 24);
                 Height = Math.Min(PopupHeight, work.Height - 24);
-                var dockLeft = _hasDockPosition ? _dockLeft : work.Right - DockSize - 16;
-                var dockTop = _hasDockPosition ? _dockTop : work.Bottom - DockSize - 16;
-                Left = Clamp(dockLeft + DockSize - Width, work.Left + 8, work.Right - Width - 8);
+                var dockLeft = _hasDockPosition ? _dockLeft : work.Right - _dockSize - 16;
+                var dockTop = _hasDockPosition ? _dockTop : work.Bottom - _dockSize - 16;
+                Left = Clamp(dockLeft + _dockSize - Width, work.Left + 8, work.Right - Width - 8);
                 var above = dockTop - Height - 12;
-                Top = Clamp(above >= work.Top + 8 ? above : dockTop + DockSize + 12,
+                Top = Clamp(above >= work.Top + 8 ? above : dockTop + _dockSize + 12,
                     work.Top + 8, work.Bottom - Height - 8);
                 break;
             case "full":
@@ -704,15 +712,15 @@ public partial class MainWindow : Window
                 Top = work.Top + (work.Height - Height) / 2;
                 break;
             default:
-                Width = DockSize;
-                Height = DockSize;
+                Width = _dockSize;
+                Height = _dockSize;
                 if (!_hasDockPosition)
                 {
-                    _dockLeft = work.Right - DockSize - 16;
-                    _dockTop = work.Bottom - DockSize - 16;
+                    _dockLeft = work.Right - _dockSize - 16;
+                    _dockTop = work.Bottom - _dockSize - 16;
                 }
-                Left = Clamp(_dockLeft, work.Left + 8, work.Right - DockSize - 8);
-                Top = Clamp(_dockTop, work.Top + 8, work.Bottom - DockSize - 8);
+                Left = Clamp(_dockLeft, work.Left + 8, work.Right - _dockSize - 8);
+                Top = Clamp(_dockTop, work.Top + 8, work.Bottom - _dockSize - 8);
                 break;
         }
         _settingMode = false;
@@ -747,6 +755,36 @@ public partial class MainWindow : Window
 
     private static double Clamp(double value, double min, double max) =>
         max < min ? min : Math.Min(Math.Max(value, min), max);
+
+    // The UI owns the persisted dock scale; the host only applies the matching
+    // window size. An unknown value falls back to the medium default.
+    private void ApplyDockSize(string? size)
+    {
+        var next = size switch
+        {
+            "small" => DockSizeSmall,
+            "large" => DockSizeLarge,
+            _ => DockSizeMedium
+        };
+        if (next == _dockSize) return;
+        _dockSize = next;
+        if (_mode != "dock" || !IsLoaded) return;
+        Width = _dockSize;
+        Height = _dockSize;
+        UpdateLayout();
+        if (_hasDockPosition)
+        {
+            ClampDockPosition();
+        }
+        else
+        {
+            var work = GetWorkArea();
+            Left = Clamp(Left, work.Left + 8, work.Right - _dockSize - 8);
+            Top = Clamp(Top, work.Top + 8, work.Bottom - _dockSize - 8);
+        }
+        ApplyWindowRegion();
+        AppLog.Info($"Dock size changed. Size={_dockSize}");
+    }
 
     private void AnimateIn(string mode)
     {
@@ -794,7 +832,9 @@ public partial class MainWindow : Window
             var logicalHeight = ActualHeight > 0 ? ActualHeight : Height;
             var width = (int)Math.Max(1, Math.Round(logicalWidth * dpi.DpiScaleX));
             var height = (int)Math.Max(1, Math.Round(logicalHeight * dpi.DpiScaleY));
-            var radius = _mode switch { "dock" => 42, "popup" => 44, _ => 36 };
+            var radius = _mode == "dock"
+                ? (int)Math.Max(1, Math.Round(_dockSize * 0.55 * dpi.DpiScaleX))
+                : _mode == "popup" ? 44 : 36;
             var handle = new WindowInteropHelper(this).Handle;
             if (handle == IntPtr.Zero) return;
             var region = NativeMethods.CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);

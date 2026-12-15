@@ -56,6 +56,18 @@ export function openSettings(state) {
     onchange: (event) => apply({ numberingSystem: event.target.value })
   });
 
+  const hourCycleSelect = select([{ value: 'h23', label: t('twentyFour') }, { value: 'h12', label: t('twelve') }], prefs.hourCycle, {
+    onchange: (event) => apply({ hourCycle: event.target.value })
+  });
+
+  const dockSizeSelect = select([
+    { value: 'small', label: t('small') },
+    { value: 'medium', label: t('medium') },
+    { value: 'large', label: t('large') }
+  ], prefs.dockSize || 'medium', {
+    onchange: (event) => apply({ dockSize: event.target.value })
+  });
+
   const weekNumbers = h('input', { type: 'checkbox', checked: prefs.weekNumbers, onchange: (event) => { apply({ weekNumbers: event.target.checked }); document.body.classList.toggle('show-week-numbers', event.target.checked); } });
   const reducedMotion = h('input', { type: 'checkbox', checked: prefs.reducedMotion, onchange: (event) => { apply({ reducedMotion: event.target.checked }); document.body.classList.toggle('reduced-motion', event.target.checked); } });
   const showHolidays = h('input', { type: 'checkbox', checked: prefs.showHolidays, onchange: (event) => apply({ showHolidays: event.target.checked }) });
@@ -161,6 +173,8 @@ export function openSettings(state) {
       formRow(t('secondaryCalendars'), secondaryBox),
       formRow(t('firstDayOfWeek'), firstDaySelect),
       formRow(t('digits'), digitsSelect),
+      formRow(t('timeFormat'), hourCycleSelect),
+      formRow(t('dockSize'), dockSizeSelect),
       formRow(t('timeZone'), timezoneSelect),
       formRow(t('weekNumbers'), h('label', { class: 'check-row' }, [weekNumbers, h('span', {}, t('weekNumbers'))])),
       formRow(t('reducedMotion'), h('label', { class: 'check-row' }, [reducedMotion, h('span', {}, t('reducedMotion'))]))

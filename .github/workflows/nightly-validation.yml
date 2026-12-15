@@ -85,6 +85,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "shutdown flush integration test failed" }
             node tests-js/browser/preferences-recovery.mjs
             if ($LASTEXITCODE -ne 0) { throw "preferences recovery integration test failed" }
+            node tests-js/browser/dock-readability.mjs
+            if ($LASTEXITCODE -ne 0) { throw "dock readability integration test failed" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

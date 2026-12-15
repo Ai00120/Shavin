@@ -70,14 +70,19 @@ button,.drag-zone button,.drag-zone input,.drag-zone select{-webkit-app-region:n
 .surface{position:absolute;inset:0}
 
 /* ---------- Dock ---------- */
-.dock{display:grid;place-items:center;background:transparent}
-.dock-orb{width:64px;height:64px;border-radius:21px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:linear-gradient(150deg,rgba(111,157,255,.96),rgba(49,95,201,.92));border:1px solid rgba(255,255,255,.32);box-shadow:0 12px 30px rgba(20,60,150,.45),inset 0 1px 0 rgba(255,255,255,.4);color:#fff;transition:transform .16s ease,box-shadow .16s ease}
+/* Three dock scales. The native window sizes live in MainWindow.xaml.cs and
+   must stay 8px larger than --dock-orb; tests-js/dock-readability.test.js
+   compares both declarations. Clock > day > month is the visual hierarchy. */
+.dock{--dock-orb:80px;--dock-clock:15.5px;--dock-day:13px;--dock-month:11px;--dock-badge:18px;display:grid;place-items:center;background:transparent}
+body[data-dock-size="small"] .dock{--dock-orb:68px;--dock-clock:12.5px;--dock-day:11px;--dock-month:10px;--dock-badge:15px}
+body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:15px;--dock-month:12px;--dock-badge:20px}
+.dock-orb{width:var(--dock-orb);height:var(--dock-orb);padding:0 2px;border-radius:calc(var(--dock-orb)*.33);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:linear-gradient(150deg,rgba(111,157,255,.96),rgba(49,95,201,.92));border:1px solid rgba(255,255,255,.32);box-shadow:0 12px 30px rgba(20,60,150,.45),inset 0 1px 0 rgba(255,255,255,.4);color:#fff;text-shadow:0 1px 2px rgba(5,12,26,.55);transition:transform .16s ease,box-shadow .16s ease}
 .dock-orb:hover{transform:translateY(-2px) scale(1.03);box-shadow:0 16px 36px rgba(20,60,150,.55),inset 0 1px 0 rgba(255,255,255,.5)}
 .dock-orb:active{transform:scale(.97)}
-.dock-day{font-size:22px;font-weight:700;line-height:1}
-.dock-month{font-size:8.5px;opacity:.92;line-height:1.2}
-.dock-clock{font-size:8.5px;opacity:.82;font-variant-numeric:tabular-nums;line-height:1.2}
-.dock-badge{position:absolute;top:2px;inset-inline-end:2px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:10px;display:grid;place-items:center;border:2px solid rgba(10,20,40,.7)}
+.dock-day{font-size:var(--dock-day);font-weight:600;line-height:1.1;white-space:nowrap}
+.dock-month{font-size:var(--dock-month);font-weight:500;opacity:.92;line-height:1.1;white-space:nowrap}
+.dock-clock{font-size:var(--dock-clock);font-weight:700;opacity:.82;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap}
+.dock-badge{position:absolute;top:2px;inset-inline-end:2px;min-width:var(--dock-badge);height:var(--dock-badge);padding:0 5px;border-radius:calc(var(--dock-badge)/2);background:var(--red);color:#fff;font-size:calc(var(--dock-badge)*.58);display:grid;place-items:center;border:2px solid rgba(10,20,40,.7)}
 
 /* ---------- Shared controls ---------- */
 .icon-btn{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:var(--surface);border:1px solid var(--line);color:var(--text);font-size:16px;transition:.15s}

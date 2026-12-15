@@ -217,6 +217,9 @@ export const bridge = {
   theme(theme) {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'theme', theme });
   },
+  dockSize(size) {
+    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'dockSize', size });
+  },
   overlay(open) {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'uiState', overlayOpen: Boolean(open) });
   },

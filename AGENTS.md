@@ -52,6 +52,12 @@ python3 scripts/make_manifest.py --final
   `storage.js` (5 MB document, 20 MB raw JSON import, 5 MB `.ics`, 5.5 MB
   export); a Node test compares both declarations, so change them together.
 - Never log event/note content; diagnostics are sanitized.
+- Dock scale is the persisted `dockSize` preference (`small|medium|large`,
+  default `medium`). `MainWindow.xaml.cs` owns the native window size
+  (76/88/100 DIP) and `style.css` owns the orb (68/80/92 px) and typography
+  (clock > day > month); the UI posts the `dockSize` bridge action after load
+  and on change. `tests-js/dock-readability.test.js` keeps both declarations in
+  sync, so change them together.
 - Event edits must only rewrite what the editor shows: build the payload with
   `buildEventEditPayload` from `model.js` so duration, every reminder, RRULE
   details (`byMonth`/`byMonthDay`/`wkst`/`unsupported` raw parts), `exdates`,
