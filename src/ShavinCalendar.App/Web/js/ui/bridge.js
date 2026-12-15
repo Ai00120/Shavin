@@ -41,7 +41,13 @@ function request(action, payload = {}, timeoutMs = 30000) {
 }
 
 let initialResolve;
-const initialData = new Promise((resolve) => { initialResolve = resolve; });
+const initialData = new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('Host initial-data handshake timed out after 15000 ms')), 15000);
+  initialResolve = (data) => {
+    clearTimeout(timer);
+    resolve(data);
+  };
+});
 
 if (HOST) {
   window.ShavinHost = {
@@ -60,6 +66,9 @@ if (HOST) {
     },
     notificationClicked(payload) {
       notifyListeners('notification-click', payload);
+    },
+    prepareForShutdown() {
+      notifyListeners('prepare-shutdown');
     }
   };
   // Signal readiness as soon as the bridge is installed.
@@ -111,18 +120,21 @@ export const bridge = {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'exit' });
   },
   save(data, reason = 'change') {
-    if (HOST) {
-      window.chrome.webview.postMessage({ protocol: 1, action: 'save', reason, data });
-      return;
-    }
+    if (HOST) return request('save', { reason, data }, 15000);
     try {
       const previous = localStorage.getItem(STORAGE_KEY);
       if (previous) localStorage.setItem(STORAGE_BACKUP_KEY, previous);
       localStorage.setItem(STORAGE_KEY, serializeData(data));
       notifyListeners('save', { ok: true, info: 'localStorage' });
+      return { ok: true, info: 'localStorage' };
     } catch (error) {
-      notifyListeners('save', { ok: false, info: String(error?.message || error) });
+      const info = String(error?.message || error);
+      notifyListeners('save', { ok: false, info });
+      return { ok: false, error: info };
     }
+  },
+  shutdownComplete(ok) {
+    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'shutdownComplete', ok: Boolean(ok) });
   },
   async pickFile({ accept = '.ics,text/calendar,application/json,text/plain', maxBytes = 5 * 1024 * 1024 } = {}) {
     if (HOST) return request('pickFile', { accept, maxBytes }, 120000);
