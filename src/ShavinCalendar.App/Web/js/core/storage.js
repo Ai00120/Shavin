@@ -70,6 +70,7 @@ export function defaultPreferences(overrides = {}) {
     hourCycle: 'h23',
     theme: 'dark',
     density: 'comfortable',
+    dockSize: 'medium',
     weekNumbers: false,
     weekendDays: [5],
     showHolidays: true,
@@ -106,6 +107,7 @@ const PREFERENCE_RULES = Object.freeze({
   hourCycle: (value) => (value === 'h23' || value === 'h12' ? value : undefined),
   theme: (value) => (value === 'dark' || value === 'light' || value === 'high-contrast' ? value : undefined),
   density: (value) => (value === 'comfortable' || value === 'compact' ? value : undefined),
+  dockSize: (value) => (value === 'small' || value === 'medium' || value === 'large' ? value : undefined),
   weekNumbers: isBoolean,
   weekendDays: (value) => {
     if (!Array.isArray(value)) return undefined;

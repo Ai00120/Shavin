@@ -152,6 +152,11 @@ export class ShavinApp {
     const theme = this.prefs.theme || 'dark';
     document.body.dataset.theme = theme;
     bridge.theme(theme);
+    const dockSize = this.prefs.dockSize || 'medium';
+    document.body.dataset.dockSize = dockSize;
+    // The host owns the native window size, so the persisted scale must be
+    // sent on every load and every settings change.
+    bridge.dockSize(dockSize);
     document.body.classList.toggle('show-week-numbers', Boolean(this.prefs.weekNumbers));
     document.body.classList.toggle('reduced-motion', Boolean(this.prefs.reducedMotion));
   }
@@ -203,7 +208,7 @@ export class ShavinApp {
     if (!isoTime) return '';
     const [h, m] = isoTime.split(':').map(Number);
     if (this.prefs.hourCycle === 'h12') {
-      const suffix = h < 12 ? 'ق.ظ' : 'ب.ظ';
+      const suffix = this.locale === 'fa' ? (h < 12 ? 'ق.ظ' : 'ب.ظ') : (h < 12 ? 'AM' : 'PM');
       const hour = h % 12 === 0 ? 12 : h % 12;
       return `${this.localize(hour)}:${this.localize(String(m).padStart(2, '0'))} ${suffix}`;
     }

@@ -23,7 +23,8 @@ public static class BridgeMessageValidator
     {
         "ready", "save", "mode", "uiState", "drag", "close", "exit", "shutdownComplete",
         "pickFile", "saveFile", "backup", "listBackups", "restoreBackup",
-        "openDataFolder", "diagnostics", "notify", "setStartup", "startupState", "theme", "dataPath"
+        "openDataFolder", "diagnostics", "notify", "setStartup", "startupState", "theme", "dataPath",
+        "dockSize"
     };
 
     public static BridgeMessage Validate(string json)
