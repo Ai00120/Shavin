@@ -305,7 +305,10 @@ public partial class MainWindow : Window
                     await HandleSaveAsync(message, requestId);
                     break;
                 case "mode":
-                    SetMode(GetString(message.Root, "mode") ?? "dock");
+                    // Hover-open passes activate:false so the popup appears
+                    // without stealing focus from the foreground window.
+                    SetMode(GetString(message.Root, "mode") ?? "dock",
+                        activate: GetBool(message.Root, "activate", true));
                     break;
                 case "uiState":
                     _overlayOpen = GetBool(message.Root, "overlayOpen");
@@ -672,12 +675,14 @@ public partial class MainWindow : Window
     private static string? GetString(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private static bool GetBool(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+    private static bool GetBool(JsonElement root, string name, bool fallback = false) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean()
+            : fallback;
 
     private static string? GetRequestId(JsonElement root) => GetString(root, "requestId");
 
-    private void SetMode(string? mode, bool force = false)
+    private void SetMode(string? mode, bool force = false, bool activate = true)
     {
         var next = mode is "dock" or "popup" or "full" ? mode : "dock";
         if (!force && _mode == next && IsVisible) return;
@@ -725,16 +730,19 @@ public partial class MainWindow : Window
         }
         _settingMode = false;
 
-        ShowActivated = next != "dock";
+        // Hover-open must not activate: the window is already visible as the
+        // dock, so skipping Activate() is enough to keep the foreground
+        // application's keyboard focus (R-08).
+        ShowActivated = next != "dock" && activate;
         if (!IsVisible) Show();
         if (next == "full")
         {
             Topmost = false;
-            Activate();
+            if (activate) Activate();
         }
         else if (next == "popup")
         {
-            Activate();
+            if (activate) Activate();
         }
         else if (previousTopmost)
         {
@@ -750,7 +758,7 @@ public partial class MainWindow : Window
 
         AnimateIn(next);
         _ = ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostModeChanged('{next}');");
-        AppLog.Info($"Mode changed. Mode={next}; Size={Width}x{Height}");
+        AppLog.Info($"Mode changed. Mode={next}; Size={Width}x{Height}; Activated={activate}");
     }
 
     private static double Clamp(double value, double min, double max) =>

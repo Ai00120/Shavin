@@ -1,6 +1,6 @@
 // Chromium validation for the dock scale and clock format: three sizes, 12/24
 // hour, Persian and English, text bounds inside the orb, persistence across a
-// reload, click-to-open, and no hover-open behaviour.
+// reload, click-to-open, and a hover cancelled before the delay.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -124,13 +124,16 @@ assert.equal(persisted.prefs.hourCycle, 'h12', 'clock format survives a restart'
 assert.equal(persisted.dataset, 'large', 'the restored scale is applied to the DOM');
 assert.equal(persisted.clockFont, 18, 'the large scale typography is applied after reload');
 
-// Click still opens the popup, and a stationary mouse over the dock must not.
+// A hover shorter than the delay is cancelled on leave; a click stays
+// immediate. Hover-open itself is covered by dock-hover.mjs.
 await page.setViewportSize({ width: 400, height: 650 });
 await page.waitForTimeout(200);
 const orb = await page.locator('#dockBtn').boundingBox();
 await page.mouse.move(orb.x + orb.width / 2, orb.y + orb.height / 2);
-await page.waitForTimeout(600);
-assert.equal(await page.evaluate(() => document.body.dataset.mode), 'dock', 'hover must not open the popup');
+await page.waitForTimeout(120);
+await page.mouse.move(5, 5);
+await page.waitForTimeout(400);
+assert.equal(await page.evaluate(() => document.body.dataset.mode), 'dock', 'a cancelled hover must not open the popup');
 await page.locator('#dockBtn').click();
 await page.waitForTimeout(300);
 assert.equal(await page.evaluate(() => document.body.dataset.mode), 'popup', 'click still opens the popup');
@@ -141,6 +144,7 @@ await page.waitForTimeout(300);
 const options = await page.evaluate(() => [...document.querySelectorAll('select')].map((select) => [...select.options].map((option) => option.value)));
 assert.ok(options.some((values) => values.includes('h12') && values.includes('h23')), 'settings expose the 12/24-hour choice');
 assert.ok(options.some((values) => values.includes('small') && values.includes('medium') && values.includes('large')), 'settings expose the dock scale');
+assert.ok(options.some((values) => values.includes('200') && values.includes('800')), 'settings expose the hover delay');
 await page.screenshot({ path: path.join(OUT, 'dock-settings-controls.png') });
 
 assert.deepEqual(errors, []);

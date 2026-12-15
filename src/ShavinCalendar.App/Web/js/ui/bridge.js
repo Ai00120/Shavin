@@ -206,9 +206,11 @@ export const bridge = {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
-  mode(mode) {
+  // `activate: false` opens the popup without taking focus from the
+  // foreground application; the host must honour it for hover-open (R-08).
+  mode(mode, { activate = true, source = 'user' } = {}) {
     document.body.dataset.mode = mode;
-    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'mode', mode });
+    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'mode', mode, activate, source });
     notifyListeners('mode', mode);
   },
   drag() {

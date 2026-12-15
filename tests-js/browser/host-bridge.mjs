@@ -140,6 +140,29 @@ assert.equal(await page.evaluate(() => document.body.dataset.mode), 'popup');
 assert.equal(await page.locator('#popupView').isVisible(), true);
 assert.ok(await page.evaluate(() => window.__hostMessages.some((m) => m.action === 'mode' && m.mode === 'popup')));
 
+// Hover-open is forwarded as mode/activate:false so the native host can show
+// the popup without taking focus from the foreground application (R-08).
+await page.evaluate(() => window.ShavinBridge.mode('dock'));
+await page.waitForTimeout(250);
+const hoverBox = await page.locator('#dockBtn').boundingBox();
+await page.mouse.move(hoverBox.x + hoverBox.width / 2, hoverBox.y + hoverBox.height / 2);
+await page.waitForTimeout(450);
+assert.equal(await page.evaluate(() => document.body.dataset.mode), 'popup');
+const hoverMode = await page.evaluate(() => window.__hostMessages.filter((m) => m.action === 'mode').at(-1));
+assert.equal(hoverMode.mode, 'popup');
+assert.equal(hoverMode.activate, false, 'hover must not ask the host to activate the window');
+assert.equal(hoverMode.source, 'hover');
+const clickMode = await page.evaluate(async () => {
+  window.ShavinBridge.mode('dock');
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  document.getElementById('dockBtn').click();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  return window.__hostMessages.filter((m) => m.action === 'mode').at(-1);
+});
+assert.equal(clickMode.mode, 'popup');
+assert.equal(clickMode.activate, true, 'a click keeps the existing activate behaviour');
+assert.equal(clickMode.source, 'click');
+
 assert.deepEqual(errors, []);
 console.log('host bridge integration OK; messages:', await page.evaluate(() => window.__hostMessages.length));
 await browser.close();

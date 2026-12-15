@@ -1,0 +1,56 @@
+# ماشین حالت Hover بازشدن Popup — P2-02
+
+این سند قرارداد باز شدن Popup با نگه داشتن موس روی Dock را ثبت می‌کند. کلیک همچنان مسیر فوری و اصلی است و Hover فقط یک مسیر اضافه است. بستن خودکار با خروج موس (auto-close) در P2-03 انجام می‌شود و در این وظیفه پیاده نشده است.
+
+## تنظیمات پایدار
+
+| کلید | مقادیر | پیش‌فرض | محل ذخیره |
+|---|---|---|---|
+| `hoverOpenEnabled` | `true` \| `false` | `true` | `preferences` در سند v3 |
+| `hoverOpenDelayMs` | عدد صحیح ۱۰۰ تا ۲۰۰۰ | `300` | `preferences` در سند v3 |
+
+هر دو کلید در `storage.js` داخل `PREFERENCE_RULES` اعتبارسنجی می‌شوند. مقدار نامعتبر فقط همان کلید را به پیش‌فرض برمی‌گرداند، کلیدهای ناشناخته حفظ می‌شوند و schema تغییر نکرده است (همچنان v3). مقادیر در تنظیمات (بخش «Dock») قابل تغییر هستند و از همان مسیر `updatePrefs` ذخیره می‌شوند؛ بنابراین شرط ADR-011 (کلید بدون UI/apply/persistence قابلیت نیست) برآورده است.
+
+## ماشین حالت
+
+ماژول خالص `src/ShavinCalendar.App/Web/js/ui/dock-hover.js` مالک گذارها است؛ تایمر تزریق می‌شود تا تست واحد بدون زمان واقعی ممکن باشد.
+
+| رویداد | رفتار |
+|---|---|
+| `pointerenter` روی Orb در حالت Dock | شروع تایمر با `hoverOpenDelayMs` (حالت Pending) |
+| پایان تایمر | `bridge.mode('popup', { activate: false, source: 'hover' })` |
+| `pointerleave` پیش از پایان تایمر | لغو کامل تایمر و بازگشت به Idle |
+| `pointercancel` | لغو |
+| کلیک روی Orb | لغو تایمر و باز کردن فوری Popup (`source: 'click'`, `activate: true`) |
+| حالت Full یا Popup | Hover غیرفعال است |
+| Modal باز | Hover غیرفعال است |
+| `hoverOpenEnabled: false` | Hover غیرفعال است |
+
+تکرار `pointerenter` در حال Pending، مهلت قبلی را حفظ می‌کند و آن را از نو شروع نمی‌کند.
+
+## قرارداد Host و UI
+
+- `bridge.mode(mode, { activate, source })` پیام `{ action: 'mode', mode, activate, source }` را می‌فرستد؛ `activate` و `source` فیلدهای اضافه و سازگار با نسخه قبلی هستند و action جدیدی به `BridgeMessageValidator.AllowedActions` اضافه نشده است.
+- `MainWindow.SetMode(mode, force, activate)` مقدار `ShowActivated` را برابر `next != "dock" && activate` می‌گذارد و فقط وقتی `activate` درست است `Activate()` را صدا می‌زند. در نتیجه Hover، پنجره را فعال نمی‌کند و فوکوس برنامه‌ی دیگر گرفته نمی‌شود (کاهش ریسک R-08).
+- `OnDeactivated` بدون تغییر مانده است: پنجره‌ای که با Hover باز شده هرگز فعال نشده، پس رویداد Deactivated برای آن رخ نمی‌دهد. اگر کاربر داخل Popup کلیک کند، پنجره فعال می‌شود و رفتار قبلی بستن با از دست دادن فوکوس حفظ می‌شود.
+- دسترس‌پذیری: `dockBtn` صفت‌های `aria-haspopup="dialog"` و `aria-expanded` را دارد و `applyMode` مقدار `aria-expanded` را هم‌زمان با تغییر سطح به‌روز می‌کند.
+
+## تست
+
+```bash
+node --test tests-js/dock-hover.test.js
+python3 -m http.server 8099 --bind 127.0.0.1 --directory src/ShavinCalendar.App/Web &
+node tests-js/browser/dock-hover.mjs
+node tests-js/browser/host-bridge.mjs
+node tests-js/browser/dock-readability.mjs
+```
+
+- تست واحد: گذارهای ماشین حالت (delay، لغو، Pending تکراری، clamp)، غیرفعال بودن در Full/Modal/خاموش، اعتبارسنجی و ماندگاری دو کلید، و قرارداد متنی Host/UI.
+- تست Chromium (fallback مرورگر): enter و leave پیش از delay، باز شدن پس از delay، کلیک فوری، خاموش/روشن بودن تنظیم، تأخیر ۲۰۰ms، غیرفعال بودن در Full و Modal، و ماندگاری تنظیم پس از ذخیره.
+- تست Host Bridge (mock): پیام Hover با `activate: false` و `source: 'hover'` و پیام کلیک با `activate: true` و `source: 'click'`.
+
+## محدودیت‌های شناخته‌شده
+
+- تست واقعی Windows (focus، Alt+Tab، تایپ در برنامه‌ی دیگر) در محیط Linux قابل اجرا نیست و در گزارش PR به‌صورت «Windows tested: NO» ثبت شده است.
+- بستن Popup با خروج موس (hover-close) در P2-03 پیاده می‌شود. در این وظیفه Popup بازشده با Hover تا کلیک بعدی یا انتخاب «بازگشت به داک» باز می‌ماند.
+- Hover فقط روی Orb شنیده می‌شود، نه حاشیه‌ی ۴px شفاف دور آن؛ این حاشیه عمداً کلیک/هاور را جذب نمی‌کند.
