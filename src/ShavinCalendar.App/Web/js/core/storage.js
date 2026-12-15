@@ -237,33 +237,43 @@ export function importDocument(text, strategy = 'skip') {
 }
 
 export function mergeEvents(target, incoming, strategy = 'skip') {
-  const byUid = new Map(target.events.map((event) => [event.uid, event]));
+  // Import is a transaction: all mutations happen on a detached candidate.
+  // If normalization or any later step throws, the caller's live state is untouched.
+  const candidate = JSON.parse(JSON.stringify(target));
+  const byUid = new Map(candidate.events.map((event) => [event.uid, event]));
   let added = 0;
   let skipped = 0;
   let replaced = 0;
   for (const event of incoming.events || []) {
     const existing = byUid.get(event.uid);
     if (!existing) {
-      target.events.push(event);
-      byUid.set(event.uid, event);
+      const importedEvent = JSON.parse(JSON.stringify(event));
+      candidate.events.push(importedEvent);
+      byUid.set(importedEvent.uid, importedEvent);
       added += 1;
     } else if (strategy === 'replace') {
       Object.assign(existing, event);
       replaced += 1;
     } else if (strategy === 'duplicate') {
       const copy = normalizeEvent({ ...event, id: generateId('evt'), uid: `${generateId('uid')}@shavin.import` });
-      target.events.push(copy);
+      candidate.events.push(copy);
       added += 1;
     } else {
       skipped += 1;
     }
   }
   for (const task of incoming.tasks || []) {
-    if (!target.tasks.some((t) => t.id === task.id)) target.tasks.push(task);
+    if (!candidate.tasks.some((t) => t.id === task.id)) candidate.tasks.push(task);
   }
   for (const [key, value] of Object.entries(incoming.notes || {})) {
-    if (!(key in target.notes)) target.notes[key] = value;
+    if (!(key in candidate.notes)) candidate.notes[key] = value;
   }
-  target.meta.updatedAt = new Date().toISOString();
+  candidate.meta = { ...(candidate.meta || {}), updatedAt: new Date().toISOString() };
+  const validation = validateData(candidate);
+  if (!validation.ok) throw new Error(`Imported calendar data is invalid: ${validation.errors.join(', ')}`);
+
+  // Publish the fully validated candidate in one synchronous commit step.
+  for (const key of Object.keys(target)) delete target[key];
+  Object.assign(target, candidate);
   return { added, skipped, replaced };
 }

@@ -114,3 +114,21 @@ test('JSON export/import round-trips and merges with conflict strategies', () =>
   assert.equal(duplicated.added, 1);
   assert.equal(data.events.length, 2);
 });
+
+
+test('merge is transactional when a later incoming event fails normalization', () => {
+  const target = createDefaultData();
+  const existing = normalizeEvent({ uid: 'shared@uid', title: 'Existing', start: { date: '2024-01-01', time: '09:00', tz: 'UTC' } });
+  target.events.push(existing);
+  const incoming = {
+    events: [
+      normalizeEvent({ uid: 'new@uid', title: 'New event', start: { date: '2024-01-02', time: '10:00', tz: 'UTC' } }),
+      { ...existing, start: { ...existing.start, tz: 'Invalid/Time_Zone' } }
+    ],
+    tasks: [],
+    notes: {}
+  };
+  const before = JSON.stringify(target);
+  assert.throws(() => mergeEvents(target, incoming, 'duplicate'));
+  assert.equal(JSON.stringify(target), before);
+});

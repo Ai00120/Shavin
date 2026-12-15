@@ -40,6 +40,8 @@ public partial class MainWindow : Window
     private bool _overlayOpen;
     private bool _dialogOpen;
     private bool _reallyExit;
+    private bool _shutdownInProgress;
+    private TaskCompletionSource<bool>? _shutdownCompletion;
     private bool _effectsApplied;
     private bool _themeDark = true;
     private DateTimeOffset _lastSaveAt = DateTimeOffset.MinValue;
@@ -286,7 +288,7 @@ public partial class MainWindow : Window
                     await PushInitialDataAsync();
                     break;
                 case "save":
-                    await HandleSaveAsync(message);
+                    await HandleSaveAsync(message, requestId);
                     break;
                 case "mode":
                     SetMode(GetString(message.Root, "mode") ?? "dock");
@@ -302,6 +304,9 @@ public partial class MainWindow : Window
                     break;
                 case "exit":
                     ShutdownApplication();
+                    break;
+                case "shutdownComplete":
+                    _shutdownCompletion?.TrySetResult(GetBool(message.Root, "ok"));
                     break;
                 case "pickFile":
                     await HandlePickFileAsync(message, requestId);
@@ -397,7 +402,7 @@ public partial class MainWindow : Window
             }
 
             var json = JsonSerializer.Serialize(payload);
-            await ExecuteScriptAsync($"window.receiveData && window.receiveData({json});");
+            await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.receiveData({json});");
             await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostModeChanged('{_mode}');");
 
             if (load.LoadedFromBackup || quarantine is not null)
@@ -416,11 +421,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task HandleSaveAsync(BridgeMessage message)
+    private async Task HandleSaveAsync(BridgeMessage message, string? requestId)
     {
         if (message.Data is null || message.Data.Value.ValueKind != JsonValueKind.Object)
         {
             await ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.saveConfirmed(false, 'invalid-data');");
+            await RespondAsync(requestId, new { ok = false, error = "invalid-data" });
             return;
         }
 
@@ -440,6 +446,7 @@ public partial class MainWindow : Window
         var info = result.Ok ? "saved" : (result.Error ?? "save-failed");
         var escaped = JsonSerializer.Serialize(info);
         await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.saveConfirmed({(result.Ok ? "true" : "false")}, {escaped});");
+        await RespondAsync(requestId, new { ok = result.Ok, error = result.Error });
     }
 
     private async Task HandlePickFileAsync(BridgeMessage message, string? requestId)
@@ -823,8 +830,43 @@ public partial class MainWindow : Window
         }
     }
 
-    public void ShutdownApplication()
+    public async void ShutdownApplication()
     {
+        if (_reallyExit || _shutdownInProgress) return;
+        _shutdownInProgress = true;
+
+        var saved = true;
+        if (_webReady && WebView.CoreWebView2 is not null)
+        {
+            _shutdownCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                await ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.prepareForShutdown();");
+                var completed = await Task.WhenAny(_shutdownCompletion.Task, Task.Delay(TimeSpan.FromSeconds(8)));
+                saved = completed == _shutdownCompletion.Task && await _shutdownCompletion.Task;
+            }
+            catch (Exception error)
+            {
+                AppLog.Exception("ShutdownFlush", error);
+                saved = false;
+            }
+        }
+
+        if (!saved)
+        {
+            var choice = MessageBox.Show(
+                "ذخیره آخرین تغییرات تأیید نشد. آیا با وجود احتمال از دست رفتن تغییرات خارج می‌شوید؟",
+                "Shavin Calendar - ذخیره‌سازی",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (choice != MessageBoxResult.Yes)
+            {
+                _shutdownInProgress = false;
+                _shutdownCompletion = null;
+                return;
+            }
+        }
+
         _reallyExit = true;
         try { _trayIcon?.Dispose(); } catch { }
         System.Windows.Application.Current.Shutdown();

@@ -359,10 +359,19 @@ export class ShavinApp {
     try {
       serializeData(this.data);
       const reason = this._migrationPending ? 'migration' : (silent ? 'startup' : 'change');
-      bridge.save(this.data, reason);
+      return bridge.save(this.data, reason);
     } catch (error) {
       showToast(String(error?.message || error), 'error');
+      return { ok: false, error: String(error?.message || error) };
     }
+  }
+
+  async flushForShutdown() {
+    // Commit a pending note edit first; it schedules a save of the latest state.
+    this._noteDebounced.flush();
+    this._saveDebounced.cancel();
+    const result = await this.persist();
+    return result?.ok === true;
   }
 
   scheduleSave() {
@@ -371,7 +380,11 @@ export class ShavinApp {
   }
 
   onBridgeEvent(type, payload) {
-    if (type === 'save') {
+    if (type === 'prepare-shutdown') {
+      this.flushForShutdown()
+        .then((saved) => bridge.shutdownComplete(saved))
+        .catch(() => bridge.shutdownComplete(false));
+    } else if (type === 'save') {
       const state = payload?.ok ? this.t('saved') : this.t('saveFailed');
       for (const id of ['popupSaveState', 'fullSaveState']) {
         const el = byId(id);
