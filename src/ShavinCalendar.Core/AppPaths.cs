@@ -6,7 +6,29 @@ public static class AppPaths
     public const string ProductFolderName = "ShavinCalendar";
     public const string DataFileName = "ShavinCalendar.data.json";
     public const string LogFileName = "ShavinCalendar.log";
+
+    /// <summary>
+    /// Canonical document size: UTF-8 bytes of the serialised document, which is
+    /// what is written to the primary file and to backups.  Mirrored by
+    /// <c>MAX_CANONICAL_BYTES</c> in Web/js/core/storage.js.
+    /// </summary>
     public const long MaxDataBytes = 5 * 1024 * 1024;
+
+    /// <summary>
+    /// Legacy JSON input (import file or a pre-existing document) may be
+    /// pretty-printed and \uXXXX-escaped, which expands one non-ASCII code unit
+    /// to six ASCII bytes.  Mirrored by <c>MAX_JSON_IMPORT_BYTES</c>.
+    /// </summary>
+    public const long MaxJsonImportBytes = 4 * MaxDataBytes;
+
+    /// <summary>iCalendar input is plain text and documented at the canonical cap.</summary>
+    public const long MaxIcsImportBytes = MaxDataBytes;
+
+    /// <summary>
+    /// Export file cap: the canonical document plus the export envelope and one
+    /// extra indentation level.  Mirrored by <c>MAX_EXPORT_BYTES</c>.
+    /// </summary>
+    public const long MaxExportBytes = MaxDataBytes + 512 * 1024;
 
     public static string RootPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductFolderName);

@@ -11,7 +11,8 @@ import {
 import { createI18n } from '../core/i18n.js';
 import {
   createDefaultData, defaultPreferences, upgradeData, serializeData, exportDocument, importDocument,
-  mergeEvents, parseDataJson, APP_VERSION
+  mergeEvents, parseDataJson, APP_VERSION,
+  MAX_JSON_IMPORT_BYTES, MAX_ICS_IMPORT_BYTES
 } from '../core/storage.js';
 import { normalizeEvent, normalizeTask, duplicateEvent, searchEvents, eventInstants } from '../core/model.js';
 import { expandOccurrences, eventDurationMinutes } from '../core/recurrence.js';
@@ -591,15 +592,35 @@ export class ShavinApp {
   }
 
   // ---------- import / export ----------
+  // A rejected transfer must always be visible: size limits are reported with
+  // the limit that applied, never swallowed as a silent no-op.
+  transferError(result) {
+    const limit = Number(result?.limit);
+    if (result?.error === 'too-large' && limit > 0) {
+      return this.t('fileTooLarge', { limit: (limit / (1024 * 1024)).toFixed(1).replace(/\.0$/, '') });
+    }
+    return String(result?.error || this.t('error'));
+  }
+
   async exportJson() {
-    const result = await bridge.saveFile('ShavinCalendar-backup.json', exportDocument(this.data), { mime: 'application/json;charset=utf-8' });
+    let content;
+    try {
+      content = exportDocument(this.data);
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+      return;
+    }
+    const result = await bridge.saveFile('ShavinCalendar-backup.json', content, { mime: 'application/json;charset=utf-8' });
     if (result.ok) showToast(this.t('saved'), 'success');
-    else if (!result.cancelled) showToast(result.error || this.t('error'), 'error');
+    else if (!result.cancelled) showToast(this.transferError(result), 'error');
   }
 
   async importJson() {
-    const picked = await bridge.pickFile({ accept: '.json,application/json' });
-    if (!picked.ok) return;
+    const picked = await bridge.pickFile({ accept: '.json,application/json', maxBytes: MAX_JSON_IMPORT_BYTES });
+    if (!picked.ok) {
+      if (!picked.cancelled) showToast(this.transferError(picked), 'error');
+      return;
+    }
     try {
       if (this.data.events.length || this.data.tasks.length) {
         const backup = await bridge.backupNow();
@@ -619,9 +640,18 @@ export class ShavinApp {
   }
 
   async importICS() {
-    const picked = await bridge.pickFile({ accept: '.ics,text/calendar' });
-    if (!picked.ok) return;
-    const parsed = parseICS(picked.content, { defaultTimeZone: this.prefs.timeZoneId });
+    const picked = await bridge.pickFile({ accept: '.ics,text/calendar', maxBytes: MAX_ICS_IMPORT_BYTES });
+    if (!picked.ok) {
+      if (!picked.cancelled) showToast(this.transferError(picked), 'error');
+      return;
+    }
+    let parsed;
+    try {
+      parsed = parseICS(picked.content, { defaultTimeZone: this.prefs.timeZoneId });
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+      return;
+    }
     openImportPreview(this, parsed, picked.name, async (strategy, calendarId) => {
       if (this.data.events.length || this.data.tasks.length) {
         const backup = await bridge.backupNow();
@@ -631,7 +661,13 @@ export class ShavinApp {
         }
       }
       for (const event of parsed.events) event.calendarId = calendarId || 'personal';
-      const result = mergeEvents(this.data, { events: parsed.events, tasks: [], notes: {} }, strategy);
+      let result;
+      try {
+        result = mergeEvents(this.data, { events: parsed.events, tasks: [], notes: {} }, strategy);
+      } catch (error) {
+        showToast(String(error?.message || error), 'error');
+        return;
+      }
       this.scheduleSave();
       this.refresh();
       showToast(`${this.t('imported')}: ${result.added} · ${this.t('replaced')}: ${result.replaced} · ${this.t('skipped')}: ${result.skipped}`, 'success');
@@ -642,7 +678,7 @@ export class ShavinApp {
     const content = serializeICS(this.data.events, { calendarName: this.t('appName') });
     const result = await bridge.saveFile('ShavinCalendar.ics', content);
     if (result.ok) showToast(this.t('saved'), 'success');
-    else if (!result.cancelled) showToast(result.error || this.t('error'), 'error');
+    else if (!result.cancelled) showToast(this.transferError(result), 'error');
   }
 
   // ---------- rendering ----------

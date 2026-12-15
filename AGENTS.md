@@ -44,4 +44,7 @@ python3 scripts/make_manifest.py --final
 - Preserve `docs/history/` and `handoff/` verbatim.
 - Data lives in `%LOCALAPPDATA%\ShavinCalendar`; max data 5 MB; atomic writes
   with `.bak` rotation and corrupt-primary quarantine.
+- Size caps are canonical UTF-8 bytes and are mirrored in `AppPaths.cs` and
+  `storage.js` (5 MB document, 20 MB raw JSON import, 5 MB `.ics`, 5.5 MB
+  export); a Node test compares both declarations, so change them together.
 - Never log event/note content; diagnostics are sanitized.

@@ -11,8 +11,11 @@ public sealed record BridgeMessage(string Action, JsonElement Root, JsonElement?
 public static class BridgeMessageValidator
 {
     public const int ProtocolVersion = 1;
-    // A save can legitimately carry the 5 MB document plus envelope/JSON overhead.
-    public const int MaxMessageBytes = 6 * 1024 * 1024;
+    // A save carries the canonical document; a saveFile carries an export file
+    // whose content is embedded as a JSON string, where every quote, backslash
+    // and newline can double.  Two export caps plus an envelope allowance keeps
+    // both legal payloads under the limit without weakening the bound.
+    public const int MaxMessageBytes = 2 * (int)AppPaths.MaxExportBytes + 1024 * 1024;
     public const int MaxActionLength = 32;
     public const int MaxHandshakeIdLength = 64;
 

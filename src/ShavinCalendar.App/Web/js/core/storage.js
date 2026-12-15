@@ -9,7 +9,50 @@ import { DEFAULT_CATEGORIES } from './model.js';
 
 export const SCHEMA_VERSION = 3;
 export const APP_VERSION = '4.0.0-preview.1';
-export const MAX_DATA_BYTES = 5 * 1024 * 1024;
+
+const MIB = 1024 * 1024;
+const encoder = new TextEncoder();
+
+// Canonical size: UTF-8 bytes of the document exactly as it is written to disk
+// and to backups (two-space indented JSON).  Persian, Arabic and emoji are
+// multi-byte, so the UTF-16 string length is never a valid measurement.
+export const MAX_CANONICAL_BYTES = 5 * MIB;
+// Legacy JSON imports may be pretty-printed and \uXXXX-escaped.  Escaping turns
+// one non-ASCII code unit (2-3 UTF-8 bytes) into six ASCII bytes, so a document
+// at the canonical cap can occupy up to ~3x as raw text plus indentation.  4x
+// keeps every realistic legacy file importable while staying bounded.
+export const MAX_JSON_IMPORT_BYTES = 4 * MAX_CANONICAL_BYTES;
+// iCalendar files are plain text and documented at the canonical cap.
+export const MAX_ICS_IMPORT_BYTES = MAX_CANONICAL_BYTES;
+// An export wraps the document in the shavin-calendar envelope and re-indents it
+// one level deeper (+2 bytes per line), so its cap is the canonical cap plus a
+// fixed envelope allowance.
+export const MAX_EXPORT_BYTES = MAX_CANONICAL_BYTES + 512 * 1024;
+/** @deprecated superseded by {@link MAX_CANONICAL_BYTES}. */
+export const MAX_DATA_BYTES = MAX_CANONICAL_BYTES;
+
+const LIMIT_MESSAGE = Object.freeze({
+  canonical: `Calendar data exceeds the ${MAX_CANONICAL_BYTES / MIB} MB safety limit`,
+  rawImport: `Import file exceeds the ${MAX_JSON_IMPORT_BYTES / MIB} MB legacy input limit`,
+  export: `Export exceeds the ${MAX_EXPORT_BYTES / MIB} MB export limit`
+});
+
+export function utf8ByteLength(text) {
+  return encoder.encode(String(text)).length;
+}
+
+/** UTF-8 size of the canonical on-disk form of `data`. */
+export function measureDocumentBytes(data) {
+  return utf8ByteLength(JSON.stringify(data, null, 2));
+}
+
+function assertWithinRawImportLimit(text) {
+  if (utf8ByteLength(text) > MAX_JSON_IMPORT_BYTES) throw new Error(LIMIT_MESSAGE.rawImport);
+}
+
+function assertWithinCanonicalLimit(data) {
+  if (measureDocumentBytes(data) > MAX_CANONICAL_BYTES) throw new Error(LIMIT_MESSAGE.canonical);
+}
 
 export function defaultPreferences(overrides = {}) {
   return {
@@ -215,24 +258,34 @@ export function serializeData(data) {
   const validation = validateData(data);
   if (!validation.ok) throw new Error(`Refusing to serialise invalid data: ${validation.errors.join(', ')}`);
   const json = JSON.stringify(data, null, 2);
-  if (new TextEncoder().encode(json).length > MAX_DATA_BYTES) throw new Error('Calendar data exceeds the 5 MB safety limit');
+  if (utf8ByteLength(json) > MAX_CANONICAL_BYTES) throw new Error(LIMIT_MESSAGE.canonical);
   return json;
 }
 
 export function parseDataJson(text) {
   if (typeof text !== 'string') throw new TypeError('Data must be text');
-  if (new TextEncoder().encode(text).length > MAX_DATA_BYTES) throw new Error('Calendar data exceeds the 5 MB safety limit');
+  // Raw legacy text is allowed to be larger than the canonical cap; the
+  // normalised document must still fit the canonical cap.
+  assertWithinRawImportLimit(text);
   const parsed = JSON.parse(text);
-  return upgradeData(parsed);
+  const upgraded = upgradeData(parsed);
+  assertWithinCanonicalLimit(upgraded);
+  return upgraded;
 }
 
 export function exportDocument(data) {
-  return JSON.stringify({ format: 'shavin-calendar', exportedAt: new Date().toISOString(), data }, null, 2);
+  assertWithinCanonicalLimit(data);
+  const json = JSON.stringify({ format: 'shavin-calendar', exportedAt: new Date().toISOString(), data }, null, 2);
+  if (utf8ByteLength(json) > MAX_EXPORT_BYTES) throw new Error(LIMIT_MESSAGE.export);
+  return json;
 }
 
 export function importDocument(text, strategy = 'skip') {
+  if (typeof text !== 'string') throw new TypeError('Data must be text');
+  assertWithinRawImportLimit(text);
   const parsed = JSON.parse(text);
   const incoming = upgradeData(parsed.data || parsed);
+  assertWithinCanonicalLimit(incoming);
   return { data: incoming, strategy };
 }
 
@@ -271,6 +324,9 @@ export function mergeEvents(target, incoming, strategy = 'skip') {
   candidate.meta = { ...(candidate.meta || {}), updatedAt: new Date().toISOString() };
   const validation = validateData(candidate);
   if (!validation.ok) throw new Error(`Imported calendar data is invalid: ${validation.errors.join(', ')}`);
+  // A merge that pushes the document past the canonical cap would leave the UI
+  // with data that can never be saved, so it fails before publishing.
+  assertWithinCanonicalLimit(candidate);
 
   // Publish the fully validated candidate in one synchronous commit step.
   for (const key of Object.keys(target)) delete target[key];
