@@ -81,6 +81,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "host bridge test failed" }
             node tests-js/browser/handshake.mjs
             if ($LASTEXITCODE -ne 0) { throw "handshake integration test failed" }
+            node tests-js/browser/shutdown-flush.mjs
+            if ($LASTEXITCODE -ne 0) { throw "shutdown flush integration test failed" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

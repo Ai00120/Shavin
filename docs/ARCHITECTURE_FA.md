@@ -187,6 +187,13 @@ Native پاسخ را با `window.ShavinHost.hostEvent({requestId, ...})` برم
 
 مهاجرت: اولین ذخیره با `reason='migration'` و پشتیبان `pre-migration`.
 
+### Flush پیش از خروج
+
+- بستن پنجره در حالت معمول فقط به Dock برمی‌گردد و ذخیره‌ای را تحمیل نمی‌کند.
+- خروج واقعی (منوی Tray، پیام `exit` یا سیگنال `--quit`) و shutdown/logoff ویندوز مسیر Flush دارند.
+- Host با `window.ShavinHost.prepareForShutdown()` یک Flush واحد و idempotent می‌خواهد؛ UI ابتدا debounce یادداشت را با آرگومان‌های معلق اجرا می‌کند، debounce سند را لغو می‌کند و فقط اگر تغییری ذخیره‌نشده باشد یک ذخیره انجام می‌دهد، سپس `shutdownComplete(ok)` را می‌فرستد.
+- Host تا ۸ ثانیه (و در `SessionEnding` حداکثر ۵ ثانیه داخل یک `DispatcherFrame`) منتظر ACK می‌ماند. شکست یا timeout خروج بی‌خبر نیست: در خروج تعاملی دیالوگ بازگشت/خروج نمایش داده می‌شود و در shutdown ویندوز نتیجه در لاگ تشخیصی ثبت می‌شود.
+
 ---
 
 ## ۷. چرخه یادآور

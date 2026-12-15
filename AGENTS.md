@@ -53,3 +53,10 @@ python3 scripts/make_manifest.py --final
   details (`byMonth`/`byMonthDay`/`wkst`/`unsupported` raw parts), `exdates`,
   `rdates` and `overrides` come from the stored event. Guarded by
   `tests-js/event-edit.test.js` and `tests-js/browser/edit-preservation.mjs`.
+- Exit paths flush pending debounced saves: the host posts
+  `prepareForShutdown`, the UI runs one idempotent `flushForShutdown` (note
+  debounce replayed, document debounce cancelled, save only when dirty) and
+  answers `shutdownComplete`. The host waits 8 s (5 s inside a `DispatcherFrame`
+  for Windows `SessionEnding`) and prompts or logs on failure. Window close still
+  only returns to the dock. Guarded by `tests-js/shutdown-flush.test.js` and
+  `tests-js/browser/shutdown-flush.mjs`.

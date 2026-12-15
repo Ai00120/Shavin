@@ -44,6 +44,9 @@ export class ShavinApp {
     this._saveDebounced = debounce(() => this.persist(), 350);
     this._noteDebounced = debounce((iso, text) => this.setNote(iso, text), 500);
     this._onSaveResult = null;
+    this._dirty = false;
+    this._changeSeq = 0;
+    this._flushPromise = null;
   }
 
   async init() {
@@ -370,10 +373,20 @@ export class ShavinApp {
       return { ok: false, error: 'handshake-not-ready' };
     }
     this.data.meta = { ...(this.data.meta || {}), updatedAt: new Date().toISOString(), firedReminders: [...this._fired].slice(-500) };
+    this._dirty = true;
+    // A save only clears the dirty flag when no edit happened while it was in
+    // flight; otherwise the newer change would be reported as persisted.
+    const seq = this._changeSeq;
+    const settle = (result) => {
+      if (result?.ok && this._changeSeq === seq) this._dirty = false;
+      return result;
+    };
     try {
       serializeData(this.data);
       const reason = this._migrationPending ? 'migration' : (silent ? 'startup' : 'change');
-      return bridge.save(this.data, reason);
+      const result = bridge.save(this.data, reason);
+      if (result && typeof result.then === 'function') return result.then(settle);
+      return settle(result);
     } catch (error) {
       showToast(String(error?.message || error), 'error');
       return { ok: false, error: String(error?.message || error) };
@@ -381,14 +394,26 @@ export class ShavinApp {
   }
 
   async flushForShutdown() {
-    // Commit a pending note edit first; it schedules a save of the latest state.
-    this._noteDebounced.flush();
-    this._saveDebounced.cancel();
-    const result = await this.persist();
-    return result?.ok === true;
+    // One shared flush: concurrent shutdown requests must not race a second save.
+    if (this._flushPromise) return this._flushPromise;
+    this._flushPromise = (async () => {
+      try {
+        // Commit a pending note edit first; it schedules a save of the latest state.
+        this._noteDebounced.flush();
+        this._saveDebounced.cancel();
+        if (!this._dirty) return true;
+        const result = await this.persist();
+        return result?.ok === true;
+      } finally {
+        this._flushPromise = null;
+      }
+    })();
+    return this._flushPromise;
   }
 
   scheduleSave() {
+    this._changeSeq += 1;
+    this._dirty = true;
     this.invalidate();
     this._saveDebounced();
   }
@@ -408,6 +433,8 @@ export class ShavinApp {
       if (payload?.ok && this._migrationPending) {
         this._migrationPending = false;
         this.data.meta = { ...(this.data.meta || {}), migrationBackedUp: true };
+        this._changeSeq += 1;
+        this._dirty = true;
         this._saveDebounced();
       }
     } else if (type === 'warning') {
@@ -552,6 +579,8 @@ export class ShavinApp {
     const key = this.noteKey(iso);
     if (String(text || '').trim()) this.data.notes[key] = String(text);
     else delete this.data.notes[key];
+    this._changeSeq += 1;
+    this._dirty = true;
     this.invalidate();
     this._saveDebounced();
     this.renderDock();
