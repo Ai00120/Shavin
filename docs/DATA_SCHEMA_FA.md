@@ -52,7 +52,7 @@
   "recurrence": {
     "freq": "WEEKLY", "interval": 1, "count": 12, "until": null,
     "byDay": [{ "day": "MO", "ordinal": null }],
-    "byMonth": [], "byMonthDay": [], "wkst": "MO"
+    "byMonth": [], "byMonthDay": [], "wkst": "MO", "unsupported": []
   },
   "exdates": [],
   "rdates": [],
@@ -77,6 +77,9 @@
 - `overrides` رخدادهای استثنا با `recurrenceId` هستند.
 - `exdates` و `rdates` تاریخ یا `YYYY-MM-DDTHH:mm` هستند.
 - `status=cancelled` در رخدادهای master نادیده گرفته می‌شود؛ override لغوشده نمایش داده نمی‌شود.
+- `recurrence.unsupported` بخش‌های RRULE خارج از زیرمجموعه پشتیبانی‌شده (مثل `BYSETPOS`) را به‌صورت متن خام نگه می‌دارد و در خروجی دوباره نوشته می‌شود؛ حذف نمی‌شوند.
+- `unsupportedProperties` (اختیاری، فقط وقتی خالی نیست) نام خصیصه‌های `.ics` پشتیبانی‌نشده را برای گزارش نگه می‌دارد.
+- ویرایش رویداد فقط فیلدهای فرم را بازنویسی می‌کند؛ `durationMinutes`، همه‌ی `reminders`، `recurrence` (شامل `byMonth`/`byMonthDay`/`wkst`/`unsupported`)، `exdates`، `rdates` و `overrides` از رویداد ذخیره‌شده برداشته می‌شوند.
 
 ## وظیفه
 

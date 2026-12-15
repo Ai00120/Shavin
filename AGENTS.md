@@ -22,8 +22,8 @@ python3 scripts/make_manifest.py --final
   no publish, no NSIS, no artifacts.
 - `push` to main runs nothing; nightly covers main.
 - Heavy tier (`.github/workflows/nightly-validation.yml`, cron + manual +
-  `workflow_call`) adds npm ci, Playwright Chromium, browser/host-bridge/
-  handshake tests.
+  `workflow_call`) adds npm ci, Playwright Chromium, browser/edit-preservation/
+  host-bridge/handshake tests.
 - Packaging tier (`.github/workflows/release-windows.yml`, tags `v*` or manual)
   calls the heavy tier, then publishes, builds the NSIS installer, portable
   ZIP, manifest, and uploads artifacts.
@@ -48,3 +48,8 @@ python3 scripts/make_manifest.py --final
   `storage.js` (5 MB document, 20 MB raw JSON import, 5 MB `.ics`, 5.5 MB
   export); a Node test compares both declarations, so change them together.
 - Never log event/note content; diagnostics are sanitized.
+- Event edits must only rewrite what the editor shows: build the payload with
+  `buildEventEditPayload` from `model.js` so duration, every reminder, RRULE
+  details (`byMonth`/`byMonthDay`/`wkst`/`unsupported` raw parts), `exdates`,
+  `rdates` and `overrides` come from the stored event. Guarded by
+  `tests-js/event-edit.test.js` and `tests-js/browser/edit-preservation.mjs`.

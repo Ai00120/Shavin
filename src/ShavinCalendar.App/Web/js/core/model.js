@@ -53,6 +53,10 @@ export function normalizeEvent(input = {}, context = {}) {
 
   const end = occurrenceEnd(start.date, allDay ? null : start.time, duration, allDay);
 
+  const unsupportedProperties = Array.isArray(input.unsupportedProperties)
+    ? input.unsupportedProperties.slice(0, 50).map((value) => String(value).slice(0, 80))
+    : [];
+
   let recurrence = null;
   if (input.recurrence) {
     recurrence = typeof input.recurrence === 'string' ? parseRRule(input.recurrence) : { ...input.recurrence };
@@ -84,7 +88,8 @@ export function normalizeEvent(input = {}, context = {}) {
     status: STATUSES.includes(input.status) ? input.status : 'confirmed',
     attendees: Array.isArray(input.attendees) ? input.attendees.slice(0, 50).map(String) : [],
     createdAt: input.createdAt || now,
-    updatedAt: now
+    updatedAt: now,
+    ...(unsupportedProperties.length ? { unsupportedProperties } : {})
   };
 }
 
@@ -122,6 +127,126 @@ export function validateEvent(event) {
   if (!Number.isFinite(event.durationMinutes) || event.durationMinutes < 0) errors.push('durationMinutes');
   if (event.recurrence && !event.recurrence.freq) errors.push('recurrence');
   return { ok: errors.length === 0, errors };
+}
+
+// ---------- event editing ----------
+// An edit must only change what the editor shows. Everything else is rebuilt
+// from the stored event so duration, reminders, recurrence details and series
+// semantics survive a round-trip through the form.
+
+function effectiveReminders(event, occurrence) {
+  const override = occurrence?.override || null;
+  const list = override?.reminders?.length ? override.reminders : event.reminders;
+  return Array.isArray(list) ? list : [];
+}
+
+export function eventEditInitial(event, occurrence = null) {
+  const useOccurrence = Boolean(event?.recurrence && occurrence);
+  const override = useOccurrence ? occurrence.override || null : null;
+  return {
+    ...event,
+    start: useOccurrence
+      ? { date: occurrence.date, time: event.allDay ? null : (occurrence.time ?? event.start.time), tz: event.start.tz }
+      : { ...event.start },
+    durationMinutes: override ? eventDurationMinutes(override) : event.durationMinutes,
+    reminders: effectiveReminders(event, useOccurrence ? occurrence : null),
+    recurrence: event.recurrence || null
+  };
+}
+
+// The reminder select only represents the first reminder. An untouched select
+// keeps every reminder; an edited one rewrites the first entry and leaves the
+// remaining ones alone, so no reminder is ever dropped without a user action.
+export function mergeReminderEdit(original, change = {}) {
+  const list = Array.isArray(original) ? original.map((reminder) => ({ ...reminder })) : [];
+  const minutes = change.value === '' || change.value == null ? null : Number(change.value);
+  if (change.edited !== true && list.length) return list;
+  if (!Number.isFinite(minutes)) return list.slice(1);
+  if (!list.length) return [{ minutesBefore: Math.round(minutes), method: 'popup' }];
+  list[0] = { ...list[0], minutesBefore: Math.round(minutes) };
+  return list;
+}
+
+// BYMONTH, BYMONTHDAY, WKST and unknown RRULE parts have no editor control, so
+// they are carried over from the stored rule. Only the fields the form owns are
+// rewritten.
+export function mergeRecurrenceEdit(original, form) {
+  if (!form || !form.freq) return null;
+  const rule = original && original.freq ? JSON.parse(JSON.stringify(original)) : {};
+  const originalByDay = Array.isArray(rule.byDay) ? rule.byDay : [];
+  const formByDay = Array.isArray(form.byDay) ? form.byDay.filter((day) => day?.day) : [];
+  const sameByDay = formByDay.length === originalByDay.length
+    && formByDay.every((day, index) => day.day === originalByDay[index].day
+      && (day.ordinal ?? null) === (originalByDay[index].ordinal ?? null));
+
+  let byDay;
+  if (form.freq === 'WEEKLY') {
+    byDay = sameByDay ? originalByDay : formByDay.map((day) => ({ day: day.day, ordinal: day.ordinal ?? null }));
+  } else {
+    // The weekday picker is hidden for other frequencies, and an explicit
+    // frequency change means the old weekday filter no longer applies.
+    byDay = rule.freq && rule.freq !== form.freq ? [] : originalByDay;
+  }
+
+  const originalUntil = rule.until || null;
+  const originalUntilDate = originalUntil ? (originalUntil.date || String(originalUntil.instant || '').slice(0, 10)) : '';
+  const until = form.untilDate
+    ? (originalUntil && form.untilDate === originalUntilDate ? originalUntil : { date: form.untilDate })
+    : null;
+
+  return {
+    ...rule,
+    freq: form.freq,
+    interval: Math.max(1, Math.round(Number(form.interval) || 1)),
+    count: form.count === '' || form.count == null ? null : Math.max(0, Math.round(Number(form.count))),
+    until,
+    byDay,
+    byMonth: Array.isArray(rule.byMonth) ? rule.byMonth : [],
+    byMonthDay: Array.isArray(rule.byMonthDay) ? rule.byMonthDay : [],
+    wkst: rule.wkst || 'MO',
+    unsupported: Array.isArray(rule.unsupported) ? rule.unsupported : []
+  };
+}
+
+export function buildEventEditPayload({ source = null, occurrence = null, scope = 'series', values = {} }) {
+  const base = source || {};
+  const editingOccurrence = Boolean(base.recurrence && occurrence);
+  const allDay = Boolean(values.allDay);
+  const requested = Number.isFinite(values.durationMinutes) ? values.durationMinutes : (allDay ? 1440 : 60);
+  const durationMinutes = allDay
+    ? Math.max(1440, Math.ceil(requested / 1440) * 1440)
+    : Math.max(0, Math.round(requested));
+
+  let startDate = values.startDate;
+  let startTime = allDay ? null : values.startTime;
+  if (editingOccurrence && scope === 'series') {
+    // Editing the series from one occurrence keeps the series DTSTART unless
+    // the user actually changed the date or time field.
+    const occurrenceTime = base.allDay ? null : (occurrence.time ?? base.start.time);
+    if (values.startDate === occurrence.date) startDate = base.start.date;
+    if (!allDay && values.startTime === occurrenceTime) startTime = base.start.time;
+  }
+
+  return normalizeEvent({
+    ...base,
+    id: base.id,
+    uid: base.uid,
+    title: values.title,
+    allDay,
+    start: { date: startDate, time: startTime, tz: values.tz },
+    durationMinutes,
+    recurrence: editingOccurrence && scope === 'occurrence' ? null : mergeRecurrenceEdit(base.recurrence, values.recurrence),
+    reminders: mergeReminderEdit(effectiveReminders(base, editingOccurrence ? occurrence : null), values.reminder),
+    category: values.category || null,
+    priority: values.priority,
+    status: values.status,
+    description: values.description,
+    location: values.location,
+    url: values.url,
+    exdates: base.exdates || [],
+    rdates: base.rdates || [],
+    overrides: base.overrides || []
+  });
 }
 
 export function eventInstants(event, timeZoneId = event.timeZoneId) {

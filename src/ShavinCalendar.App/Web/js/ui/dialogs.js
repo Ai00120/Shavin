@@ -1,7 +1,7 @@
 // Modal forms: event editor, task editor, settings, search, import preview.
 import { h, openModal, button, iconButton, formRow, field, select, showToast } from './dom.js';
 import { COMMON_TIME_ZONES } from '../core/timezone.js';
-import { PRIORITIES, STATUSES, normalizeEvent, normalizeTask } from '../core/model.js';
+import { PRIORITIES, STATUSES, normalizeEvent, normalizeTask, eventEditInitial, buildEventEditPayload } from '../core/model.js';
 import { WEEKDAY_TOKENS } from '../core/recurrence.js';
 
 const REMINDER_OPTIONS = (t) => [
@@ -25,7 +25,7 @@ const FREQ_OPTIONS = (t) => [
 export function openEventEditor(state, { event = null, occurrence = null, date, time = '09:00' } = {}) {
   const t = state.t;
   const isEdit = Boolean(event);
-  const source = event || normalizeEvent({
+  const template = event || normalizeEvent({
     title: '',
     allDay: false,
     start: { date: date || state.selectedISO, time, tz: state.prefs.timeZoneId },
@@ -33,15 +33,17 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
     calendarId: state.data.calendars?.[0]?.id || 'personal'
   });
   const editingOccurrence = Boolean(event?.recurrence && occurrence);
-  const initial = occurrence && editingOccurrence
-    ? { ...source, start: { ...source.start, date: occurrence.date, time: occurrence.time ?? source.start.time }, durationMinutes: state.occurrenceDuration(occurrence) }
-    : source;
+  const initial = editingOccurrence ? eventEditInitial(event, occurrence) : template;
 
   const titleInput = field('text', { value: initial.title, maxlength: '200', required: true, placeholder: t('title') });
   const allDayInput = h('input', { type: 'checkbox', checked: initial.allDay });
   const dateInput = field('date', { value: initial.start.date });
   const timeInput = field('time', { value: initial.start.time || '09:00', step: '60' });
-  const durationInput = field('number', { value: Math.round(initial.durationMinutes / 60), min: '0', max: '72', step: '0.5' });
+  // Hours stay editable, but an untouched field keeps the stored minute value
+  // instead of being recomputed from a rounded hour figure.
+  const durationInput = field('number', { value: initial.durationMinutes / 60, min: '0', max: '720', step: '0.25' });
+  let durationEdited = false;
+  durationInput.addEventListener('input', () => { durationEdited = true; });
   const tzSelect = select([...new Set([state.prefs.timeZoneId, ...COMMON_TIME_ZONES, initial.start.tz].filter(Boolean))].map((zone) => ({ value: zone, label: zone })), initial.start.tz || state.prefs.timeZoneId);
   const locationInput = field('text', { value: initial.location || '', maxlength: '500' });
   const urlInput = field('url', { value: initial.url || '', maxlength: '2000' });
@@ -49,7 +51,17 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
   const categorySelect = select([{ value: '', label: t('none') }, ...state.data.categories.map((c) => ({ value: c.id, label: state.locale === 'fa' ? c.nameFa : c.nameEn }))], initial.category || '');
   const prioritySelect = select(PRIORITIES.map((p) => ({ value: p, label: t(p) })), initial.priority);
   const statusSelect = select(STATUSES.map((s) => ({ value: s, label: t(s) })), initial.status);
-  const reminderSelect = select(REMINDER_OPTIONS(t), initial.reminders?.[0]?.minutesBefore != null ? String(initial.reminders[0].minutesBefore) : '');
+  // The select shows only the first reminder; any further reminders stay in the
+  // data untouched (the multi-reminder editor arrives in P5-03).
+  const initialReminders = initial.reminders || [];
+  const reminderOptions = REMINDER_OPTIONS(t);
+  const firstReminder = initialReminders[0];
+  if (firstReminder && !reminderOptions.some((option) => option.value === String(firstReminder.minutesBefore))) {
+    reminderOptions.splice(1, 0, { value: String(firstReminder.minutesBefore), label: t('reminderCustom', { n: firstReminder.minutesBefore }) });
+  }
+  const reminderSelect = select(reminderOptions, firstReminder ? String(firstReminder.minutesBefore) : '');
+  const initialReminderValue = reminderSelect.value;
+  const extraReminderCount = Math.max(0, initialReminders.length - 1);
 
   const recurrence = initial.recurrence || null;
   const freqSelect = select(FREQ_OPTIONS(t), recurrence?.freq || '');
@@ -86,6 +98,13 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
     ], 'occurrence'))
     : null;
 
+  const unsupportedParts = [...(initial.unsupportedProperties || []), ...(initial.recurrence?.unsupported || [])];
+  const unsupportedNotice = unsupportedParts.length
+    ? h('div', { class: 'form-row full' }, [
+      h('div', { class: 'warning-box' }, t('unsupportedPreserved', { list: unsupportedParts.join(', ') }))
+    ])
+    : null;
+
   const syncAllDay = () => {
     timeInput.disabled = allDayInput.checked;
     durationInput.disabled = allDayInput.checked;
@@ -106,7 +125,8 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
       formRow(t('recurrence'), freqSelect),
       recurrenceBox,
       scopeRow,
-      formRow(t('reminders'), reminderSelect),
+      unsupportedNotice,
+      formRow(t('reminders'), reminderSelect, extraReminderCount ? { hint: t('reminderPreserved', { n: extraReminderCount }) } : {}),
       formRow(t('category'), categorySelect),
       formRow(t('priority'), prioritySelect),
       formRow(t('status'), statusSelect),
@@ -132,43 +152,39 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
         showToast(t('required'), 'error');
         return;
       }
-      let rec = null;
-      if (freqSelect.value) {
-        rec = {
-          freq: freqSelect.value,
-          interval: Math.max(1, Number(intervalInput.value) || 1),
-          byDay: freqSelect.value === 'WEEKLY' && selectedDays.size ? [...selectedDays].map((day) => ({ day, ordinal: null })) : [],
-          count: countInput.value ? Number(countInput.value) : null,
-          until: untilInput.value ? { date: untilInput.value } : null,
-          byMonth: [],
-          byMonthDay: [],
-          wkst: 'MO'
-        };
-      }
-      const minutes = Math.max(0, Math.round((Number(durationInput.value) || 1) * 60));
-      const payload = normalizeEvent({
-        ...(isEdit ? source : {}),
-        id: isEdit ? source.id : undefined,
-        uid: isEdit ? source.uid : undefined,
+      const scope = scopeRow ? scopeRow.querySelector('select').value : 'series';
+      const values = {
         title: titleInput.value,
         allDay: allDayInput.checked,
-        start: { date: dateInput.value, time: allDayInput.checked ? null : timeInput.value, tz: tzSelect.value },
-        durationMinutes: allDayInput.checked ? Math.max(1440, Math.ceil(minutes / 1440) * 1440) : minutes,
-        recurrence: rec,
-        reminders: reminderSelect.value === '' ? [] : [{ minutesBefore: Number(reminderSelect.value), method: 'popup' }],
+        startDate: dateInput.value,
+        startTime: allDayInput.checked ? null : timeInput.value,
+        tz: tzSelect.value,
+        durationMinutes: durationEdited
+          ? Math.round((Number(durationInput.value) || 1) * 60)
+          : initial.durationMinutes,
+        recurrence: freqSelect.value ? {
+          freq: freqSelect.value,
+          interval: Math.max(1, Number(intervalInput.value) || 1),
+          count: countInput.value ? Number(countInput.value) : null,
+          untilDate: untilInput.value || '',
+          byDay: selectedDays.size ? [...selectedDays].map((day) => ({ day, ordinal: null })) : []
+        } : null,
+        reminder: { value: reminderSelect.value, edited: reminderSelect.value !== initialReminderValue },
         category: categorySelect.value || null,
         priority: prioritySelect.value,
         status: statusSelect.value,
         description: descriptionInput.value,
         location: locationInput.value,
-        url: urlInput.value,
-        exdates: isEdit ? source.exdates : [],
-        rdates: isEdit ? source.rdates : [],
-        overrides: isEdit ? source.overrides : []
+        url: urlInput.value
+      };
+      const payload = buildEventEditPayload({
+        source: isEdit ? event : null,
+        occurrence: editingOccurrence ? occurrence : null,
+        scope,
+        values
       });
-      const scope = scopeRow ? scopeRow.querySelector('select').value : 'series';
       modal.close();
-      state.saveEvent(payload, { scope, original: source, occurrence, editingOccurrence });
+      state.saveEvent(payload, { scope, original: event, occurrence, editingOccurrence });
     } catch (error) {
       showToast(String(error?.message || error), 'error');
     }

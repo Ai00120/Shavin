@@ -42,7 +42,7 @@ function parseByDayToken(token) {
 export function parseRRule(text) {
   if (!text) return null;
   const parts = String(text).replace(/^RRULE:/i, '').split(';');
-  const rule = { freq: null, interval: 1, count: null, until: null, byDay: [], byMonthDay: [], byMonth: [], wkst: 'MO' };
+  const rule = { freq: null, interval: 1, count: null, until: null, byDay: [], byMonthDay: [], byMonth: [], wkst: 'MO', unsupported: [] };
   for (const part of parts) {
     if (!part) continue;
     const eq = part.indexOf('=');
@@ -79,7 +79,9 @@ export function parseRRule(text) {
         rule.wkst = value;
         break;
       default:
-        // Unknown RRULE parts are ignored but reported by the ICS importer.
+        // Unknown RRULE parts are kept verbatim so an edit round-trip cannot
+        // drop them silently; buildRRule re-emits them unchanged.
+        rule.unsupported.push(part);
         break;
     }
   }
@@ -108,6 +110,7 @@ export function buildRRule(rule) {
   if (rule.byMonthDay?.length) parts.push(`BYMONTHDAY=${rule.byMonthDay.join(',')}`);
   if (rule.byMonth?.length) parts.push(`BYMONTH=${rule.byMonth.join(',')}`);
   if (rule.wkst && rule.wkst !== 'MO') parts.push(`WKST=${rule.wkst}`);
+  if (Array.isArray(rule.unsupported)) for (const extra of rule.unsupported) parts.push(extra);
   return parts.join(';');
 }
 

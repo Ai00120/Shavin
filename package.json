@@ -9,6 +9,7 @@
     "check": "node --check src/ShavinCalendar.App/Web/js/core/civil.js && node --check src/ShavinCalendar.App/Web/js/core/jalali.js && node --check src/ShavinCalendar.App/Web/js/core/hijri.js && node --check src/ShavinCalendar.App/Web/js/core/timezone.js && node --check src/ShavinCalendar.App/Web/js/core/recurrence.js && node --check src/ShavinCalendar.App/Web/js/core/model.js && node --check src/ShavinCalendar.App/Web/js/core/storage.js && node --check src/ShavinCalendar.App/Web/js/core/ics.js && node --check src/ShavinCalendar.App/Web/js/core/holidays.js",
     "test:unit": "node --test tests-js/*.test.js",
     "test:browser:integration": "node tests-js/browser/integration.mjs",
+    "test:browser:edit": "node tests-js/browser/edit-preservation.mjs",
     "test:browser:host": "node tests-js/browser/host-bridge.mjs",
     "test:browser:handshake": "node tests-js/browser/handshake.mjs",
     "test:all": "bash scripts/test-all.sh",
