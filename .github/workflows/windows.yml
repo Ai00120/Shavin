@@ -50,7 +50,7 @@ jobs:
         run: dotnet build src/ShavinCalendar.App/ShavinCalendar.App.csproj -c Release
 
       - name: .NET unit tests
-        run: dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj -c Release --no-build --logger "trx;LogFileName=dotnet-tests.trx"
+        run: dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj -c Release --logger "trx;LogFileName=dotnet-tests.trx"
 
       - name: JavaScript unit tests
         run: npm test
