@@ -19,7 +19,11 @@ python3 scripts/make_manifest.py --final
 - PR (`.github/workflows/pr-validation.yml`, job `build` is the required check):
   restore solution once, build `--no-restore`, `dotnet test --no-restore`,
   `node --test tests-js/*.test.js`, `npm run check`. No npm ci, no Chromium,
-  no publish, no NSIS, no artifacts.
+  no publish, no NSIS, no artifacts. It runs once per head commit (`opened`,
+  `synchronize`); `ready_for_review`/`reopened` are not triggers on purpose,
+  because a second run for an unchanged commit makes the concurrency group
+  cancel one of the two and GitHub keeps the cancelled `build` check on that
+  commit. Re-run the current run of a commit, never a superseded one.
 - `push` to main runs nothing; nightly covers main.
 - Heavy tier (`.github/workflows/nightly-validation.yml`, cron + manual +
   `workflow_call`) adds npm ci, Playwright Chromium, browser/edit-preservation/
