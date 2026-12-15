@@ -43,7 +43,14 @@ export function renderMonth(state) {
       'aria-label': `${state.formatDate(cell.iso)}${cell.iso === todayISO ? `, ${state.t('today')}` : ''}`,
       onclick: () => state.select(cell.iso),
       ondblclick: () => state.addEvent(cell.iso),
-      oncontextmenu: (event) => { event.preventDefault(); state.select(cell.iso); state.addEvent(cell.iso); }
+      oncontextmenu: (event) => {
+        event.preventDefault();
+        // The popup owns a quick menu (DCK-06); the full surface keeps its
+        // direct "add event" shortcut.
+        if (state.openQuickMenu?.(event, cell.iso)) return;
+        state.select(cell.iso);
+        state.addEvent(cell.iso);
+      }
     }, [
       h('span', { class: 'num' }, state.localize(cell.day)),
       h('span', { class: 'greg' }, state.localize(state.secondaryDay(cell.iso))),

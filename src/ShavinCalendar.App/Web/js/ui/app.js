@@ -5,6 +5,10 @@ import { h, byId, replace, showToast, debounce, openModal } from './dom.js';
 import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
 import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPRESS_MS } from './dock-drag.js';
 import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
+import {
+  quickMenuItems, menuIndexFor, clampMenuBox, wheelStepsMonth,
+  createWheelMonthStepper, normalizeWheelDelta
+} from './quick-menu.js';
 import { renderMonth, renderWeek, renderDay, renderYear, renderAgenda } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
 import { openSettings } from './settings.js';
@@ -71,6 +75,11 @@ export class ShavinApp {
       closeDelayMs: this.prefs.hoverCloseDelayMs,
       onClose: () => this.closePopupFromHover()
     });
+    this._quickMenuOpen = false;
+    this._quickMenuIndex = -1;
+    this._quickMenuIso = this.selectedISO;
+    this._quickMenuReturnFocus = null;
+    this._wheelMonth = createWheelMonthStepper();
   }
 
   async init() {
@@ -311,15 +320,10 @@ export class ShavinApp {
 
   navigate(delta) {
     if (this.viewMode === 'month' || this.viewMode === 'year') {
-      const step = this.viewMode === 'year' ? 12 : 1;
-      const index = this.viewYear * 12 + (this.viewMonth - 1) + delta * step;
-      this.viewYear = Math.floor(index / 12);
-      this.viewMonth = ((index % 12) + 12) % 12 + 1;
-      const days = this.system.daysInMonth(this.viewYear, this.viewMonth);
-      const current = this.dateParts(this.selectedISO);
-      const day = Math.min(current.day, days);
-      this.selectedISO = jdnToISO(this.system.toJDN(this.viewYear, this.viewMonth, day));
-    } else if (this.viewMode === 'week') {
+      this.navigateMonth(delta * (this.viewMode === 'year' ? 12 : 1));
+      return;
+    }
+    if (this.viewMode === 'week') {
       this.selectedISO = addDaysToISO(this.selectedISO, delta * 7);
       this.syncViewToSelection();
     } else if (this.viewMode === 'day') {
@@ -903,6 +907,7 @@ export class ShavinApp {
   openPopupSession() {
     this._dismiss.setPin(this.prefs.popupPinSticky ? 'sticky' : 'none');
     this._contextMenuOpen = false;
+    this.closeQuickMenu({ restoreFocus: false });
     this.syncDismissSuppression();
     this._dismiss.opened({ source: this._lastOpenSource });
     // The browser fallback renders the popup over the whole viewport, so the
@@ -916,6 +921,7 @@ export class ShavinApp {
     this._dismiss.closed();
     this._dismiss.setPin(this.prefs.popupPinSticky ? 'sticky' : 'none');
     this._contextMenuOpen = false;
+    this.closeQuickMenu({ restoreFocus: false });
     this._lastOpenSource = 'user';
     this.renderPin();
     bridge.uiState({ popupPinned: false });
@@ -944,6 +950,131 @@ export class ShavinApp {
     if (this._contextMenuOpen === next) return;
     this._contextMenuOpen = next;
     this.syncDismissSuppression();
+  }
+
+  // ---------- quick context menu (DCK-06) ----------
+  // The menu only exists on the popup surface; the full surface keeps its own
+  // toolbar and the direct "add event" shortcut on a day cell.
+  openQuickMenu(event, iso = this.selectedISO) {
+    if ((document.body.dataset.mode || 'dock') !== 'popup') return false;
+    const menu = byId('quickMenu');
+    if (!menu) return false;
+    event?.preventDefault?.();
+    this._quickMenuReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (iso && iso !== this.selectedISO) this.select(iso);
+    this._quickMenuIso = this.selectedISO;
+    this.renderQuickMenu();
+    menu.classList.remove('hidden');
+    const box = menu.getBoundingClientRect();
+    const anchor = this.quickMenuAnchor(event);
+    const position = clampMenuBox({
+      x: anchor.x, y: anchor.y,
+      width: box.width, height: box.height,
+      viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+      rtl: (document.body.dir || document.documentElement.dir) === 'rtl'
+    });
+    menu.style.left = `${position.left}px`;
+    menu.style.top = `${position.top}px`;
+    this._quickMenuOpen = true;
+    this.setContextMenuOpen(true);
+    this.focusQuickMenuItem(0);
+    return true;
+  }
+
+  // A pointer open anchors at the cursor; a keyboard open (Shift+F10 or the
+  // Menu key) anchors below the selected day so the menu never covers it. The
+  // anchor is the inline start, so the box grows away from the writing edge.
+  quickMenuAnchor(event) {
+    const hasPointer = event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+      && (event.clientX !== 0 || event.clientY !== 0);
+    if (hasPointer) return { x: event.clientX, y: event.clientY };
+    const rect = document.querySelector('#popupGrid .day.selected')?.getBoundingClientRect?.();
+    const rtl = (document.body.dir || document.documentElement.dir) === 'rtl';
+    return rect ? { x: rtl ? rect.right : rect.left, y: rect.bottom + 2 } : { x: 0, y: 0 };
+  }
+
+  renderQuickMenu() {
+    const menu = byId('quickMenu');
+    if (!menu) return;
+    const items = quickMenuItems({ pinned: this._dismiss.pinned !== 'none', t: this.t });
+    menu.setAttribute('aria-label', this.t('quickMenu'));
+    replace(menu, items.map((item) => h('button', {
+      type: 'button',
+      role: 'menuitem',
+      tabindex: '-1',
+      class: `quick-menu-item${item.separatorBefore ? ' separated' : ''}`,
+      dataset: { action: item.id },
+      onclick: () => this.activateQuickMenuItem(item.id)
+    }, [
+      h('span', { class: 'quick-menu-icon', 'aria-hidden': 'true' }, item.icon),
+      h('span', { class: 'quick-menu-label' }, item.label)
+    ])));
+  }
+
+  focusQuickMenuItem(index) {
+    const items = [...(byId('quickMenu')?.querySelectorAll('.quick-menu-item') || [])];
+    if (!items.length) return;
+    const next = Math.min(Math.max(Number(index) || 0, 0), items.length - 1);
+    this._quickMenuIndex = next;
+    items[next].focus();
+  }
+
+  closeQuickMenu({ restoreFocus = true } = {}) {
+    const wasOpen = this._quickMenuOpen;
+    this._quickMenuOpen = false;
+    this._quickMenuIndex = -1;
+    byId('quickMenu')?.classList.add('hidden');
+    if (wasOpen) this.setContextMenuOpen(false);
+    if (!restoreFocus || !wasOpen) return;
+    // The grid is re-rendered when a day is selected, so the previously focused
+    // cell may be gone; the selected cell is the stable focus target.
+    const previous = this._quickMenuReturnFocus;
+    const target = previous?.isConnected ? previous : document.querySelector('#popupGrid .day.selected');
+    target?.focus?.();
+  }
+
+  activateQuickMenuItem(id) {
+    const iso = this._quickMenuIso || this.selectedISO;
+    // Opening a modal or closing the popup moves focus on purpose; the pin
+    // toggle keeps the user in place, so only that one restores focus.
+    this.closeQuickMenu({ restoreFocus: id === 'pin' });
+    if (id === 'add-event') this.addEvent(iso);
+    else if (id === 'add-task') this.addTask(iso);
+    else if (id === 'search') openSearch(this);
+    else if (id === 'settings') openSettings(this);
+    else if (id === 'pin') this.cyclePin();
+    else if (id === 'close') this.dismissPopup();
+  }
+
+  // The mini-calendar pages one month per step whatever the full surface view
+  // mode is, so the wheel never leaves the popup on a week or year step.
+  navigateMonth(delta) {
+    const step = Math.sign(Number(delta) || 0);
+    if (!step) return;
+    const index = this.viewYear * 12 + (this.viewMonth - 1) + step;
+    this.viewYear = Math.floor(index / 12);
+    this.viewMonth = ((index % 12) + 12) % 12 + 1;
+    const days = this.system.daysInMonth(this.viewYear, this.viewMonth);
+    const current = this.dateParts(this.selectedISO);
+    const day = Math.min(current.day, days);
+    this.selectedISO = jdnToISO(this.system.toJDN(this.viewYear, this.viewMonth, day));
+    this.refresh();
+  }
+
+  // Wheel over the mini-calendar changes the month. Anything else - a text
+  // field, a scroll area, a zoom gesture - keeps its native wheel behaviour.
+  onPopupWheel(event) {
+    const target = event.target;
+    const allowed = wheelStepsMonth({
+      inCalendar: Boolean(target?.closest?.('#popupGrid')),
+      editable: Boolean(target?.closest?.('input,textarea,select,[contenteditable="true"]')),
+      scrollable: Boolean(target?.closest?.('[data-wheel-scroll]')),
+      ctrlKey: Boolean(event.ctrlKey)
+    });
+    if (!allowed) return;
+    event.preventDefault();
+    const step = this._wheelMonth.push(normalizeWheelDelta(event.deltaY, event.deltaMode));
+    if (step) this.navigateMonth(step);
   }
 
   render(mode) {
@@ -1246,13 +1377,39 @@ export class ShavinApp {
 
     // Crossing the dock -> popup gap: entering the popup cancels the grace
     // deadline, leaving it re-arms the dismissal. The context-menu flag is not
-    // cleared here: the platform menu stays open even when the pointer leaves.
+    // cleared here: the menu stays open even when the pointer leaves.
     const popupView = byId('popupView');
     if (popupView) {
       popupView.addEventListener('pointerenter', () => this._dismiss.enter());
       popupView.addEventListener('pointerleave', () => this._dismiss.leave());
       popupView.addEventListener('pointercancel', () => this._dismiss.leave());
+      // The day cells open the quick menu themselves; a right-click on the
+      // popup chrome (header, summary, note) keeps the platform menu, which is
+      // also what suspends the hover close until the next interaction.
       popupView.addEventListener('contextmenu', () => this.setContextMenuOpen(true));
+      popupView.addEventListener('wheel', (event) => this.onPopupWheel(event), { passive: false });
+    }
+
+    const quickMenu = byId('quickMenu');
+    if (quickMenu) {
+      quickMenu.addEventListener('keydown', (event) => {
+        if (!this._quickMenuOpen) return;
+        if (event.key === 'Escape' || event.key === 'Tab') {
+          event.preventDefault();
+          event.stopPropagation();
+          this.closeQuickMenu();
+          return;
+        }
+        const count = quickMenu.querySelectorAll('.quick-menu-item').length;
+        const next = menuIndexFor(event.key, this._quickMenuIndex, count);
+        if (next === null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.focusQuickMenuItem(next);
+      });
+      // The menu is a transient surface: a pointer press anywhere outside it
+      // dismisses it, and the press itself still reaches its real target.
+      quickMenu.addEventListener('pointerdown', (event) => event.stopPropagation());
     }
 
     // Modal, context-menu and text-field state all change the dismiss gate.
@@ -1261,10 +1418,21 @@ export class ShavinApp {
       new MutationObserver(() => this.syncDismissSuppression()).observe(modalRoot, { childList: true });
     }
     // The platform menu swallows pointer events while it is open, so the first
-    // event after it closes is what lifts the suppression.
-    document.addEventListener('pointerdown', () => this.setContextMenuOpen(false), { passive: true });
-    document.addEventListener('pointermove', () => this.setContextMenuOpen(false), { passive: true });
-    document.addEventListener('keydown', () => this.setContextMenuOpen(false));
+    // event after it closes is what lifts the suppression. The UI's own quick
+    // menu keeps the same flag set until it is dismissed.
+    const clearPlatformMenu = () => {
+      if (this._quickMenuOpen) return;
+      this.setContextMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', (event) => {
+      if (this._quickMenuOpen && !event.target.closest?.('#quickMenu')) {
+        this.closeQuickMenu({ restoreFocus: false });
+        return;
+      }
+      clearPlatformMenu();
+    }, { passive: true });
+    document.addEventListener('pointermove', clearPlatformMenu, { passive: true });
+    document.addEventListener('keydown', clearPlatformMenu);
     document.addEventListener('focusin', () => this.syncDismissSuppression());
     document.addEventListener('focusout', () => setTimeout(() => this.syncDismissSuppression(), 0));
 
@@ -1313,6 +1481,14 @@ export class ShavinApp {
         return;
       }
       if (event.target.matches('input,textarea,select')) return;
+      // Keyboard equivalent of the context menu (AC-4): Shift+F10 and the Menu
+      // key open the same menu for the selected day; Escape closes it.
+      if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+        event.preventDefault();
+        if (this._quickMenuOpen) this.closeQuickMenu();
+        else this.openQuickMenu(null, this.selectedISO);
+        return;
+      }
       if (event.key === 'Escape') { this.dismissPopup(); return; }
       if (event.key === 'ArrowRight') this.navigate(this.locale === 'fa' ? -1 : 1);
       else if (event.key === 'ArrowLeft') this.navigate(this.locale === 'fa' ? 1 : -1);
