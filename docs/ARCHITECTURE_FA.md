@@ -164,6 +164,16 @@
 
 Native پاسخ را با `window.ShavinHost.hostEvent({requestId, ...})` برمی‌گرداند. `bridge.js` درخواست‌های هم‌زمان را با `requestId` و timeout مدیریت می‌کند.
 
+### قرارداد Ready و داده اولیه
+
+1. UI به‌محض نصب پل، `{"protocol":1,"action":"ready","handshakeId":"hs_<n>_<ts>","bridgeVersion":1}` را می‌فرستد.
+2. Host فقط پس از `ready` معتبر، سند را با `window.ShavinHost.receiveData(payload, handshakeId)` تحویل می‌دهد و همان `handshakeId` را بازمی‌گرداند؛ پاسخ مربوط به handshake کهنه نادیده گرفته می‌شود.
+3. `payload` باید شیء JSON با `schemaVersion` بین ۲ و ۳، `preferences` شیء، `notes` شیء، `events` آرایه/شیء و `tasks` آرایه باشد؛ سند نامعتبر هرگز به UI نمی‌رسد.
+4. تا پیش از `ready` معتبر، `bridge.save()` مقدار `{ok:false,error:'handshake-not-ready'}` برمی‌گرداند و Host نیز ذخیره را رد می‌کند؛ بنابراین سند خالی روی داده واقعی نوشته نمی‌شود.
+5. timeout هر تلاش ۸۰۰۰ms و حداکثر ۳ تلاش با فاصله ۴۰۰ms است. Host در خطا `handshakeError({error,retryable})` می‌فرستد تا UI بی‌درنگ retry کند.
+6. پس از پایان تلاش‌ها، init متوقف می‌شود و خطای قابل‌مشاهده (به‌همراه دلیل و تعداد تلاش) نمایش داده می‌شود.
+7. با هر reload، Host وضعیت `_uiReady`/`_initialDataSent` را صفر می‌کند تا handshake جدید انجام شود.
+
 ---
 
 ## ۶. چرخه ذخیره
@@ -206,6 +216,7 @@ Native پاسخ را با `window.ShavinHost.hostEvent({requestId, ...})` برم
 - موتور تقویم بدون DOM تست می‌شود (`node --test`).
 - Core دات‌نت با xUnit و فایل‌های موقت تست می‌شود.
 - UI با Playwright در Chromium و با mock پل Host تست می‌شود.
+- قرارداد پل (نام تابع، allowlist اکشن‌ها، نسخه پروتکل و شکل payload) با `tests-js/bridge-contract.test.js` و handshake با `tests-js/bridge-handshake.test.js` و `tests-js/browser/handshake.mjs` بررسی می‌شود.
 - رفتار واقعی WPF/WebView2 نیازمند Windows است و در چک‌لیست جداگانه آمده است.
 
 ---

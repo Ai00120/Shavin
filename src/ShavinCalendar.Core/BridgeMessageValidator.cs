@@ -14,10 +14,11 @@ public static class BridgeMessageValidator
     // A save can legitimately carry the 5 MB document plus envelope/JSON overhead.
     public const int MaxMessageBytes = 6 * 1024 * 1024;
     public const int MaxActionLength = 32;
+    public const int MaxHandshakeIdLength = 64;
 
     public static readonly IReadOnlySet<string> AllowedActions = new HashSet<string>(StringComparer.Ordinal)
     {
-        "ready", "save", "mode", "uiState", "drag", "close", "exit",
+        "ready", "save", "mode", "uiState", "drag", "close", "exit", "shutdownComplete",
         "pickFile", "saveFile", "backup", "listBackups", "restoreBackup",
         "openDataFolder", "diagnostics", "notify", "setStartup", "startupState", "theme", "dataPath"
     };
@@ -46,5 +47,22 @@ public static class BridgeMessageValidator
 
         JsonElement? data = root.TryGetProperty("data", out var payload) ? payload.Clone() : null;
         return new BridgeMessage(action, root.Clone(), data);
+    }
+
+    /// <summary>
+    /// Reads the optional handshake id of a <c>ready</c> message. The host
+    /// interpolates the id into a script literal, so only a short identifier
+    /// alphabet is accepted; anything else is treated as "no id".
+    /// </summary>
+    public static string? ReadHandshakeId(JsonElement root)
+    {
+        if (!root.TryGetProperty("handshakeId", out var value) || value.ValueKind != JsonValueKind.String) return null;
+        var id = value.GetString();
+        if (string.IsNullOrEmpty(id) || id.Length > MaxHandshakeIdLength) return null;
+        foreach (var ch in id)
+        {
+            if (!char.IsAsciiLetterOrDigit(ch) && ch != '_' && ch != '-') return null;
+        }
+        return id;
     }
 }

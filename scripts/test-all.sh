@@ -30,13 +30,15 @@ node tests-js/browser/integration.mjs | tee docs/evidence/browser-integration.lo
 BROWSER=${PIPESTATUS[0]}
 node tests-js/browser/host-bridge.mjs | tee docs/evidence/host-bridge.log
 HOST=${PIPESTATUS[0]}
+node tests-js/browser/handshake.mjs | tee docs/evidence/handshake.log
+HANDSHAKE=${PIPESTATUS[0]}
 if [ -n "$HTTP_PID" ]; then kill "$HTTP_PID" 2>/dev/null || true; fi
 mkdir -p docs/screenshots
 cp -f evidence/screenshots/*.png docs/screenshots/ 2>/dev/null || true
 
 echo
-echo "JS=$JS DOTNET=$DOTNET BROWSER=$BROWSER HOST=$HOST"
-if [ "$JS" -ne 0 ] || [ "$DOTNET" -ne 0 ] || [ "$BROWSER" -ne 0 ] || [ "$HOST" -ne 0 ]; then
+echo "JS=$JS DOTNET=$DOTNET BROWSER=$BROWSER HOST=$HOST HANDSHAKE=$HANDSHAKE"
+if [ "$JS" -ne 0 ] || [ "$DOTNET" -ne 0 ] || [ "$BROWSER" -ne 0 ] || [ "$HOST" -ne 0 ] || [ "$HANDSHAKE" -ne 0 ]; then
   echo "One or more automated suites failed."
   exit 1
 fi

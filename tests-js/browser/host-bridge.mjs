@@ -28,7 +28,8 @@ await page.addInitScript(() => {
         if (!host) return;
         switch (message.action) {
           case 'ready':
-            host.receiveData(window.__mockData);
+            // The host echoes the handshake id it received with the document.
+            host.receiveData(window.__mockData, message.handshakeId);
             host.hostModeChanged('dock');
             break;
           case 'save':
@@ -79,6 +80,12 @@ await page.waitForFunction(() => Boolean(window.ShavinApp && window.ShavinBridge
 await page.waitForTimeout(500);
 
 assert.equal(await page.evaluate(() => window.ShavinBridge.isHost), true);
+assert.equal(await page.evaluate(() => window.ShavinBridge.isReady), true);
+const ready = await page.evaluate(() => window.__hostMessages.find((m) => m.action === 'ready'));
+assert.equal(ready.protocol, 1);
+assert.equal(ready.bridgeVersion, 1);
+assert.match(ready.handshakeId, /^hs_1_/);
+assert.equal(await page.evaluate(() => window.ShavinBridge.handshakeState().state), 'ready');
 assert.equal(await page.evaluate(() => window.ShavinApp.data.events.length), 1);
 assert.equal(await page.evaluate(() => window.ShavinApp.data.events[0].title), 'رویداد میزبان');
 

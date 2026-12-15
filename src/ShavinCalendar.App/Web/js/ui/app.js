@@ -51,7 +51,15 @@ export class ShavinApp {
     this.applyDocumentPreferences();
     this.bindEvents();
     bridge.on((type, payload) => this.onBridgeEvent(type, payload));
-    this.data = upgradeData(await bridge.initialData);
+    let initial;
+    try {
+      initial = await bridge.initialData;
+    } catch (error) {
+      // Never continue with the in-memory defaults: the page shows this error
+      // instead of silently running (and later saving) an empty document.
+      throw new Error(`Initial data was not delivered by the host: ${error?.message || error}`);
+    }
+    this.data = upgradeData(initial);
     this.i18n = createI18n(this.data.preferences.uiLocale);
     this.locale = this.i18n.locale;
     this.applyDocumentPreferences();
@@ -355,6 +363,11 @@ export class ShavinApp {
 
   // ---------- persistence ----------
   persist({ silent = false } = {}) {
+    if (!bridge.isReady) {
+      // Saving before the host delivered a validated document would overwrite
+      // the user's file with the in-memory defaults.
+      return { ok: false, error: 'handshake-not-ready' };
+    }
     this.data.meta = { ...(this.data.meta || {}), updatedAt: new Date().toISOString(), firedReminders: [...this._fired].slice(-500) };
     try {
       serializeData(this.data);
