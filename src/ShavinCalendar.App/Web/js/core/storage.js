@@ -48,6 +48,13 @@ export const HOVER_CLOSE_DELAY_MIN_MS = 200;
 export const HOVER_CLOSE_DELAY_MAX_MS = 3000;
 export const HOVER_CLOSE_DELAY_DEFAULT_MS = 800;
 
+// Dock edge snapping is a host-native geometry policy.  The UI only owns the
+// persisted distance; the same bounds and default are declared in
+// DockSnap.cs and a Node test keeps both declarations in sync.
+export const DOCK_SNAP_DISTANCE_MIN_PX = 0;
+export const DOCK_SNAP_DISTANCE_MAX_PX = 64;
+export const DOCK_SNAP_DISTANCE_DEFAULT_PX = 24;
+
 const LIMIT_MESSAGE = Object.freeze({
   canonical: `Calendar data exceeds the ${MAX_CANONICAL_BYTES / MIB} MB safety limit`,
   rawImport: `Import file exceeds the ${MAX_JSON_IMPORT_BYTES / MIB} MB legacy input limit`,
@@ -85,6 +92,7 @@ export function defaultPreferences(overrides = {}) {
     theme: 'dark',
     density: 'comfortable',
     dockSize: 'medium',
+    dockSnapDistance: DOCK_SNAP_DISTANCE_DEFAULT_PX,
     hoverOpenEnabled: true,
     hoverOpenDelayMs: HOVER_OPEN_DELAY_DEFAULT_MS,
     hoverCloseDelayMs: HOVER_CLOSE_DELAY_DEFAULT_MS,
@@ -126,6 +134,8 @@ const PREFERENCE_RULES = Object.freeze({
   theme: (value) => (value === 'dark' || value === 'light' || value === 'high-contrast' ? value : undefined),
   density: (value) => (value === 'comfortable' || value === 'compact' ? value : undefined),
   dockSize: (value) => (value === 'small' || value === 'medium' || value === 'large' ? value : undefined),
+  dockSnapDistance: (value) => (Number.isInteger(value) &&
+    value >= DOCK_SNAP_DISTANCE_MIN_PX && value <= DOCK_SNAP_DISTANCE_MAX_PX ? value : undefined),
   hoverOpenEnabled: isBoolean,
   hoverOpenDelayMs: (value) => (Number.isInteger(value) &&
     value >= HOVER_OPEN_DELAY_MIN_MS && value <= HOVER_OPEN_DELAY_MAX_MS ? value : undefined),

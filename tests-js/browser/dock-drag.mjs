@@ -1,0 +1,188 @@
+// Chromium validation for the dock drag gesture (DCK-05) through a mock host:
+// a short click still opens the popup, a drag past the threshold posts exactly
+// one native drag and never opens the popup, pointercancel is inert, and the
+// persisted snap distance reaches the host on load and from the settings UI.
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
+const OUT = path.resolve('evidence/screenshots');
+fs.mkdirSync(OUT, { recursive: true });
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+const errors = [];
+page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+page.on('pageerror', (err) => errors.push(err.message));
+
+await page.addInitScript(() => {
+  window.__hostMessages = [];
+  window.__mockData = {
+    schemaVersion: 3,
+    preferences: { uiLocale: 'fa', theme: 'dark', primaryCalendar: 'jalali' },
+    notes: {},
+    events: [],
+    tasks: [],
+    meta: {}
+  };
+  window.chrome = window.chrome || {};
+  window.chrome.webview = {
+    postMessage(message) {
+      window.__hostMessages.push(JSON.parse(JSON.stringify(message)));
+      setTimeout(() => {
+        const host = window.ShavinHost;
+        if (!host) return;
+        switch (message.action) {
+          case 'ready':
+            host.receiveData(window.__mockData, message.handshakeId);
+            host.hostModeChanged('dock');
+            break;
+          case 'save':
+            host.saveConfirmed(true, 'mock-saved');
+            break;
+          case 'mode':
+            host.hostModeChanged(message.mode);
+            break;
+          case 'startupState':
+            host.hostEvent({ requestId: message.requestId, ok: true, enabled: false });
+            break;
+          default:
+            break;
+        }
+      }, 5);
+    }
+  };
+});
+
+await page.goto(BASE, { waitUntil: 'networkidle' });
+await page.waitForFunction(() => Boolean(window.ShavinApp && window.ShavinBridge));
+await page.waitForTimeout(500);
+
+const mode = () => page.evaluate(() => document.body.dataset.mode);
+const messages = (action) => page.evaluate(
+  (name) => window.__hostMessages.filter((message) => message.action === name),
+  action
+);
+const toDock = async () => {
+  await page.mouse.move(2, 2);
+  await page.evaluate(() => window.ShavinBridge.mode('dock'));
+  await page.waitForTimeout(200);
+  assert.equal(await mode(), 'dock');
+};
+const orbBox = async () => {
+  const box = await page.locator('#dockBtn').boundingBox();
+  assert.ok(box, 'the dock orb must be laid out');
+  return box;
+};
+
+assert.equal(await page.evaluate(() => window.ShavinBridge.isHost), true);
+// AC-3: the persisted snap distance reaches the host on load.
+assert.ok(
+  (await messages('dockSnap')).some((message) => message.distance === 24),
+  'the default snap distance is sent to the host on load'
+);
+
+// AC-2: a short click still opens the popup and never posts a drag.
+await page.locator('#dockBtn').click();
+await page.waitForTimeout(120);
+assert.equal(await mode(), 'popup', 'a short click opens the popup');
+assert.equal((await messages('drag')).length, 0, 'a click must not start a native drag');
+await toDock();
+
+// AC-1 + AC-2: crossing the threshold posts one drag and suppresses the click.
+let box = await orbBox();
+const centerX = box.x + box.width / 2;
+const centerY = box.y + box.height / 2;
+await page.mouse.move(centerX, centerY);
+await page.mouse.down();
+await page.mouse.move(centerX + 24, centerY + 18, { steps: 4 });
+await page.mouse.up();
+await page.waitForTimeout(120);
+assert.equal((await messages('drag')).length, 1, 'a drag past the threshold posts exactly one native drag');
+assert.equal(await mode(), 'dock', 'the synthetic click after a drag must not open the popup');
+await page.screenshot({ path: path.join(OUT, 'dock-after-drag.png') });
+
+// Keyboard activation is never suppressed by the drag click window.
+await page.locator('#dockBtn').focus();
+await page.keyboard.press('Enter');
+await page.waitForTimeout(120);
+assert.equal(await mode(), 'popup', 'Enter still opens the popup right after a drag');
+await toDock();
+
+// The suppression window expires, so the next intentional click works.
+await page.waitForTimeout(320);
+await page.locator('#dockBtn').click();
+await page.waitForTimeout(120);
+assert.equal(await mode(), 'popup', 'a normal click works again after the drag suppression window');
+await toDock();
+
+// A sub-threshold movement stays a click.
+box = await orbBox();
+await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+await page.mouse.down();
+await page.mouse.move(box.x + box.width / 2 + 2, box.y + box.height / 2 + 2);
+await page.mouse.up();
+await page.waitForTimeout(120);
+assert.equal((await messages('drag')).length, 1, 'movement under the threshold does not start a drag');
+assert.equal(await mode(), 'popup', 'a sub-threshold press still opens the popup');
+await toDock();
+
+// pointercancel ends the gesture without a drag or a popup.
+const beforeCancel = (await messages('drag')).length;
+await page.evaluate(() => {
+  const orb = document.getElementById('dockBtn');
+  const rect = orb.getBoundingClientRect();
+  const options = {
+    bubbles: true, cancelable: true, pointerId: 77, pointerType: 'mouse',
+    isPrimary: true, button: 0, buttons: 1,
+    clientX: rect.x + rect.width / 2, clientY: rect.y + rect.height / 2
+  };
+  orb.dispatchEvent(new PointerEvent('pointerdown', options));
+  orb.dispatchEvent(new PointerEvent('pointercancel', { ...options, buttons: 0 }));
+});
+await page.waitForTimeout(120);
+assert.equal((await messages('drag')).length, beforeCancel, 'pointercancel must not start a native drag');
+assert.equal(await mode(), 'dock', 'pointercancel must not open the popup');
+
+// AC-3: changing the setting updates the preference and the host value.
+await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSnapDistance: 8 }));
+await page.waitForTimeout(150);
+assert.equal(await page.evaluate(() => window.ShavinApp.prefs.dockSnapDistance), 8);
+assert.ok(
+  (await messages('dockSnap')).some((message) => message.distance === 8),
+  'the changed snap distance is sent to the host'
+);
+
+// AC-3: the settings surface exposes the same value.
+await page.locator('#dockBtn').click();
+await page.waitForTimeout(120);
+await page.locator('#popupSettings').click();
+await page.waitForTimeout(250);
+const snapSelect = page.locator('#modalRoot select:has(option[value="8"])');
+assert.equal(await snapSelect.count(), 1, 'the settings surface has a snap distance select');
+assert.equal(await snapSelect.inputValue(), '8', 'the stored value is shown');
+await snapSelect.selectOption('16');
+await page.waitForTimeout(150);
+assert.equal(await page.evaluate(() => window.ShavinApp.prefs.dockSnapDistance), 16);
+assert.ok(
+  (await messages('dockSnap')).some((message) => message.distance === 16),
+  'a settings change reaches the host'
+);
+await page.screenshot({ path: path.join(OUT, 'dock-snap-setting-fa-dark.png') });
+
+// The preference is persisted through the host save path, not only applied in
+// memory (the browser fallback would use localStorage instead).
+await page.waitForTimeout(900);
+const saves = await messages('save');
+assert.ok(saves.length > 0, 'the changed preference is saved');
+assert.equal(
+  saves.at(-1).data.preferences.dockSnapDistance,
+  16,
+  'the snap distance is part of the persisted document'
+);
+
+assert.deepEqual(errors, []);
+console.log('dock drag browser validation OK');
+await browser.close();

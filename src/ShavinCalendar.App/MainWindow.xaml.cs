@@ -61,6 +61,9 @@ public partial class MainWindow : Window
     private bool _settingMode;
     private DispatcherTimer? _dockSaveTimer;
     private int _dockSize = DockSizeMedium;
+    // Persisted by the UI (preferences.dockSnapDistance) and sent on load and on
+    // every settings change; 0 disables edge snapping.
+    private int _dockSnapDistance = DockSnap.DefaultDistance;
 
     public MainWindow()
     {
@@ -132,8 +135,7 @@ public partial class MainWindow : Window
         {
             using var key = Registry.CurrentUser.OpenSubKey(@"Software\ShavinCalendar", writable: false);
             if (key?.GetValue("DockLeft") is string left && key.GetValue("DockTop") is string top &&
-                double.TryParse(left, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var l) &&
-                double.TryParse(top, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t))
+                DockPosition.TryParse(left, top, out var l, out var t))
             {
                 _dockLeft = l;
                 _dockTop = t;
@@ -153,8 +155,8 @@ public partial class MainWindow : Window
         {
             using var key = Registry.CurrentUser.CreateSubKey(@"Software\ShavinCalendar", writable: true);
             if (key is null) return;
-            key.SetValue("DockLeft", _dockLeft.ToString(System.Globalization.CultureInfo.InvariantCulture), RegistryValueKind.String);
-            key.SetValue("DockTop", _dockTop.ToString(System.Globalization.CultureInfo.InvariantCulture), RegistryValueKind.String);
+            key.SetValue("DockLeft", DockPosition.Format(_dockLeft), RegistryValueKind.String);
+            key.SetValue("DockTop", DockPosition.Format(_dockTop), RegistryValueKind.String);
         }
         catch (Exception error)
         {
@@ -166,8 +168,8 @@ public partial class MainWindow : Window
     {
         if (!_hasDockPosition) return;
         var work = GetWorkArea();
-        _dockLeft = Clamp(_dockLeft, work.Left + 8, work.Right - _dockSize - 8);
-        _dockTop = Clamp(_dockTop, work.Top + 8, work.Bottom - _dockSize - 8);
+        _dockLeft = Clamp(_dockLeft, work.Left + DockSnap.EdgeMargin, work.Right - _dockSize - DockSnap.EdgeMargin);
+        _dockTop = Clamp(_dockTop, work.Top + DockSnap.EdgeMargin, work.Bottom - _dockSize - DockSnap.EdgeMargin);
         if (_mode == "dock")
         {
             _settingMode = true;
@@ -175,6 +177,37 @@ public partial class MainWindow : Window
             finally { _settingMode = false; }
         }
         SaveDockPosition();
+    }
+
+    // A drag ends when DragMove() returns (it blocks until the button is
+    // released). Snap only then, so the window does not stick to an edge while
+    // the pointer is still moving, and persist the snapped position so the next
+    // start restores exactly what the user sees.
+    private void CompleteDockDrag()
+    {
+        if (_mode != "dock" || !IsLoaded) return;
+        _dockLeft = Left;
+        _dockTop = Top;
+        _hasDockPosition = true;
+        SnapDockPosition();
+        _dockSaveTimer?.Stop();
+        SaveDockPosition();
+    }
+
+    private void SnapDockPosition()
+    {
+        if (!_hasDockPosition) return;
+        var work = GetWorkArea();
+        var result = DockSnap.Snap(_dockLeft, _dockTop, _dockSize, _dockSize,
+            work.Left, work.Top, work.Right, work.Bottom, _dockSnapDistance);
+        _dockLeft = result.Left;
+        _dockTop = result.Top;
+        if (Math.Abs(Left - _dockLeft) > 0.5 || Math.Abs(Top - _dockTop) > 0.5)
+        {
+            _settingMode = true;
+            try { Left = _dockLeft; Top = _dockTop; }
+            finally { _settingMode = false; }
+        }
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -322,7 +355,9 @@ public partial class MainWindow : Window
                         _popupPinned = popupPinned.ValueKind == JsonValueKind.True;
                     break;
                 case "drag":
-                    try { DragMove(); } catch (InvalidOperationException) { }
+                    try { DragMove(); }
+                    catch (InvalidOperationException) { }
+                    finally { CompleteDockDrag(); }
                     break;
                 case "close":
                     SetMode("dock");
@@ -377,6 +412,9 @@ public partial class MainWindow : Window
                     break;
                 case "dockSize":
                     ApplyDockSize(GetString(message.Root, "size"));
+                    break;
+                case "dockSnap":
+                    ApplyDockSnapDistance(GetInt(message.Root, "distance"));
                     break;
                 case "dataPath":
                     await RespondAsync(requestId, new { ok = true, path = AppPaths.DataPath });
@@ -688,6 +726,11 @@ public partial class MainWindow : Window
             ? value.GetBoolean()
             : fallback;
 
+    private static int? GetInt(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)
+            ? number
+            : null;
+
     private static string? GetRequestId(JsonElement root) => GetString(root, "requestId");
 
     private void SetMode(string? mode, bool force = false, bool activate = true)
@@ -806,6 +849,18 @@ public partial class MainWindow : Window
         }
         ApplyWindowRegion();
         AppLog.Info($"Dock size changed. Size={_dockSize}");
+    }
+
+    // The UI owns the persisted snap distance; the host only applies and bounds
+    // it. An unchanged value is a no-op so the frequent preference refresh does
+    // not write the same setting repeatedly.
+    private void ApplyDockSnapDistance(int? distance)
+    {
+        if (distance is null) return;
+        var next = DockSnap.ClampDistance(distance.Value);
+        if (next == _dockSnapDistance) return;
+        _dockSnapDistance = next;
+        AppLog.Info($"Dock snap distance changed. Distance={_dockSnapDistance}");
     }
 
     private void AnimateIn(string mode)
