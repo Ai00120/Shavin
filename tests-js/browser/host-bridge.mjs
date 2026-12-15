@@ -163,6 +163,25 @@ assert.equal(clickMode.mode, 'popup');
 assert.equal(clickMode.activate, true, 'a click keeps the existing activate behaviour');
 assert.equal(clickMode.source, 'click');
 
+// The pin is reported to the host so a pinned popup survives deactivation.
+const pinMessages = await page.evaluate(async () => {
+  const last = () => window.__hostMessages.filter((m) => m.action === 'uiState').at(-1);
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 80));
+  document.getElementById('popupPin').click();
+  await wait();
+  const temp = last();
+  document.getElementById('popupPin').click();
+  await wait();
+  const sticky = last();
+  document.getElementById('popupPin').click();
+  await wait();
+  const none = last();
+  return { temp, sticky, none };
+});
+assert.equal(pinMessages.temp.popupPinned, true, 'a temporary pin is reported to the host');
+assert.equal(pinMessages.sticky.popupPinned, true, 'a sticky pin is reported to the host');
+assert.equal(pinMessages.none.popupPinned, false, 'unpinning is reported to the host');
+
 assert.deepEqual(errors, []);
 console.log('host bridge integration OK; messages:', await page.evaluate(() => window.__hostMessages.length));
 await browser.close();

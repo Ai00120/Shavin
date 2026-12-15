@@ -222,8 +222,13 @@ export const bridge = {
   dockSize(size) {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'dockSize', size });
   },
+  // The host applies only the fields it receives, so a message that carries
+  // just one of them keeps the other state untouched.
+  uiState(state = {}) {
+    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'uiState', ...state });
+  },
   overlay(open) {
-    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'uiState', overlayOpen: Boolean(open) });
+    this.uiState({ overlayOpen: Boolean(open) });
   },
   close() {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'close' });

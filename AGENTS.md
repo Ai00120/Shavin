@@ -62,8 +62,18 @@ python3 scripts/make_manifest.py --final
   mode, no open modal, and `hoverOpenEnabled`; `hoverOpenDelayMs` is 100–2000 ms
   (default 300). Hover posts `mode` with `activate:false` so the popup never
   takes focus; a click stays immediate and `SetMode` calls `Activate()` only
-  when asked. Hover-close/auto-close is P2-03. Guarded by
-  `tests-js/dock-hover.test.js` and `tests-js/browser/dock-hover.mjs`.
+  when asked. Guarded by `tests-js/dock-hover.test.js` and
+  `tests-js/browser/dock-hover.mjs`.
+- Dock→Popup dismiss is a second pure machine (`ui/popup-dismiss.js`): a
+  hover-opened popup arms `hoverCloseDelayMs` (200–3000 ms, default 800) as the
+  crossing grace period, entering the popup cancels it, a final leave re-arms
+  it and closes, and a `temp` pin (this session) or persisted `popupPinSticky`
+  pin suspends it. An open modal, the platform context menu or a focused text
+  field also suspend the close; Escape blurs a text field before it dismisses,
+  outside-click is host `Deactivated` (skipped while pinned, reported through
+  `uiState.popupPinned`), and a hover close requires a fresh orb approach
+  before hover can reopen (R-08). Guarded by `tests-js/popup-dismiss.test.js`,
+  `tests-js/browser/popup-dismiss.mjs` and `tests-js/browser/host-bridge.mjs`.
 - Event edits must only rewrite what the editor shows: build the payload with
   `buildEventEditPayload` from `model.js` so duration, every reminder, RRULE
   details (`byMonth`/`byMonthDay`/`wkst`/`unsupported` raw parts), `exdates`,

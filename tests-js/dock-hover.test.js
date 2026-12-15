@@ -149,8 +149,8 @@ test('the UI wires pointer enter/leave to the machine and keeps click immediate'
   assert.match(appJs, /dockOrb\.addEventListener\('pointerenter'/);
   assert.match(appJs, /dockOrb\.addEventListener\('pointerleave'/);
   assert.match(appJs, /this\._hoverOpen\.enter\(\{ enabled: hoverOpenAllowed\(this\.hoverGate\(\)\) \}\)/);
-  assert.match(appJs, /click\('dockBtn', \(\) => \{ this\._hoverOpen\.cancel\(\); bridge\.mode\('popup', \{ source: 'click' \}\); \}\)/);
-  assert.match(appJs, /bridge\.mode\('popup', \{ activate: false, source: 'hover' \}\)/);
+  assert.match(appJs, /click\('dockBtn', \(\) => \{ this\._hoverReopenBlocked = false; this\.openPopup\(\{ source: 'click' \}\); \}\)/);
+  assert.match(appJs, /this\.openPopup\(\{ source: 'hover', activate: false \}\)/);
 });
 
 test('hover settings are editable and applied', () => {
