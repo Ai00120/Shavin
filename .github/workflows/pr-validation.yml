@@ -2,7 +2,14 @@ name: pr-validation
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # One validation per head commit. `opened` fires for draft PRs as well, and
+    # `synchronize` fires whenever the commit changes, so those two cover every
+    # case where a new commit needs a result. `ready_for_review` and `reopened`
+    # are deliberately absent: they start a second run for an unchanged commit,
+    # and `cancel-in-progress` then kills one of the two, which leaves a
+    # cancelled `build` check on the head commit (red X, mergeStateStatus
+    # UNSTABLE) even though the other run is green.
+    types: [opened, synchronize]
 
 permissions:
   contents: read
