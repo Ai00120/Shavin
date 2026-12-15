@@ -41,6 +41,13 @@ export const HOVER_OPEN_DELAY_MIN_MS = 100;
 export const HOVER_OPEN_DELAY_MAX_MS = 2000;
 export const HOVER_OPEN_DELAY_DEFAULT_MS = 300;
 
+// Hover-close timing. The same value bridges the gap between the dock orb and
+// the popup (the pointer must arrive before it elapses) and decides how long a
+// final pointer leave waits before the popup is dismissed.
+export const HOVER_CLOSE_DELAY_MIN_MS = 200;
+export const HOVER_CLOSE_DELAY_MAX_MS = 3000;
+export const HOVER_CLOSE_DELAY_DEFAULT_MS = 800;
+
 const LIMIT_MESSAGE = Object.freeze({
   canonical: `Calendar data exceeds the ${MAX_CANONICAL_BYTES / MIB} MB safety limit`,
   rawImport: `Import file exceeds the ${MAX_JSON_IMPORT_BYTES / MIB} MB legacy input limit`,
@@ -80,6 +87,8 @@ export function defaultPreferences(overrides = {}) {
     dockSize: 'medium',
     hoverOpenEnabled: true,
     hoverOpenDelayMs: HOVER_OPEN_DELAY_DEFAULT_MS,
+    hoverCloseDelayMs: HOVER_CLOSE_DELAY_DEFAULT_MS,
+    popupPinSticky: false,
     weekNumbers: false,
     weekendDays: [5],
     showHolidays: true,
@@ -120,6 +129,9 @@ const PREFERENCE_RULES = Object.freeze({
   hoverOpenEnabled: isBoolean,
   hoverOpenDelayMs: (value) => (Number.isInteger(value) &&
     value >= HOVER_OPEN_DELAY_MIN_MS && value <= HOVER_OPEN_DELAY_MAX_MS ? value : undefined),
+  hoverCloseDelayMs: (value) => (Number.isInteger(value) &&
+    value >= HOVER_CLOSE_DELAY_MIN_MS && value <= HOVER_CLOSE_DELAY_MAX_MS ? value : undefined),
+  popupPinSticky: isBoolean,
   weekNumbers: isBoolean,
   weekendDays: (value) => {
     if (!Array.isArray(value)) return undefined;

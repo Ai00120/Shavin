@@ -3,6 +3,7 @@
 import { bridge } from './bridge.js';
 import { h, byId, replace, showToast, debounce, openModal } from './dom.js';
 import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
+import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
 import { renderMonth, renderWeek, renderDay, renderYear, renderAgenda } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
 import { openSettings } from './settings.js';
@@ -54,6 +55,14 @@ export class ShavinApp {
       delayMs: this.prefs.hoverOpenDelayMs,
       onOpen: () => this.openPopupFromHover()
     });
+    this._mode = document.body.dataset.mode || 'dock';
+    this._lastOpenSource = 'user';
+    this._hoverReopenBlocked = false;
+    this._contextMenuOpen = false;
+    this._dismiss = createPopupDismissMachine({
+      closeDelayMs: this.prefs.hoverCloseDelayMs,
+      onClose: () => this.closePopupFromHover()
+    });
   }
 
   async init() {
@@ -81,6 +90,8 @@ export class ShavinApp {
     this.todayISO = this.localTodayISO();
     this.selectedISO = this.todayISO;
     this.syncViewToSelection();
+    this.syncHoverSettings();
+    this.applyPin(this.prefs.popupPinSticky ? 'sticky' : 'none');
     this.refresh();
     this.startClock();
     this.startReminders();
@@ -88,7 +99,10 @@ export class ShavinApp {
     if (startup.ok) this.data.preferences.startupEnabled = Boolean(startup.enabled);
     this.announceRecoveredState();
     this.persist({ silent: true });
-    if (bridge.isHost) bridge.overlay(false);
+    if (bridge.isHost) {
+      bridge.overlay(false);
+      this.syncPinToHost();
+    }
   }
 
   // Recovery must be visible: settings that were reset and a document that was
@@ -487,13 +501,12 @@ export class ShavinApp {
         const event = this.data.events.find((item) => item.id === payload.eventId);
         if (event) this.openEvent(event, null);
       }
-      bridge.mode('popup');
+      this.openPopup();
     } else if (type === 'open-settings') {
       openSettings(this);
     } else if (type === 'mode') {
       this._hoverOpen.cancel();
-      document.body.dataset.mode = payload;
-      this.render();
+      this.render(payload);
     }
   }
 
@@ -636,11 +649,15 @@ export class ShavinApp {
     this.rebuildSystems();
     this.applyDocumentPreferences();
     this.syncHoverSettings();
+    if (Object.hasOwn(patch, 'popupPinSticky')) {
+      this.applyPin(this.prefs.popupPinSticky ? 'sticky' : 'none');
+    }
     this.scheduleSave();
   }
 
   syncHoverSettings() {
     this._hoverOpen.setDelay(this.prefs.hoverOpenDelayMs);
+    this._dismiss.setDelay(this.prefs.hoverCloseDelayMs);
     if (this.prefs.hoverOpenEnabled === false) this._hoverOpen.cancel();
   }
 
@@ -657,6 +674,7 @@ export class ShavinApp {
     this.rebuildSystems();
     this.applyDocumentPreferences();
     this.syncHoverSettings();
+    this.applyPin('none');
     this.scheduleSave();
     this.refresh();
   }
@@ -774,12 +792,16 @@ export class ShavinApp {
 
   applyMode(mode) {
     const next = ['dock', 'popup', 'full'].includes(mode) ? mode : 'dock';
+    const previous = this._mode;
+    this._mode = next;
     document.body.dataset.mode = next;
     const map = { dock: byId('dockView'), popup: byId('popupView'), full: byId('fullView') };
     for (const [name, el] of Object.entries(map)) {
       if (el) el.classList.toggle('hidden', name !== next);
     }
     if (next !== 'dock') this._hoverOpen.cancel();
+    if (next === 'popup' && previous !== 'popup') this.openPopupSession();
+    else if (next !== 'popup' && previous === 'popup') this.closePopupSession();
     byId('dockBtn')?.setAttribute('aria-expanded', String(next !== 'dock'));
   }
 
@@ -795,11 +817,120 @@ export class ShavinApp {
   // foreground application is not interrupted (R-08).
   openPopupFromHover() {
     if (!hoverOpenAllowed(this.hoverGate())) return;
-    bridge.mode('popup', { activate: false, source: 'hover' });
+    this.openPopup({ source: 'hover', activate: false });
   }
 
-  render() {
-    this.applyMode(document.body.dataset.mode || 'dock');
+  openPopup({ source = 'user', activate = true } = {}) {
+    this._lastOpenSource = source;
+    this._hoverOpen.cancel();
+    bridge.mode('popup', { activate, source });
+  }
+
+  // ---------- popup dismiss (DCK-03/DCK-04) ----------
+  inputFocused() {
+    const el = document.activeElement;
+    if (!el || el === document.body) return false;
+    if (el.matches?.('input,textarea,select')) return true;
+    return el.isContentEditable === true;
+  }
+
+  dismissGate() {
+    return {
+      pin: this._dismiss.pinned,
+      modalOpen: Boolean(document.querySelector('#modalRoot .modal-backdrop')),
+      contextMenuOpen: this._contextMenuOpen,
+      inputFocused: this.inputFocused()
+    };
+  }
+
+  syncDismissSuppression() {
+    this._dismiss.setSuppressed(dismissSuppressed(this.dismissGate()));
+  }
+
+  // The host decides window deactivation, so it needs the pin state to keep a
+  // pinned popup open when another application takes focus.
+  syncPinToHost() {
+    bridge.uiState({ popupPinned: this._dismiss.pinned !== 'none' });
+  }
+
+  applyPin(pin) {
+    this._dismiss.setPin(pin);
+    this.renderPin();
+    this.syncDismissSuppression();
+    this.syncPinToHost();
+  }
+
+  cyclePin() {
+    const next = nextPinState(this._dismiss.pinned);
+    this.applyPin(next);
+    if ((next === 'sticky') !== Boolean(this.prefs.popupPinSticky)) {
+      this.data.preferences.popupPinSticky = next === 'sticky';
+      this.scheduleSave();
+    }
+    return next;
+  }
+
+  renderPin() {
+    const btn = byId('popupPin');
+    if (!btn) return;
+    const pin = this._dismiss.pinned;
+    btn.dataset.pin = pin;
+    btn.classList.toggle('pinned', pin !== 'none');
+    btn.classList.toggle('sticky', pin === 'sticky');
+    btn.setAttribute('aria-pressed', String(pin !== 'none'));
+    const label = pin === 'sticky' ? this.t('pinSticky') : pin === 'temp' ? this.t('pinTemp') : this.t('pin');
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+  }
+
+  openPopupSession() {
+    this._dismiss.setPin(this.prefs.popupPinSticky ? 'sticky' : 'none');
+    this._contextMenuOpen = false;
+    this.syncDismissSuppression();
+    this._dismiss.opened({ source: this._lastOpenSource });
+    // The browser fallback renders the popup over the whole viewport, so the
+    // pointer is already inside it and no gap has to be crossed.
+    if (!bridge.isHost) this._dismiss.enter();
+    this.renderPin();
+    this.syncPinToHost();
+  }
+
+  closePopupSession() {
+    this._dismiss.closed();
+    this._dismiss.setPin(this.prefs.popupPinSticky ? 'sticky' : 'none');
+    this._contextMenuOpen = false;
+    this._lastOpenSource = 'user';
+    this.renderPin();
+    bridge.uiState({ popupPinned: false });
+  }
+
+  closePopupFromHover() {
+    if (this._mode !== 'popup') return;
+    // The pointer may still sit where the orb was, so hover may only reopen
+    // after the pointer leaves the orb; otherwise the popup could reopen in a
+    // loop right after closing (R-08).
+    this._hoverReopenBlocked = true;
+    bridge.close();
+    this.closePopupSession();
+  }
+
+  // Escape, the close button and an explicit dismissal all end the session,
+  // including a temporary pin.
+  dismissPopup() {
+    this._hoverReopenBlocked = false;
+    bridge.close();
+    this.closePopupSession();
+  }
+
+  setContextMenuOpen(open) {
+    const next = Boolean(open);
+    if (this._contextMenuOpen === next) return;
+    this._contextMenuOpen = next;
+    this.syncDismissSuppression();
+  }
+
+  render(mode) {
+    this.applyMode(mode ?? document.body.dataset.mode ?? 'dock');
     this.renderDock();
     if (document.body.dataset.mode === 'popup') this.renderPopup();
     if (document.body.dataset.mode === 'full') this.renderFull();
@@ -1034,16 +1165,51 @@ export class ShavinApp {
   bindEvents() {
     const click = (id, handler) => { const el = byId(id); if (el) el.addEventListener('click', handler); };
     // A click must stay immediate: drop any pending hover deadline first.
-    click('dockBtn', () => { this._hoverOpen.cancel(); bridge.mode('popup', { source: 'click' }); });
+    click('dockBtn', () => { this._hoverReopenBlocked = false; this.openPopup({ source: 'click' }); });
     const dockOrb = byId('dockBtn');
     if (dockOrb) {
       dockOrb.addEventListener('pointerenter', () => {
+        // After a hover-close the pointer can still be on the orb; a fresh
+        // approach (leave first) is required so the popup cannot flap.
+        if (this._hoverReopenBlocked) return;
         this._hoverOpen.enter({ enabled: hoverOpenAllowed(this.hoverGate()) });
       });
-      dockOrb.addEventListener('pointerleave', () => this._hoverOpen.leave());
-      dockOrb.addEventListener('pointercancel', () => this._hoverOpen.cancel());
+      dockOrb.addEventListener('pointerleave', () => {
+        this._hoverReopenBlocked = false;
+        this._hoverOpen.leave();
+      });
+      dockOrb.addEventListener('pointercancel', () => {
+        this._hoverReopenBlocked = false;
+        this._hoverOpen.cancel();
+      });
     }
-    click('popupClose', () => bridge.close());
+
+    // Crossing the dock -> popup gap: entering the popup cancels the grace
+    // deadline, leaving it re-arms the dismissal. The context-menu flag is not
+    // cleared here: the platform menu stays open even when the pointer leaves.
+    const popupView = byId('popupView');
+    if (popupView) {
+      popupView.addEventListener('pointerenter', () => this._dismiss.enter());
+      popupView.addEventListener('pointerleave', () => this._dismiss.leave());
+      popupView.addEventListener('pointercancel', () => this._dismiss.leave());
+      popupView.addEventListener('contextmenu', () => this.setContextMenuOpen(true));
+    }
+
+    // Modal, context-menu and text-field state all change the dismiss gate.
+    const modalRoot = byId('modalRoot');
+    if (modalRoot && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => this.syncDismissSuppression()).observe(modalRoot, { childList: true });
+    }
+    // The platform menu swallows pointer events while it is open, so the first
+    // event after it closes is what lifts the suppression.
+    document.addEventListener('pointerdown', () => this.setContextMenuOpen(false), { passive: true });
+    document.addEventListener('pointermove', () => this.setContextMenuOpen(false), { passive: true });
+    document.addEventListener('keydown', () => this.setContextMenuOpen(false));
+    document.addEventListener('focusin', () => this.syncDismissSuppression());
+    document.addEventListener('focusout', () => setTimeout(() => this.syncDismissSuppression(), 0));
+
+    click('popupClose', () => this.dismissPopup());
+    click('popupPin', () => this.cyclePin());
     click('popupPrev', () => this.navigate(-1));
     click('popupNext', () => this.navigate(1));
     click('popupFull', () => bridge.mode('full'));
@@ -1051,7 +1217,7 @@ export class ShavinApp {
     click('popupSettings', () => openSettings(this));
     click('popupClearNote', () => { byId('popupNote').value = ''; this.setNote(this.selectedISO, ''); this.renderPopupSummaryOnly(); });
     click('fullClose', () => bridge.close());
-    click('fullPopup', () => bridge.mode('popup'));
+    click('fullPopup', () => this.openPopup());
     click('fullSearch', () => openSearch(this));
     click('fullSettings', () => openSettings(this));
     click('fullAddEvent', () => this.addEvent());
@@ -1080,8 +1246,14 @@ export class ShavinApp {
     });
 
     document.addEventListener('keydown', (event) => {
+      // Escape in a text field leaves the field first; the popup stays open so
+      // a half-typed note is never dismissed by a single key press.
+      if (event.key === 'Escape' && event.target.matches('input,textarea,select')) {
+        event.target.blur();
+        return;
+      }
       if (event.target.matches('input,textarea,select')) return;
-      if (event.key === 'Escape') { bridge.close(); return; }
+      if (event.key === 'Escape') { this.dismissPopup(); return; }
       if (event.key === 'ArrowRight') this.navigate(this.locale === 'fa' ? -1 : 1);
       else if (event.key === 'ArrowLeft') this.navigate(this.locale === 'fa' ? 1 : -1);
       else if (event.key.toLowerCase() === 't') this.today();

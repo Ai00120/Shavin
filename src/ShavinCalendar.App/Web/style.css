@@ -98,13 +98,19 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:
 
 /* ---------- Popup ---------- */
 .popup{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:22px;background:var(--glass);backdrop-filter:var(--blur);border:1px solid var(--line-strong);box-shadow:var(--shadow);overflow:hidden}
-.popup-head{display:grid;grid-template-columns:32px 1fr 70px;align-items:center;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.popup-head{display:grid;grid-template-columns:32px 1fr 104px;align-items:center;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 .head-date{text-align:center;min-width:0}
 .head-date .time{font-size:21px;font-weight:700;line-height:1.1}
 .head-date .date-title{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .head-date .sub-date{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .head-actions{display:flex;gap:4px;justify-content:flex-end}
 .head-actions .icon-btn{width:31px;height:31px}
+/* Pin states: none (dim), temp (accent), sticky (gold). The button is a
+   tri-state cycle; aria-pressed plus the label announce the current state. */
+.pin-btn{font-size:13px;line-height:1;opacity:.62}
+.pin-btn:hover{opacity:1}
+.pin-btn.pinned{opacity:1;border-color:var(--accent);background:var(--accent-soft)}
+.pin-btn.sticky{border-color:var(--gold);background:rgba(243,194,101,.18)}
 .popup .weekdays,.popup .days-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .weekdays span{text-align:center;font-size:10px;color:var(--muted);padding:2px 0;font-weight:500}
 .weekdays span.weekend,.col-head.weekend{color:var(--red)}

@@ -45,6 +45,9 @@ public partial class MainWindow : Window
     private string? _deliveredHandshakeId;
     private bool _overlayOpen;
     private bool _dialogOpen;
+    // A pinned popup survives deactivation; the UI owns the pin (temporary or
+    // persisted) and reports it through the uiState bridge message.
+    private bool _popupPinned;
     private bool _reallyExit;
     private bool _shutdownInProgress;
     private TaskCompletionSource<bool>? _shutdownCompletion;
@@ -311,7 +314,12 @@ public partial class MainWindow : Window
                         activate: GetBool(message.Root, "activate", true));
                     break;
                 case "uiState":
-                    _overlayOpen = GetBool(message.Root, "overlayOpen");
+                    // Both fields are optional so an older payload that only
+                    // reports overlayOpen still works.
+                    if (message.Root.TryGetProperty("overlayOpen", out var overlayOpen))
+                        _overlayOpen = overlayOpen.ValueKind == JsonValueKind.True;
+                    if (message.Root.TryGetProperty("popupPinned", out var popupPinned))
+                        _popupPinned = popupPinned.ValueKind == JsonValueKind.True;
                     break;
                 case "drag":
                     try { DragMove(); } catch (InvalidOperationException) { }
@@ -687,7 +695,13 @@ public partial class MainWindow : Window
         var next = mode is "dock" or "popup" or "full" ? mode : "dock";
         if (!force && _mode == next && IsVisible) return;
         _mode = next;
-        if (next == "dock") _overlayOpen = false;
+        if (next == "dock")
+        {
+            _overlayOpen = false;
+            // A temporary pin ends with the popup session; the UI re-reports a
+            // persisted pin when the popup opens again.
+            _popupPinned = false;
+        }
 
         var work = GetWorkArea();
         _settingMode = true;
@@ -861,7 +875,9 @@ public partial class MainWindow : Window
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
-        if (_mode == "popup" && !_overlayOpen && !_dialogOpen)
+        // A pinned popup survives losing focus. Hover-opened popups are never
+        // activated, so their dismissal is the UI's own hover-close timer.
+        if (_mode == "popup" && !_overlayOpen && !_dialogOpen && !_popupPinned)
         {
             SetMode("dock");
         }

@@ -81,10 +81,26 @@ export function openSettings(state) {
     checked: prefs.hoverOpenEnabled !== false,
     onchange: (event) => {
       hoverDelaySelect.disabled = !event.target.checked;
+      hoverCloseDelaySelect.disabled = !event.target.checked;
       apply({ hoverOpenEnabled: event.target.checked });
     }
   });
   hoverDelaySelect.disabled = prefs.hoverOpenEnabled === false;
+
+  // Hover-close timing: the same value bridges the dock -> popup gap and waits
+  // before a final pointer leave dismisses the popup.
+  const closeDelays = [...new Set([300, 500, 800, 1200, prefs.hoverCloseDelayMs])].sort((a, b) => a - b);
+  const hoverCloseDelaySelect = select(closeDelays.map((ms) => ({
+    value: String(ms), label: t('hoverDelayMs', { n: state.localize(ms) })
+  })), String(prefs.hoverCloseDelayMs), {
+    onchange: (event) => apply({ hoverCloseDelayMs: Number(event.target.value) })
+  });
+  hoverCloseDelaySelect.disabled = prefs.hoverOpenEnabled === false;
+  const pinSticky = h('input', {
+    type: 'checkbox',
+    checked: prefs.popupPinSticky === true,
+    onchange: (event) => apply({ popupPinSticky: event.target.checked })
+  });
 
   const weekNumbers = h('input', { type: 'checkbox', checked: prefs.weekNumbers, onchange: (event) => { apply({ weekNumbers: event.target.checked }); document.body.classList.toggle('show-week-numbers', event.target.checked); } });
   const reducedMotion = h('input', { type: 'checkbox', checked: prefs.reducedMotion, onchange: (event) => { apply({ reducedMotion: event.target.checked }); document.body.classList.toggle('reduced-motion', event.target.checked); } });
@@ -195,6 +211,8 @@ export function openSettings(state) {
       formRow(t('dockSize'), dockSizeSelect),
       formRow(t('hoverOpen'), h('label', { class: 'check-row' }, [hoverOpenEnabled, h('span', {}, t('hoverOpen'))])),
       formRow(t('hoverOpenDelay'), hoverDelaySelect),
+      formRow(t('hoverCloseDelay'), hoverCloseDelaySelect),
+      formRow(t('pinStickySetting'), h('label', { class: 'check-row' }, [pinSticky, h('span', {}, t('pinStickySetting'))])),
       formRow(t('timeZone'), timezoneSelect),
       formRow(t('weekNumbers'), h('label', { class: 'check-row' }, [weekNumbers, h('span', {}, t('weekNumbers'))])),
       formRow(t('reducedMotion'), h('label', { class: 'check-row' }, [reducedMotion, h('span', {}, t('reducedMotion'))]))

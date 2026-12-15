@@ -1,0 +1,189 @@
+// Chromium validation for the dock -> popup dismiss behaviour (DCK-03/DCK-04)
+// in the browser fallback: crossing the gap, the final leave, the temporary and
+// persisted pins, and the modal / context-menu / text-field suppression.
+//
+// The host window is resized when the popup opens, so the pointer leaves the
+// popup window by travelling over the desktop; the browser fallback has no
+// desktop, so pointer boundary events are mocked with dispatchEvent.
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
+const OUT = path.resolve('evidence/screenshots');
+fs.mkdirSync(OUT, { recursive: true });
+const CLOSE_DELAY = 300;
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+const errors = [];
+page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+page.on('pageerror', (err) => errors.push(err.message));
+
+const ready = () => page.waitForFunction(() => Boolean(window.ShavinApp && window.ShavinBridge));
+await page.goto(BASE, { waitUntil: 'networkidle' });
+await ready();
+await page.waitForTimeout(300);
+
+const mode = () => page.evaluate(() => document.body.dataset.mode);
+const dismiss = () => page.evaluate(() => ({
+  open: window.ShavinApp._dismiss.open,
+  pending: window.ShavinApp._dismiss.pending(),
+  pinned: window.ShavinApp._dismiss.pinned,
+  pointerInside: window.ShavinApp._dismiss.pointerInside,
+  suppressed: window.ShavinApp._dismiss.suppressed,
+  reopenBlocked: window.ShavinApp._hoverReopenBlocked
+}));
+const pinAttribute = () => page.getAttribute('#popupPin', 'data-pin');
+const leavePopup = () => page.evaluate(() => document.getElementById('popupView').dispatchEvent(new PointerEvent('pointerleave')));
+const enterPopup = () => page.evaluate(() => document.getElementById('popupView').dispatchEvent(new PointerEvent('pointerenter')));
+const clickId = (id) => page.evaluate((target) => document.getElementById(target).click(), id);
+const hoverOrb = async () => {
+  const box = await page.locator('#dockBtn').boundingBox();
+  assert.ok(box, 'the dock orb must be laid out');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+};
+const toDock = async () => {
+  await page.evaluate(() => window.ShavinBridge.mode('dock'));
+  await page.waitForTimeout(120);
+  assert.equal(await mode(), 'dock');
+};
+
+assert.equal(await mode(), 'dock');
+assert.equal(await page.evaluate(() => window.ShavinBridge.isHost), false);
+
+// The close delay is the persisted preference, not a hard-coded value.
+await page.evaluate((ms) => window.ShavinApp.updatePrefs({ hoverCloseDelayMs: ms }), CLOSE_DELAY);
+await page.waitForTimeout(120);
+assert.equal(await page.evaluate(() => window.ShavinApp._dismiss.delayMs), CLOSE_DELAY);
+
+// AC-1: hovering the dock opens the popup, and crossing into it keeps it open.
+await hoverOrb();
+await page.waitForTimeout(450);
+assert.equal(await mode(), 'popup', 'hover past the open delay opens the popup');
+await page.screenshot({ path: path.join(OUT, 'popup-dismiss-open.png') });
+assert.equal((await dismiss()).pending, false, 'the browser popup is entered as soon as it renders');
+await leavePopup();
+await page.waitForTimeout(120);
+assert.equal(await mode(), 'popup', 'the popup must not close while the pointer is crossing the gap');
+await enterPopup();
+await page.waitForTimeout(CLOSE_DELAY + 200);
+assert.equal(await mode(), 'popup', 'arriving in the popup cancels the pending close');
+assert.equal((await dismiss()).pointerInside, true);
+
+// AC-2: the final leave closes the popup after the configured delay.
+await leavePopup();
+await page.waitForTimeout(120);
+assert.equal(await mode(), 'popup', 'the close delay has not elapsed yet');
+await page.waitForTimeout(CLOSE_DELAY + 200);
+assert.equal(await mode(), 'dock', 'the final leave closes the popup after the delay');
+assert.equal((await dismiss()).open, false);
+
+// R-08: a pointer still resting on the orb must not reopen the popup in a loop.
+assert.equal((await dismiss()).reopenBlocked, true);
+await page.evaluate(() => document.getElementById('dockBtn').dispatchEvent(new PointerEvent('pointerenter')));
+await page.waitForTimeout(450);
+assert.equal(await mode(), 'dock', 'hover must wait for a fresh approach after an automatic close');
+await page.evaluate(() => document.getElementById('dockBtn').dispatchEvent(new PointerEvent('pointerleave')));
+await page.evaluate(() => document.getElementById('dockBtn').dispatchEvent(new PointerEvent('pointerenter')));
+await page.waitForTimeout(450);
+assert.equal(await mode(), 'popup', 'leaving and re-entering the orb opens the popup again');
+
+// AC-3: a temporary pin blocks the hover close and ends with the session.
+await clickId('popupPin');
+assert.equal(await pinAttribute(), 'temp');
+assert.equal(await page.getAttribute('#popupPin', 'aria-pressed'), 'true');
+await leavePopup();
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'popup', 'a temporarily pinned popup ignores the hover close');
+assert.equal((await dismiss()).pending, false);
+await page.screenshot({ path: path.join(OUT, 'popup-pinned.png') });
+await page.keyboard.press('Escape');
+await page.waitForTimeout(150);
+assert.equal(await mode(), 'dock', 'Escape closes a pinned popup');
+assert.equal((await dismiss()).pinned, 'none', 'a temporary pin does not survive the session');
+
+// AC-3: a sticky pin is persisted and still blocks the hover close.
+await toDock();
+await clickId('dockBtn');
+await page.waitForTimeout(150);
+assert.equal(await mode(), 'popup');
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'popup', 'a click-opened popup is not closed by the hover delay');
+await clickId('popupPin');
+await clickId('popupPin');
+assert.equal(await pinAttribute(), 'sticky');
+assert.equal(await page.getAttribute('#popupPin', 'aria-pressed'), 'true');
+await page.waitForTimeout(600);
+const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('shavin.calendar.v3')).preferences);
+assert.equal(stored.popupPinSticky, true, 'the sticky pin is persisted, not only applied in memory');
+await leavePopup();
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'popup', 'a sticky pin ignores the hover close');
+
+await page.reload({ waitUntil: 'networkidle' });
+await ready();
+await page.waitForTimeout(400);
+assert.equal(await page.evaluate(() => window.ShavinApp._dismiss.pinned), 'sticky', 'the sticky pin is restored on load');
+await clickId('dockBtn');
+await page.waitForTimeout(150);
+assert.equal(await mode(), 'popup');
+assert.equal(await pinAttribute(), 'sticky', 'the restored pin is shown on the popup head');
+await clickId('popupPin');
+assert.equal(await pinAttribute(), 'none');
+await page.waitForTimeout(600);
+assert.equal(
+  await page.evaluate(() => JSON.parse(localStorage.getItem('shavin.calendar.v3')).preferences.popupPinSticky),
+  false,
+  'unpinning clears the persisted pin'
+);
+await toDock();
+
+// AC-4: an open modal suspends the hover close and the close resumes after it.
+await clickId('dockBtn');
+await page.waitForTimeout(150);
+await clickId('popupSettings');
+await page.waitForTimeout(250);
+assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 1, 'the settings modal is open');
+await leavePopup();
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'popup', 'an open modal blocks the hover close');
+assert.equal((await dismiss()).suppressed, true);
+await page.evaluate(() => document.querySelector('#modalRoot .modal-close').click());
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'dock', 'closing the modal resumes the pending close');
+
+// AC-4 + AC-5: a focused text field blocks the close and Escape only blurs it.
+await clickId('dockBtn');
+await page.waitForTimeout(150);
+await page.evaluate(() => document.getElementById('popupNote').focus());
+await leavePopup();
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'popup', 'a focused note field blocks the hover close');
+assert.equal((await dismiss()).suppressed, true);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(120);
+assert.equal(await mode(), 'popup', 'Escape inside a text field leaves the field, it does not close the popup');
+assert.notEqual(
+  await page.evaluate(() => document.activeElement.id),
+  'popupNote',
+  'the first Escape blurs the field instead of dismissing the popup'
+);
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'dock', 'the close resumes once the text field no longer holds focus');
+
+// AC-4: the platform context menu suspends the close until the next interaction.
+await clickId('dockBtn');
+await page.waitForTimeout(150);
+await page.evaluate(() => document.getElementById('popupView').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })));
+await leavePopup();
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'popup', 'the context menu blocks the hover close');
+await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'dock', 'the next interaction resumes the close');
+
+assert.deepEqual(errors, []);
+console.log('dock popup dismiss browser validation OK');
+await browser.close();

@@ -1,6 +1,6 @@
 # ماشین حالت Hover بازشدن Popup — P2-02
 
-این سند قرارداد باز شدن Popup با نگه داشتن موس روی Dock را ثبت می‌کند. کلیک همچنان مسیر فوری و اصلی است و Hover فقط یک مسیر اضافه است. بستن خودکار با خروج موس (auto-close) در P2-03 انجام می‌شود و در این وظیفه پیاده نشده است.
+این سند قرارداد باز شدن Popup با نگه داشتن موس روی Dock را ثبت می‌کند. کلیک همچنان مسیر فوری و اصلی است و Hover فقط یک مسیر اضافه است. بستن خودکار با خروج موس (auto-close)، عبور از Dock به Popup و Pin در P2-03 پیاده شده و در `docs/DOCK_POPUP_DISMISS_FA.md` ثبت شده است.
 
 ## تنظیمات پایدار
 
@@ -32,7 +32,7 @@
 
 - `bridge.mode(mode, { activate, source })` پیام `{ action: 'mode', mode, activate, source }` را می‌فرستد؛ `activate` و `source` فیلدهای اضافه و سازگار با نسخه قبلی هستند و action جدیدی به `BridgeMessageValidator.AllowedActions` اضافه نشده است.
 - `MainWindow.SetMode(mode, force, activate)` مقدار `ShowActivated` را برابر `next != "dock" && activate` می‌گذارد و فقط وقتی `activate` درست است `Activate()` را صدا می‌زند. در نتیجه Hover، پنجره را فعال نمی‌کند و فوکوس برنامه‌ی دیگر گرفته نمی‌شود (کاهش ریسک R-08).
-- `OnDeactivated` بدون تغییر مانده است: پنجره‌ای که با Hover باز شده هرگز فعال نشده، پس رویداد Deactivated برای آن رخ نمی‌دهد. اگر کاربر داخل Popup کلیک کند، پنجره فعال می‌شود و رفتار قبلی بستن با از دست دادن فوکوس حفظ می‌شود.
+- `OnDeactivated` رفتار بستن با از دست دادن فوکوس را حفظ می‌کند و از P2-03 به بعد Popup سنجاق‌شده را نمی‌بندد. پنجره‌ای که با Hover باز شده هرگز فعال نشده، پس رویداد Deactivated برای آن رخ نمی‌دهد؛ بستن آن با تایمر Hover در UI انجام می‌شود.
 - دسترس‌پذیری: `dockBtn` صفت‌های `aria-haspopup="dialog"` و `aria-expanded` را دارد و `applyMode` مقدار `aria-expanded` را هم‌زمان با تغییر سطح به‌روز می‌کند.
 
 ## تست
@@ -52,5 +52,5 @@ node tests-js/browser/dock-readability.mjs
 ## محدودیت‌های شناخته‌شده
 
 - تست واقعی Windows (focus، Alt+Tab، تایپ در برنامه‌ی دیگر) در محیط Linux قابل اجرا نیست و در گزارش PR به‌صورت «Windows tested: NO» ثبت شده است.
-- بستن Popup با خروج موس (hover-close) در P2-03 پیاده می‌شود. در این وظیفه Popup بازشده با Hover تا کلیک بعدی یا انتخاب «بازگشت به داک» باز می‌ماند.
+- بستن Popup با خروج موس (hover-close)، grace period عبور از Dock به Popup و Pin در P2-03 پیاده شده است؛ جزئیات در `docs/DOCK_POPUP_DISMISS_FA.md`.
 - Hover فقط روی Orb شنیده می‌شود، نه حاشیه‌ی ۴px شفاف دور آن؛ این حاشیه عمداً کلیک/هاور را جذب نمی‌کند.

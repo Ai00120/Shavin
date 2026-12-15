@@ -42,13 +42,15 @@ node tests-js/browser/dock-readability.mjs | tee docs/evidence/dock-readability.
 DOCK=${PIPESTATUS[0]}
 node tests-js/browser/dock-hover.mjs | tee docs/evidence/dock-hover.log
 HOVER=${PIPESTATUS[0]}
+node tests-js/browser/popup-dismiss.mjs | tee docs/evidence/popup-dismiss.log
+DISMISS=${PIPESTATUS[0]}
 if [ -n "$HTTP_PID" ]; then kill "$HTTP_PID" 2>/dev/null || true; fi
 mkdir -p docs/screenshots
 cp -f evidence/screenshots/*.png docs/screenshots/ 2>/dev/null || true
 
 echo
-echo "JS=$JS DOTNET=$DOTNET BROWSER=$BROWSER EDIT=$EDIT HOST=$HOST HANDSHAKE=$HANDSHAKE SHUTDOWN=$SHUTDOWN PREFERENCES=$PREFERENCES DOCK=$DOCK HOVER=$HOVER"
-if [ "$JS" -ne 0 ] || [ "$DOTNET" -ne 0 ] || [ "$BROWSER" -ne 0 ] || [ "$EDIT" -ne 0 ] || [ "$HOST" -ne 0 ] || [ "$HANDSHAKE" -ne 0 ] || [ "$SHUTDOWN" -ne 0 ] || [ "$PREFERENCES" -ne 0 ] || [ "$DOCK" -ne 0 ] || [ "$HOVER" -ne 0 ]; then
+echo "JS=$JS DOTNET=$DOTNET BROWSER=$BROWSER EDIT=$EDIT HOST=$HOST HANDSHAKE=$HANDSHAKE SHUTDOWN=$SHUTDOWN PREFERENCES=$PREFERENCES DOCK=$DOCK HOVER=$HOVER DISMISS=$DISMISS"
+if [ "$JS" -ne 0 ] || [ "$DOTNET" -ne 0 ] || [ "$BROWSER" -ne 0 ] || [ "$EDIT" -ne 0 ] || [ "$HOST" -ne 0 ] || [ "$HANDSHAKE" -ne 0 ] || [ "$SHUTDOWN" -ne 0 ] || [ "$PREFERENCES" -ne 0 ] || [ "$DOCK" -ne 0 ] || [ "$HOVER" -ne 0 ] || [ "$DISMISS" -ne 0 ]; then
   echo "One or more automated suites failed."
   exit 1
 fi
