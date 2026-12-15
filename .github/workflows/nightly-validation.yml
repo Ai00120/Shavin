@@ -91,6 +91,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "dock hover integration test failed" }
             node tests-js/browser/popup-dismiss.mjs
             if ($LASTEXITCODE -ne 0) { throw "popup dismiss integration test failed" }
+            node tests-js/browser/dock-drag.mjs
+            if ($LASTEXITCODE -ne 0) { throw "dock drag integration test failed" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

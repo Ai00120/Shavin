@@ -222,6 +222,10 @@ export const bridge = {
   dockSize(size) {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'dockSize', size });
   },
+  // The host clamps the distance; the UI only persists and forwards it.
+  dockSnap(distance) {
+    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'dockSnap', distance });
+  },
   // The host applies only the fields it receives, so a message that carries
   // just one of them keeps the other state untouched.
   uiState(state = {}) {

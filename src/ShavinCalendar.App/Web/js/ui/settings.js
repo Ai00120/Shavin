@@ -68,6 +68,16 @@ export function openSettings(state) {
     onchange: (event) => apply({ dockSize: event.target.value })
   });
 
+  // 0 disables snapping; the host still keeps the dock inside the work area.
+  // A hand-edited value outside the presets must stay visible.
+  const snapDistances = [...new Set([0, 8, 16, 24, 32, prefs.dockSnapDistance])].sort((a, b) => a - b);
+  const dockSnapSelect = select(snapDistances.map((px) => ({
+    value: String(px),
+    label: px === 0 ? t('snapOff') : t('snapDistancePx', { n: state.localize(px) })
+  })), String(prefs.dockSnapDistance), {
+    onchange: (event) => apply({ dockSnapDistance: Number(event.target.value) })
+  });
+
   // A hand-edited but valid delay outside the presets must still be shown,
   // otherwise the select would silently display a different value.
   const hoverDelays = [...new Set([200, 300, 500, 800, prefs.hoverOpenDelayMs])].sort((a, b) => a - b);
@@ -209,6 +219,7 @@ export function openSettings(state) {
       formRow(t('digits'), digitsSelect),
       formRow(t('timeFormat'), hourCycleSelect),
       formRow(t('dockSize'), dockSizeSelect),
+      formRow(t('dockSnapDistance'), dockSnapSelect),
       formRow(t('hoverOpen'), h('label', { class: 'check-row' }, [hoverOpenEnabled, h('span', {}, t('hoverOpen'))])),
       formRow(t('hoverOpenDelay'), hoverDelaySelect),
       formRow(t('hoverCloseDelay'), hoverCloseDelaySelect),

@@ -64,6 +64,16 @@ python3 scripts/make_manifest.py --final
   takes focus; a click stays immediate and `SetMode` calls `Activate()` only
   when asked. Guarded by `tests-js/dock-hover.test.js` and
   `tests-js/browser/dock-hover.mjs`.
+- Dock drag is the UI gesture in `ui/dock-drag.js`: a primary press on the orb
+  stays a click until it travels 5 px, then posts one `drag` so the host runs
+  `DragMove`; a 300 ms window swallows the synthetic click and hover stays
+  blocked until a fresh approach. The host owns snapping (`DockSnap.cs`) and
+  applies it only after the drag ends, with an 8 DIP work-area margin. The
+  persisted `dockSnapDistance` preference is 0–64 px (default 24, `0` disables
+  snapping) and is sent with the `dockSnap` action. `DockPosition` validates the
+  registry coordinates (finite numbers, invariant text). Guarded by
+  `tests-js/dock-drag.test.js`, `tests-js/browser/dock-drag.mjs` and the Core
+  `DockSnapTests`.
 - Dock→Popup dismiss is a second pure machine (`ui/popup-dismiss.js`): a
   hover-opened popup arms `hoverCloseDelayMs` (200–3000 ms, default 800) as the
   crossing grace period, entering the popup cancels it, a final leave re-arms

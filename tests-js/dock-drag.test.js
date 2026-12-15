@@ -1,0 +1,183 @@
+// Dock drag + snap contract (DCK-05): the pure click-vs-drag threshold, the
+// persisted snap distance, and the host/UI declarations that must stay in sync.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  createDockDragTracker, clampDragThreshold,
+  DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_DRAG_THRESHOLD_MIN_PX, DOCK_DRAG_THRESHOLD_MAX_PX,
+  DOCK_CLICK_SUPPRESS_MS
+} from '../src/ShavinCalendar.App/Web/js/ui/dock-drag.js';
+import {
+  defaultPreferences, normalizePreferences, describePreferenceIssues,
+  createDefaultData, serializeData, parseDataJson, upgradeData,
+  DOCK_SNAP_DISTANCE_MIN_PX, DOCK_SNAP_DISTANCE_MAX_PX, DOCK_SNAP_DISTANCE_DEFAULT_PX
+} from '../src/ShavinCalendar.App/Web/js/core/storage.js';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
+const appJs = read('src/ShavinCalendar.App/Web/js/ui/app.js');
+const bridgeJs = read('src/ShavinCalendar.App/Web/js/ui/bridge.js');
+const settingsJs = read('src/ShavinCalendar.App/Web/js/ui/settings.js');
+const i18nJs = read('src/ShavinCalendar.App/Web/js/core/i18n.js');
+const mainWindow = read('src/ShavinCalendar.App/MainWindow.xaml.cs');
+const dockSnapCs = read('src/ShavinCalendar.Core/DockSnap.cs');
+const dockPositionCs = read('src/ShavinCalendar.Core/DockPosition.cs');
+const validator = read('src/ShavinCalendar.Core/BridgeMessageValidator.cs');
+
+function trackerWithThreshold(thresholdPx = 5) {
+  const started = [];
+  const tracker = createDockDragTracker({
+    thresholdPx,
+    onDragStart: (detail) => started.push(detail)
+  });
+  return { tracker, started };
+}
+
+test('the drag threshold is bounded and the default is stable', () => {
+  assert.equal(DOCK_DRAG_THRESHOLD_DEFAULT_PX, 5);
+  assert.equal(clampDragThreshold(0), DOCK_DRAG_THRESHOLD_MIN_PX);
+  assert.equal(clampDragThreshold(999), DOCK_DRAG_THRESHOLD_MAX_PX);
+  assert.equal(clampDragThreshold('not-a-number'), DOCK_DRAG_THRESHOLD_DEFAULT_PX);
+  assert.equal(clampDragThreshold(5.4), 5);
+});
+
+test('a press and release without movement is a tap, not a drag', () => {
+  const { tracker, started } = trackerWithThreshold();
+  assert.equal(tracker.pointerDown({ x: 10, y: 10, pointerId: 1 }), true);
+  assert.equal(tracker.pointerMove({ x: 12, y: 12, pointerId: 1, buttons: 1 }), false);
+  const result = tracker.pointerUp({ pointerId: 1 });
+  assert.deepEqual(result, { drag: false, tap: true });
+  assert.equal(started.length, 0, 'a short press must not start a native drag');
+  assert.equal(tracker.tracking, false);
+});
+
+test('crossing the threshold starts exactly one native drag', () => {
+  const { tracker, started } = trackerWithThreshold(5);
+  tracker.pointerDown({ x: 10, y: 10, pointerId: 1 });
+  assert.equal(tracker.pointerMove({ x: 13, y: 10, pointerId: 1, buttons: 1 }), false, '3px stays a click');
+  assert.equal(tracker.pointerMove({ x: 16, y: 10, pointerId: 1, buttons: 1 }), true, '6px crosses the threshold');
+  assert.equal(tracker.pointerMove({ x: 40, y: 40, pointerId: 1, buttons: 1 }), false, 'the drag starts only once');
+  assert.equal(started.length, 1);
+  assert.equal(started[0].dx, 6);
+  assert.equal(tracker.dragging, true);
+  const result = tracker.pointerUp({ pointerId: 1 });
+  assert.deepEqual(result, { drag: true, tap: false }, 'a drag must never be reported as a click');
+  assert.equal(tracker.dragging, false);
+});
+
+test('a move after the button was released cannot start a drag', () => {
+  const { tracker, started } = trackerWithThreshold(5);
+  tracker.pointerDown({ x: 10, y: 10, pointerId: 1 });
+  assert.equal(tracker.pointerMove({ x: 100, y: 100, pointerId: 1, buttons: 0 }), false);
+  assert.equal(started.length, 0);
+  assert.deepEqual(tracker.pointerUp({ pointerId: 1 }), { drag: false, tap: true });
+});
+
+test('only the primary mouse button starts a gesture', () => {
+  const { tracker } = trackerWithThreshold();
+  assert.equal(tracker.pointerDown({ x: 10, y: 10, button: 2, pointerId: 1 }), false);
+  assert.equal(tracker.pointerDown({ x: 10, y: 10, button: 0, primary: false, pointerId: 1 }), false);
+  assert.equal(tracker.tracking, false);
+});
+
+test('pointercancel ends a gesture without a click', () => {
+  const { tracker } = trackerWithThreshold();
+  tracker.pointerDown({ x: 10, y: 10, pointerId: 1 });
+  tracker.pointerMove({ x: 30, y: 10, pointerId: 1, buttons: 1 });
+  assert.equal(tracker.pointerCancel(), true);
+  assert.equal(tracker.tracking, false);
+  assert.deepEqual(tracker.pointerUp({ pointerId: 1 }), { drag: false, tap: false });
+});
+
+test('the threshold can be adjusted within its bounds', () => {
+  const { tracker } = trackerWithThreshold(5);
+  tracker.setThreshold(2);
+  assert.equal(tracker.thresholdPx, 2);
+  tracker.setThreshold(100);
+  assert.equal(tracker.thresholdPx, DOCK_DRAG_THRESHOLD_MAX_PX);
+});
+
+test('the click suppression window is long enough to outlive a native drag', () => {
+  assert.ok(DOCK_CLICK_SUPPRESS_MS >= 200 && DOCK_CLICK_SUPPRESS_MS <= 1000);
+});
+
+test('dock snap distance is a validated preference with a stable default', () => {
+  assert.equal(defaultPreferences().dockSnapDistance, DOCK_SNAP_DISTANCE_DEFAULT_PX);
+  assert.equal(DOCK_SNAP_DISTANCE_DEFAULT_PX, 24);
+  assert.equal(normalizePreferences({ dockSnapDistance: 0 }).dockSnapDistance, 0);
+  assert.equal(normalizePreferences({ dockSnapDistance: 64 }).dockSnapDistance, 64);
+  assert.equal(normalizePreferences({ dockSnapDistance: -1 }).dockSnapDistance, DOCK_SNAP_DISTANCE_DEFAULT_PX);
+  assert.equal(normalizePreferences({ dockSnapDistance: 65 }).dockSnapDistance, DOCK_SNAP_DISTANCE_DEFAULT_PX);
+  assert.equal(normalizePreferences({ dockSnapDistance: 12.5 }).dockSnapDistance, DOCK_SNAP_DISTANCE_DEFAULT_PX);
+  assert.equal(normalizePreferences({ dockSnapDistance: '16' }).dockSnapDistance, DOCK_SNAP_DISTANCE_DEFAULT_PX);
+  assert.deepEqual(describePreferenceIssues({ dockSnapDistance: 99 }).invalid, ['dockSnapDistance']);
+});
+
+test('a damaged snap distance does not poison the rest of the settings', () => {
+  const preferences = normalizePreferences({ dockSnapDistance: 'wide', dockSize: 'large', theme: 'light' });
+  assert.equal(preferences.dockSnapDistance, DOCK_SNAP_DISTANCE_DEFAULT_PX);
+  assert.equal(preferences.dockSize, 'large');
+  assert.equal(preferences.theme, 'light');
+});
+
+test('the snap distance survives a save/load round-trip', () => {
+  const data = createDefaultData();
+  data.preferences.dockSnapDistance = 16;
+  const restored = upgradeData(parseDataJson(serializeData(data)));
+  assert.equal(restored.preferences.dockSnapDistance, 16);
+});
+
+test('the C# and JavaScript snap bounds are mirrored declarations', () => {
+  const constant = (name) => Number(dockSnapCs.match(new RegExp(`public const int ${name} = (\\d+);`))[1]);
+  assert.equal(constant('MinDistance'), DOCK_SNAP_DISTANCE_MIN_PX);
+  assert.equal(constant('MaxDistance'), DOCK_SNAP_DISTANCE_MAX_PX);
+  assert.equal(constant('DefaultDistance'), DOCK_SNAP_DISTANCE_DEFAULT_PX);
+  assert.match(dockSnapCs, /public const double EdgeMargin = 8;/);
+});
+
+test('the UI sends the persisted snap distance and the host allow-lists it', () => {
+  assert.match(bridgeJs, /dockSnap\(distance\)\s*\{\s*if \(HOST\) window\.chrome\.webview\.postMessage\(\{ protocol: 1, action: 'dockSnap', distance \}\);/);
+  assert.match(appJs, /bridge\.dockSnap\(this\.prefs\.dockSnapDistance\)/);
+  assert.match(mainWindow, /case "dockSnap":/);
+  assert.match(mainWindow, /ApplyDockSnapDistance\(GetInt\(message\.Root, "distance"\)\)/);
+  assert.match(mainWindow, /private void ApplyDockSnapDistance\(int\? distance\)/);
+  const allowed = validator.match(/AllowedActions = new HashSet<string>[^;]*/s)?.[0] ?? '';
+  assert.match(allowed, /"dockSnap"/);
+});
+
+test('the dock gesture starts the host drag and suppresses the synthetic click', () => {
+  assert.match(appJs, /dockOrb\.addEventListener\('pointerdown'/);
+  assert.match(appJs, /dockOrb\.addEventListener\('pointermove'/);
+  assert.match(appJs, /dockOrb\.addEventListener\('pointerup'/);
+  assert.match(appJs, /dockOrb\.addEventListener\('pointercancel'/);
+  assert.match(appJs, /beginDockDrag\(\)\s*\{\s*this\._hoverOpen\.cancel\(\);\s*bridge\.drag\(\);/);
+  assert.match(appJs, /if \(event\.detail !== 0 && Date\.now\(\) < this\._suppressDockClickUntil\)/);
+  assert.match(appJs, /if \(result\.drag\) \{[\s\S]*?this\._suppressDockClickUntil = Date\.now\(\) \+ DOCK_CLICK_SUPPRESS_MS/);
+  assert.match(appJs, /if \(this\._mode !== 'dock' \|\| event\.button !== 0/);
+});
+
+test('the host snaps only after a dock drag and persists the result', () => {
+  const dragCase = mainWindow.match(/case "drag":([\s\S]*?)break;/)?.[1] ?? '';
+  assert.match(dragCase, /DragMove\(\)/);
+  assert.match(dragCase, /finally \{ CompleteDockDrag\(\); \}/);
+  assert.match(mainWindow, /private void CompleteDockDrag\(\)[\s\S]*?if \(_mode != "dock" \|\| !IsLoaded\) return;/);
+  assert.match(mainWindow, /DockSnap\.Snap\(_dockLeft, _dockTop, _dockSize, _dockSize,[\s\S]*?_dockSnapDistance\)/);
+  assert.match(mainWindow, /SnapDockPosition\(\);\s*_dockSaveTimer\?\.Stop\(\);\s*SaveDockPosition\(\);/);
+});
+
+test('the persisted position parser rejects non-finite coordinates', () => {
+  assert.match(mainWindow, /DockPosition\.TryParse\(left, top, out var l, out var t\)/);
+  assert.match(mainWindow, /DockPosition\.Format\(_dockLeft\)/);
+  assert.match(dockPositionCs, /double\.IsFinite\(parsedLeft\)/);
+  assert.match(dockPositionCs, /double\.IsFinite\(parsedTop\)/);
+});
+
+test('the settings surface exposes the snap distance in both languages', () => {
+  assert.match(settingsJs, /apply\(\{ dockSnapDistance: Number\(event\.target\.value\) \}\)/);
+  assert.match(settingsJs, /formRow\(t\('dockSnapDistance'\), dockSnapSelect\)/);
+  assert.equal((i18nJs.match(/dockSnapDistance:/g) || []).length, 2, 'the key must exist in fa and en');
+  assert.equal((i18nJs.match(/snapDistancePx:/g) || []).length, 2);
+  assert.equal((i18nJs.match(/snapOff:/g) || []).length, 2);
+});

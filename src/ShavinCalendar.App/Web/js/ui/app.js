@@ -3,6 +3,7 @@
 import { bridge } from './bridge.js';
 import { h, byId, replace, showToast, debounce, openModal } from './dom.js';
 import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
+import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPRESS_MS } from './dock-drag.js';
 import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
 import { renderMonth, renderWeek, renderDay, renderYear, renderAgenda } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
@@ -59,6 +60,13 @@ export class ShavinApp {
     this._lastOpenSource = 'user';
     this._hoverReopenBlocked = false;
     this._contextMenuOpen = false;
+    // A pointer press on the dock orb only becomes a native window drag after
+    // the threshold is crossed; a short press stays a click.
+    this._dockDrag = createDockDragTracker({
+      thresholdPx: DOCK_DRAG_THRESHOLD_DEFAULT_PX,
+      onDragStart: () => this.beginDockDrag()
+    });
+    this._suppressDockClickUntil = 0;
     this._dismiss = createPopupDismissMachine({
       closeDelayMs: this.prefs.hoverCloseDelayMs,
       onClose: () => this.closePopupFromHover()
@@ -176,6 +184,9 @@ export class ShavinApp {
     // The host owns the native window size, so the persisted scale must be
     // sent on every load and every settings change.
     bridge.dockSize(dockSize);
+    // The host also owns edge snapping, so the persisted distance is sent on
+    // load and on every settings change.
+    bridge.dockSnap(this.prefs.dockSnapDistance);
     document.body.classList.toggle('show-week-numbers', Boolean(this.prefs.weekNumbers));
     document.body.classList.toggle('reduced-motion', Boolean(this.prefs.reducedMotion));
   }
@@ -826,6 +837,12 @@ export class ShavinApp {
     bridge.mode('popup', { activate, source });
   }
 
+  // The host owns DragMove; the UI only decides when the gesture is a drag.
+  beginDockDrag() {
+    this._hoverOpen.cancel();
+    bridge.drag();
+  }
+
   // ---------- popup dismiss (DCK-03/DCK-04) ----------
   inputFocused() {
     const el = document.activeElement;
@@ -1165,9 +1182,52 @@ export class ShavinApp {
   bindEvents() {
     const click = (id, handler) => { const el = byId(id); if (el) el.addEventListener('click', handler); };
     // A click must stay immediate: drop any pending hover deadline first.
-    click('dockBtn', () => { this._hoverReopenBlocked = false; this.openPopup({ source: 'click' }); });
+    click('dockBtn', (event) => {
+      // A native drag can make the browser synthesize a click on release; it
+      // must never open the popup. A fresh pointer press clears this window,
+      // and keyboard activation (detail 0) is never suppressed.
+      if (event.detail !== 0 && Date.now() < this._suppressDockClickUntil) {
+        this._suppressDockClickUntil = 0;
+        return;
+      }
+      this._hoverReopenBlocked = false;
+      this.openPopup({ source: 'click' });
+    });
     const dockOrb = byId('dockBtn');
     if (dockOrb) {
+      const finishDockGesture = (event) => {
+        const result = this._dockDrag.pointerUp({ pointerId: event.pointerId });
+        if (result.drag) {
+          // The orb moved with the pointer, so hover must not arm again until
+          // the pointer leaves and comes back.
+          this._hoverReopenBlocked = true;
+          this._suppressDockClickUntil = Date.now() + DOCK_CLICK_SUPPRESS_MS;
+        }
+      };
+      dockOrb.addEventListener('pointerdown', (event) => {
+        if (this._mode !== 'dock' || event.button !== 0 || event.isPrimary === false) return;
+        // A new press is a new gesture; it may legitimately be a click.
+        this._suppressDockClickUntil = 0;
+        this._hoverOpen.cancel();
+        this._dockDrag.pointerDown({
+          x: event.clientX, y: event.clientY, pointerId: event.pointerId,
+          button: event.button, primary: event.isPrimary
+        });
+      });
+      dockOrb.addEventListener('pointermove', (event) => {
+        this._dockDrag.pointerMove({
+          x: event.clientX, y: event.clientY, pointerId: event.pointerId, buttons: event.buttons
+        });
+      });
+      dockOrb.addEventListener('pointerup', finishDockGesture);
+      dockOrb.addEventListener('pointercancel', () => {
+        const wasDragging = this._dockDrag.pointerCancel();
+        if (wasDragging) {
+          this._hoverReopenBlocked = true;
+          this._suppressDockClickUntil = Date.now() + DOCK_CLICK_SUPPRESS_MS;
+        }
+      });
+      dockOrb.addEventListener('dragstart', (event) => event.preventDefault());
       dockOrb.addEventListener('pointerenter', () => {
         // After a hover-close the pointer can still be on the orb; a fresh
         // approach (leave first) is required so the popup cannot flap.
