@@ -34,6 +34,13 @@ export const MAX_EXPORT_BYTES = MAX_CANONICAL_BYTES + 512 * 1024;
 /** @deprecated superseded by {@link MAX_CANONICAL_BYTES}. */
 export const MAX_DATA_BYTES = MAX_CANONICAL_BYTES;
 
+// Dock hover-open timing. The bounds are shared with the UI state machine so a
+// damaged or hand-edited document cannot produce a 0 ms delay (which would feel
+// like focus theft) or a multi-second delay that looks broken.
+export const HOVER_OPEN_DELAY_MIN_MS = 100;
+export const HOVER_OPEN_DELAY_MAX_MS = 2000;
+export const HOVER_OPEN_DELAY_DEFAULT_MS = 300;
+
 const LIMIT_MESSAGE = Object.freeze({
   canonical: `Calendar data exceeds the ${MAX_CANONICAL_BYTES / MIB} MB safety limit`,
   rawImport: `Import file exceeds the ${MAX_JSON_IMPORT_BYTES / MIB} MB legacy input limit`,
@@ -71,6 +78,8 @@ export function defaultPreferences(overrides = {}) {
     theme: 'dark',
     density: 'comfortable',
     dockSize: 'medium',
+    hoverOpenEnabled: true,
+    hoverOpenDelayMs: HOVER_OPEN_DELAY_DEFAULT_MS,
     weekNumbers: false,
     weekendDays: [5],
     showHolidays: true,
@@ -108,6 +117,9 @@ const PREFERENCE_RULES = Object.freeze({
   theme: (value) => (value === 'dark' || value === 'light' || value === 'high-contrast' ? value : undefined),
   density: (value) => (value === 'comfortable' || value === 'compact' ? value : undefined),
   dockSize: (value) => (value === 'small' || value === 'medium' || value === 'large' ? value : undefined),
+  hoverOpenEnabled: isBoolean,
+  hoverOpenDelayMs: (value) => (Number.isInteger(value) &&
+    value >= HOVER_OPEN_DELAY_MIN_MS && value <= HOVER_OPEN_DELAY_MAX_MS ? value : undefined),
   weekNumbers: isBoolean,
   weekendDays: (value) => {
     if (!Array.isArray(value)) return undefined;

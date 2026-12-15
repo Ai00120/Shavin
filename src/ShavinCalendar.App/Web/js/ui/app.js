@@ -2,6 +2,7 @@
 // orchestration of the three surfaces (dock, popup, full).
 import { bridge } from './bridge.js';
 import { h, byId, replace, showToast, debounce, openModal } from './dom.js';
+import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
 import { renderMonth, renderWeek, renderDay, renderYear, renderAgenda } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
 import { openSettings } from './settings.js';
@@ -49,6 +50,10 @@ export class ShavinApp {
     this._flushPromise = null;
     this._readOnlyReason = this.data.meta?.readOnlyReason || null;
     this._startupNoticeShown = false;
+    this._hoverOpen = createHoverOpenMachine({
+      delayMs: this.prefs.hoverOpenDelayMs,
+      onOpen: () => this.openPopupFromHover()
+    });
   }
 
   async init() {
@@ -486,6 +491,7 @@ export class ShavinApp {
     } else if (type === 'open-settings') {
       openSettings(this);
     } else if (type === 'mode') {
+      this._hoverOpen.cancel();
       document.body.dataset.mode = payload;
       this.render();
     }
@@ -629,7 +635,13 @@ export class ShavinApp {
     this.data.preferences = normalizePreferences({ ...this.data.preferences, ...patch });
     this.rebuildSystems();
     this.applyDocumentPreferences();
+    this.syncHoverSettings();
     this.scheduleSave();
+  }
+
+  syncHoverSettings() {
+    this._hoverOpen.setDelay(this.prefs.hoverOpenDelayMs);
+    if (this.prefs.hoverOpenEnabled === false) this._hoverOpen.cancel();
   }
 
   setLocale(locale) {
@@ -644,6 +656,7 @@ export class ShavinApp {
     this.data.preferences = resetPreferences(this.data.preferences);
     this.rebuildSystems();
     this.applyDocumentPreferences();
+    this.syncHoverSettings();
     this.scheduleSave();
     this.refresh();
   }
@@ -766,6 +779,23 @@ export class ShavinApp {
     for (const [name, el] of Object.entries(map)) {
       if (el) el.classList.toggle('hidden', name !== next);
     }
+    if (next !== 'dock') this._hoverOpen.cancel();
+    byId('dockBtn')?.setAttribute('aria-expanded', String(next !== 'dock'));
+  }
+
+  hoverGate() {
+    return {
+      mode: document.body.dataset.mode || 'dock',
+      enabled: this.prefs.hoverOpenEnabled !== false,
+      modalOpen: Boolean(document.querySelector('#modalRoot .modal-backdrop'))
+    };
+  }
+
+  // Hover opens the popup without activating the window, so typing in the
+  // foreground application is not interrupted (R-08).
+  openPopupFromHover() {
+    if (!hoverOpenAllowed(this.hoverGate())) return;
+    bridge.mode('popup', { activate: false, source: 'hover' });
   }
 
   render() {
@@ -1003,7 +1033,16 @@ export class ShavinApp {
   // ---------- wiring ----------
   bindEvents() {
     const click = (id, handler) => { const el = byId(id); if (el) el.addEventListener('click', handler); };
-    click('dockBtn', () => bridge.mode('popup'));
+    // A click must stay immediate: drop any pending hover deadline first.
+    click('dockBtn', () => { this._hoverOpen.cancel(); bridge.mode('popup', { source: 'click' }); });
+    const dockOrb = byId('dockBtn');
+    if (dockOrb) {
+      dockOrb.addEventListener('pointerenter', () => {
+        this._hoverOpen.enter({ enabled: hoverOpenAllowed(this.hoverGate()) });
+      });
+      dockOrb.addEventListener('pointerleave', () => this._hoverOpen.leave());
+      dockOrb.addEventListener('pointercancel', () => this._hoverOpen.cancel());
+    }
     click('popupClose', () => bridge.close());
     click('popupPrev', () => this.navigate(-1));
     click('popupNext', () => this.navigate(1));

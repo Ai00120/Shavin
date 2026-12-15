@@ -58,6 +58,12 @@ python3 scripts/make_manifest.py --final
   (clock > day > month); the UI posts the `dockSize` bridge action after load
   and on change. `tests-js/dock-readability.test.js` keeps both declarations in
   sync, so change them together.
+- Dock hover-open is a pure state machine (`ui/dock-hover.js`) gated to dock
+  mode, no open modal, and `hoverOpenEnabled`; `hoverOpenDelayMs` is 100–2000 ms
+  (default 300). Hover posts `mode` with `activate:false` so the popup never
+  takes focus; a click stays immediate and `SetMode` calls `Activate()` only
+  when asked. Hover-close/auto-close is P2-03. Guarded by
+  `tests-js/dock-hover.test.js` and `tests-js/browser/dock-hover.mjs`.
 - Event edits must only rewrite what the editor shows: build the payload with
   `buildEventEditPayload` from `model.js` so duration, every reminder, RRULE
   details (`byMonth`/`byMonthDay`/`wkst`/`unsupported` raw parts), `exdates`,

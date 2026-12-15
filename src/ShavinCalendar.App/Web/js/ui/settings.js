@@ -68,6 +68,24 @@ export function openSettings(state) {
     onchange: (event) => apply({ dockSize: event.target.value })
   });
 
+  // A hand-edited but valid delay outside the presets must still be shown,
+  // otherwise the select would silently display a different value.
+  const hoverDelays = [...new Set([200, 300, 500, 800, prefs.hoverOpenDelayMs])].sort((a, b) => a - b);
+  const hoverDelaySelect = select(hoverDelays.map((ms) => ({
+    value: String(ms), label: t('hoverDelayMs', { n: state.localize(ms) })
+  })), String(prefs.hoverOpenDelayMs), {
+    onchange: (event) => apply({ hoverOpenDelayMs: Number(event.target.value) })
+  });
+  const hoverOpenEnabled = h('input', {
+    type: 'checkbox',
+    checked: prefs.hoverOpenEnabled !== false,
+    onchange: (event) => {
+      hoverDelaySelect.disabled = !event.target.checked;
+      apply({ hoverOpenEnabled: event.target.checked });
+    }
+  });
+  hoverDelaySelect.disabled = prefs.hoverOpenEnabled === false;
+
   const weekNumbers = h('input', { type: 'checkbox', checked: prefs.weekNumbers, onchange: (event) => { apply({ weekNumbers: event.target.checked }); document.body.classList.toggle('show-week-numbers', event.target.checked); } });
   const reducedMotion = h('input', { type: 'checkbox', checked: prefs.reducedMotion, onchange: (event) => { apply({ reducedMotion: event.target.checked }); document.body.classList.toggle('reduced-motion', event.target.checked); } });
   const showHolidays = h('input', { type: 'checkbox', checked: prefs.showHolidays, onchange: (event) => apply({ showHolidays: event.target.checked }) });
@@ -175,6 +193,8 @@ export function openSettings(state) {
       formRow(t('digits'), digitsSelect),
       formRow(t('timeFormat'), hourCycleSelect),
       formRow(t('dockSize'), dockSizeSelect),
+      formRow(t('hoverOpen'), h('label', { class: 'check-row' }, [hoverOpenEnabled, h('span', {}, t('hoverOpen'))])),
+      formRow(t('hoverOpenDelay'), hoverDelaySelect),
       formRow(t('timeZone'), timezoneSelect),
       formRow(t('weekNumbers'), h('label', { class: 'check-row' }, [weekNumbers, h('span', {}, t('weekNumbers'))])),
       formRow(t('reducedMotion'), h('label', { class: 'check-row' }, [reducedMotion, h('span', {}, t('reducedMotion'))]))
