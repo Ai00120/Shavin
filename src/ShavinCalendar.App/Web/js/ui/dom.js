@@ -46,22 +46,31 @@ export function on(el, event, handler, options) {
 
 export function debounce(fn, delay = 300) {
   let timer = null;
-  const wrapped = (...args) => {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      fn(...args);
-    }, delay);
-  };
-  wrapped.flush = (...args) => {
-    if (timer) clearTimeout(timer);
+  let pendingArgs = null;
+  const run = () => {
     timer = null;
-    fn(...args);
+    const args = pendingArgs;
+    pendingArgs = null;
+    return fn(...args);
+  };
+  const wrapped = (...args) => {
+    pendingArgs = args;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(run, delay);
+  };
+  // Replays the arguments of the pending call so a flush during shutdown saves
+  // the actual edit, and does nothing when no call is pending.
+  wrapped.flush = () => {
+    if (timer === null) return undefined;
+    clearTimeout(timer);
+    return run();
   };
   wrapped.cancel = () => {
     if (timer) clearTimeout(timer);
     timer = null;
+    pendingArgs = null;
   };
+  wrapped.pending = () => timer !== null;
   return wrapped;
 }
 

@@ -60,6 +60,9 @@ public partial class App : Application
             var window = new MainWindow();
             MainWindow = window;
             window.Show();
+            // Logoff/shutdown must flush the pending debounced save before the
+            // process is terminated; the window owns the bridge round-trip.
+            SessionEnding += (_, _) => window.HandleSessionEnding();
             StartActivationListener(window);
             StartQuitListener(window);
             AppLog.Info("Main window created and shown.");

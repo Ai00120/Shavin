@@ -925,6 +925,58 @@ public partial class MainWindow : Window
         System.Windows.Application.Current.Shutdown();
     }
 
+    // Windows logoff/shutdown raises SessionEnding on the dispatcher thread and
+    // then terminates the process, so an async continuation would never run. The
+    // pending debounced save is therefore flushed inside a nested dispatcher
+    // frame, bounded by a deadline so the OS is never blocked indefinitely.
+    internal void HandleSessionEnding()
+    {
+        if (_reallyExit) return;
+        if (_shutdownInProgress)
+        {
+            // Another exit path already owns the flush and the completion source.
+            _reallyExit = true;
+            return;
+        }
+
+        if (_webReady && WebView.CoreWebView2 is not null)
+        {
+            var saved = false;
+            _shutdownInProgress = true;
+            _shutdownCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                _ = ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.prepareForShutdown();");
+                var frame = new DispatcherFrame();
+                var deadline = new DispatcherTimer(DispatcherPriority.Background)
+                {
+                    Interval = TimeSpan.FromSeconds(5)
+                };
+                deadline.Tick += (_, _) => frame.Continue = false;
+                deadline.Start();
+                _shutdownCompletion.Task.ContinueWith(
+                    _ => Dispatcher.BeginInvoke(new Action(() => frame.Continue = false)),
+                    TaskScheduler.Default);
+                Dispatcher.PushFrame(frame);
+                deadline.Stop();
+                saved = _shutdownCompletion.Task.IsCompletedSuccessfully && _shutdownCompletion.Task.Result;
+            }
+            catch (Exception error)
+            {
+                AppLog.Exception("SessionEndingFlush", error);
+            }
+
+            // A modal prompt is not usable while Windows is ending, so the result
+            // is recorded in the diagnostics log instead of failing silently.
+            if (saved) AppLog.Info("Pending changes were flushed before the Windows session ended.");
+            else AppLog.Warning("Windows session ended before the pending save was acknowledged; unsaved changes may be lost.");
+        }
+
+        _reallyExit = true;
+        try { System.Windows.Application.Current.Shutdown(); }
+        catch (Exception error) { AppLog.Exception("SessionEndingShutdown", error); }
+    }
+
     private static class NativeMethods
     {
         [System.Runtime.InteropServices.DllImport("gdi32.dll")]
