@@ -247,8 +247,9 @@ export function mergeEvents(target, incoming, strategy = 'skip') {
   for (const event of incoming.events || []) {
     const existing = byUid.get(event.uid);
     if (!existing) {
-      candidate.events.push(event);
-      byUid.set(event.uid, event);
+      const importedEvent = JSON.parse(JSON.stringify(event));
+      candidate.events.push(importedEvent);
+      byUid.set(importedEvent.uid, importedEvent);
       added += 1;
     } else if (strategy === 'replace') {
       Object.assign(existing, event);
@@ -267,7 +268,7 @@ export function mergeEvents(target, incoming, strategy = 'skip') {
   for (const [key, value] of Object.entries(incoming.notes || {})) {
     if (!(key in candidate.notes)) candidate.notes[key] = value;
   }
-  candidate.meta.updatedAt = new Date().toISOString();
+  candidate.meta = { ...(candidate.meta || {}), updatedAt: new Date().toISOString() };
   const validation = validateData(candidate);
   if (!validation.ok) throw new Error(`Imported calendar data is invalid: ${validation.errors.join(', ')}`);
 
