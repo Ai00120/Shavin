@@ -1,10 +1,10 @@
 // Settings surface.  Every control writes through the controller so the same
 // validation and persistence path is used everywhere.
-import { h, openModal, button, formRow, field, select, showToast } from './dom.js';
+import { h, openModal, button, formRow, field, select, showToast, replace } from './dom.js';
 import { openConfirm } from './dialogs.js';
 import { bridge } from './bridge.js';
 import { CALENDAR_IDS, HIJRI_PROVIDERS, weekdayName, weekdayOrder } from '../core/calendar-system.js';
-import { COMMON_TIME_ZONES } from '../core/timezone.js';
+import { COMMON_TIME_ZONES, resolveTimeZoneId } from '../core/timezone.js';
 import { HOLIDAY_CATEGORIES } from '../core/holidays.js';
 
 export function openSettings(state) {
@@ -106,6 +106,194 @@ export function openSettings(state) {
     onchange: (event) => apply({ timeZoneId: event.target.value })
   });
 
+  // Companion clocks and trading sessions are stored in the preferences block,
+  // so a toggle or label edit goes through the same validated save path as
+  // every other setting.
+  const companionZoneList = h('div', { class: 'zone-list' });
+  const renderCompanionZoneList = () => {
+    const zones = state.prefs.companionZones || [];
+    if (!zones.length) {
+      replace(companionZoneList, h('div', { class: 'muted' }, t('noCompanionZones')));
+      return;
+    }
+    replace(companionZoneList, zones.map((zone, index) => {
+      const toggle = h('input', {
+        type: 'checkbox',
+        checked: zone.enabled !== false,
+        'aria-label': `${t('enableZone')}: ${zone.id}`,
+        dataset: { zoneToggle: zone.id }
+      });
+      toggle.addEventListener('change', () => {
+        apply({ companionZones: state.prefs.companionZones.map((item, i) => (i === index ? { ...item, enabled: toggle.checked } : item)) });
+        renderCompanionZoneList();
+      });
+      const label = h('input', {
+        type: 'text',
+        class: 'zone-label',
+        value: zone.label || '',
+        placeholder: zone.id,
+        maxlength: '40',
+        'aria-label': `${t('zoneLabel')}: ${zone.id}`,
+        dataset: { zoneLabel: zone.id }
+      });
+      label.addEventListener('change', () => {
+        apply({ companionZones: state.prefs.companionZones.map((item, i) => (i === index ? { ...item, label: label.value.trim() } : item)) });
+      });
+      const remove = h('button', {
+        type: 'button',
+        class: 'icon-btn',
+        title: t('delete'),
+        'aria-label': `${t('delete')}: ${zone.id}`,
+        dataset: { zoneRemove: zone.id },
+        onclick: () => {
+          apply({ companionZones: state.prefs.companionZones.filter((_, i) => i !== index) });
+          renderCompanionZoneList();
+        }
+      }, '×');
+      return h('div', { class: `zone-row${zone.enabled === false ? ' off' : ''}`, dataset: { zone: zone.id } }, [
+        toggle, label, h('span', { class: 'zone-id' }, zone.id), remove
+      ]);
+    }));
+  };
+  renderCompanionZoneList();
+
+  const addCompanionZone = (value) => {
+    const id = resolveTimeZoneId(value);
+    const zones = state.prefs.companionZones || [];
+    if (!id) { showToast(t('invalidTimeZone'), 'error'); return false; }
+    if (zones.some((zone) => zone.id === id)) { showToast(t('zoneExists'), 'warning'); return false; }
+    apply({ companionZones: [...zones, { id, label: '', enabled: true }] });
+    renderCompanionZoneList();
+    return true;
+  };
+  const zoneAddSelect = select(COMMON_TIME_ZONES.map((zone) => ({ value: zone, label: zone })), COMMON_TIME_ZONES[0]);
+  const zoneAddBtn = button(t('addZone'), 'subtle-btn', () => { addCompanionZone(zoneAddSelect.value); });
+  const customZoneInput = h('input', {
+    type: 'text',
+    class: 'zone-custom',
+    placeholder: 'Europe/Amsterdam · W. Europe Standard Time',
+    maxlength: '64',
+    'aria-label': t('addZone')
+  });
+  const customZoneBtn = button(t('addZone'), 'subtle-btn', () => {
+    if (addCompanionZone(customZoneInput.value)) customZoneInput.value = '';
+  });
+
+  const sessionList = h('div', { class: 'settings-sessions' });
+  const sessionZoneOptions = () => [...new Set([
+    state.prefs.timeZoneId,
+    ...COMMON_TIME_ZONES,
+    ...(state.prefs.companionZones || []).map((zone) => zone.id),
+    ...(state.prefs.tradingSessions || []).map((session) => session.timeZoneId)
+  ])];
+  const renderSessionList = () => {
+    const sessions = state.prefs.tradingSessions || [];
+    if (!sessions.length) {
+      replace(sessionList, h('div', { class: 'muted' }, t('noSessions')));
+      return;
+    }
+    replace(sessionList, sessions.map((session, index) => {
+      const update = (patch) => {
+        apply({ tradingSessions: state.prefs.tradingSessions.map((item, i) => (i === index ? { ...item, ...patch } : item)) });
+      };
+      const label = h('input', {
+        type: 'text',
+        class: 'session-label',
+        value: session.label || '',
+        placeholder: `${session.start}–${session.end}`,
+        maxlength: '40',
+        'aria-label': t('sessionLabel'),
+        dataset: { sessionLabel: session.id }
+      });
+      label.addEventListener('change', () => update({ label: label.value.trim() }));
+      const zone = select(sessionZoneOptions().map((id) => ({ value: id, label: id })), session.timeZoneId, {
+        'aria-label': t('sessionZone'),
+        dataset: { sessionZone: session.id },
+        onchange: (event) => update({ timeZoneId: event.target.value })
+      });
+      const start = h('input', { type: 'time', value: session.start, 'aria-label': t('sessionStart'), dataset: { sessionStart: session.id } });
+      const end = h('input', { type: 'time', value: session.end, 'aria-label': t('sessionEnd'), dataset: { sessionEnd: session.id } });
+      const commitTimes = () => {
+        if (!start.value || !end.value) return;
+        if (start.value === end.value) {
+          showToast(t('invalidSession'), 'error');
+          start.value = session.start;
+          end.value = session.end;
+          return;
+        }
+        update({ start: start.value, end: end.value });
+      };
+      start.addEventListener('change', commitTimes);
+      end.addEventListener('change', commitTimes);
+      const days = h('div', { class: 'weekday-toggles', role: 'group', 'aria-label': t('sessionDays') }, [0, 1, 2, 3, 4, 5, 6].map((day) => {
+        const active = session.weekdays.includes(day);
+        const dayBtn = h('button', {
+          type: 'button',
+          class: `weekday-toggle${active ? ' on' : ''}`,
+          title: weekdayName(day, state.locale),
+          'aria-label': weekdayName(day, state.locale),
+          'aria-pressed': String(active),
+          dataset: { sessionDay: session.id, day: String(day) }
+        }, weekdayName(day, state.locale, true));
+        dayBtn.addEventListener('click', () => {
+          const set = new Set(state.prefs.tradingSessions[index].weekdays);
+          if (set.has(day)) set.delete(day); else set.add(day);
+          // A session without working days can never open, so the last day stays on.
+          if (!set.size) { showToast(t('sessionDays'), 'warning'); return; }
+          update({ weekdays: [...set].sort((a, b) => a - b) });
+          renderSessionList();
+        });
+        return dayBtn;
+      }));
+      const enabled = h('input', {
+        type: 'checkbox',
+        checked: session.enabled !== false,
+        'aria-label': `${t('enableZone')}: ${session.label || session.id}`,
+        dataset: { sessionToggle: session.id }
+      });
+      enabled.addEventListener('change', () => {
+        update({ enabled: enabled.checked });
+        renderSessionList();
+      });
+      const remove = h('button', {
+        type: 'button',
+        class: 'icon-btn',
+        title: t('delete'),
+        'aria-label': t('delete'),
+        onclick: () => {
+          apply({ tradingSessions: state.prefs.tradingSessions.filter((_, i) => i !== index) });
+          renderSessionList();
+        }
+      }, '×');
+      return h('div', { class: `session-editor${session.enabled === false ? ' off' : ''}`, dataset: { session: session.id } }, [
+        h('div', { class: 'session-editor-head' }, [enabled, label, remove]),
+        h('div', { class: 'session-editor-grid' }, [
+          formRow(t('sessionZone'), zone),
+          formRow(t('sessionStart'), start),
+          formRow(t('sessionEnd'), end)
+        ]),
+        days
+      ]);
+    }));
+  };
+  renderSessionList();
+
+  const addSession = () => {
+    const sessions = state.prefs.tradingSessions || [];
+    apply({
+      tradingSessions: [...sessions, {
+        id: `session_${Date.now().toString(36)}_${sessions.length + 1}`,
+        label: '',
+        timeZoneId: state.prefs.timeZoneId,
+        weekdays: [1, 2, 3, 4, 5],
+        start: '09:00',
+        end: '17:00',
+        enabled: true
+      }]
+    });
+    renderSessionList();
+  };
+
   const hijriProvider = select(Object.values(HIJRI_PROVIDERS).map((p) => ({ value: p.id, label: state.locale === 'fa' ? p.labelFa : p.labelEn })), prefs.hijriProvider, {
     onchange: (event) => apply({ hijriProvider: event.target.value })
   });
@@ -198,6 +386,17 @@ export function openSettings(state) {
       formRow(t('timeZone'), timezoneSelect),
       formRow(t('weekNumbers'), h('label', { class: 'check-row' }, [weekNumbers, h('span', {}, t('weekNumbers'))])),
       formRow(t('reducedMotion'), h('label', { class: 'check-row' }, [reducedMotion, h('span', {}, t('reducedMotion'))]))
+    ]),
+    h('div', { class: 'settings-section' }, [
+      h('h4', {}, t('companionClocks')),
+      h('p', { class: 'hint' }, t('companionHint')),
+      companionZoneList,
+      h('div', { class: 'zone-add' }, [zoneAddSelect, zoneAddBtn, customZoneInput, customZoneBtn])
+    ]),
+    h('div', { class: 'settings-section' }, [
+      h('h4', {}, t('tradingSessions')),
+      sessionList,
+      h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [button(t('addSession'), 'subtle-btn', addSession)])
     ]),
     h('div', { class: 'settings-section' }, [
       h('h4', {}, t('holidays')),

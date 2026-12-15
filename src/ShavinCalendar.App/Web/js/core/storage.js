@@ -2,7 +2,7 @@
 // The migration is pure and idempotent; the native host is responsible for
 // creating a verified backup before the migrated document is written.
 import { isValidISO } from './civil.js';
-import { isValidTimeZone, systemTimeZone } from './timezone.js';
+import { isValidTimeZone, systemTimeZone, resolveTimeZoneId, isValidSessionTime } from './timezone.js';
 import { jalaliToISO, parseJalaliDateKey } from './jalali.js';
 import { normalizeEvent, normalizeTask, generateId } from './model.js';
 import { DEFAULT_CATEGORIES } from './model.js';
@@ -40,6 +40,14 @@ export const MAX_DATA_BYTES = MAX_CANONICAL_BYTES;
 export const HOVER_OPEN_DELAY_MIN_MS = 100;
 export const HOVER_OPEN_DELAY_MAX_MS = 2000;
 export const HOVER_OPEN_DELAY_DEFAULT_MS = 300;
+
+// Companion clocks and trading sessions live inside the existing preferences
+// block: they are settings, not calendar records, so no schema bump or
+// migration is needed.  Bounds keep a hand-edited document from turning the
+// dashboard into an unbounded list.
+export const COMPANION_ZONES_MAX = 8;
+export const TRADING_SESSIONS_MAX = 12;
+const LABEL_MAX_LENGTH = 40;
 
 const LIMIT_MESSAGE = Object.freeze({
   canonical: `Calendar data exceeds the ${MAX_CANONICAL_BYTES / MIB} MB safety limit`,
@@ -80,6 +88,11 @@ export function defaultPreferences(overrides = {}) {
     dockSize: 'medium',
     hoverOpenEnabled: true,
     hoverOpenDelayMs: HOVER_OPEN_DELAY_DEFAULT_MS,
+    companionZones: [
+      { id: 'Europe/Amsterdam', label: '', enabled: true },
+      { id: 'America/New_York', label: '', enabled: true }
+    ],
+    tradingSessions: [],
     weekNumbers: false,
     weekendDays: [5],
     showHolidays: true,
@@ -101,6 +114,61 @@ export function defaultPreferences(overrides = {}) {
 const isBoolean = (value) => (typeof value === 'boolean' ? value : undefined);
 const isHexColor = (value) => (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : undefined);
 
+function cleanLabel(value) {
+  return typeof value === 'string' ? value.trim().slice(0, LABEL_MAX_LENGTH) : '';
+}
+
+// A zone id may be stored as IANA or as the Windows name the host reported;
+// both are canonicalised to IANA so the display layer never sees a fixed
+// offset or an ambiguous Windows id.
+function normalizeCompanionZones(value) {
+  if (!Array.isArray(value)) return undefined;
+  const zones = [];
+  const seen = new Set();
+  for (const item of value) {
+    if (!isObject(item)) continue;
+    const id = resolveTimeZoneId(item.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    zones.push({ id, label: cleanLabel(item.label), enabled: typeof item.enabled === 'boolean' ? item.enabled : true });
+    if (zones.length >= COMPANION_ZONES_MAX) break;
+  }
+  if (zones.length || value.length === 0) return zones;
+  return undefined;
+}
+
+function normalizeTradingSessions(value) {
+  if (!Array.isArray(value)) return undefined;
+  const sessions = [];
+  const seen = new Set();
+  for (const item of value) {
+    if (!isObject(item)) continue;
+    const timeZoneId = resolveTimeZoneId(item.timeZoneId);
+    if (!timeZoneId) continue;
+    if (!isValidSessionTime(item.start) || !isValidSessionTime(item.end)) continue;
+    if (item.start === item.end) continue;
+    const weekdays = Array.isArray(item.weekdays)
+      ? [...new Set(item.weekdays.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6))].sort((a, b) => a - b)
+      : [];
+    if (!weekdays.length) continue;
+    let id = typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : `session_${sessions.length + 1}`;
+    if (seen.has(id)) id = `${id}_${sessions.length + 1}`;
+    seen.add(id);
+    sessions.push({
+      id,
+      label: cleanLabel(item.label),
+      timeZoneId,
+      weekdays,
+      start: item.start,
+      end: item.end,
+      enabled: typeof item.enabled === 'boolean' ? item.enabled : true
+    });
+    if (sessions.length >= TRADING_SESSIONS_MAX) break;
+  }
+  if (sessions.length || value.length === 0) return sessions;
+  return undefined;
+}
+
 const PREFERENCE_RULES = Object.freeze({
   uiLocale: (value) => (value === 'fa' || value === 'en' ? value : undefined),
   primaryCalendar: (value) => (CALENDAR_IDS.includes(value) ? value : undefined),
@@ -120,6 +188,8 @@ const PREFERENCE_RULES = Object.freeze({
   hoverOpenEnabled: isBoolean,
   hoverOpenDelayMs: (value) => (Number.isInteger(value) &&
     value >= HOVER_OPEN_DELAY_MIN_MS && value <= HOVER_OPEN_DELAY_MAX_MS ? value : undefined),
+  companionZones: normalizeCompanionZones,
+  tradingSessions: normalizeTradingSessions,
   weekNumbers: isBoolean,
   weekendDays: (value) => {
     if (!Array.isArray(value)) return undefined;

@@ -76,6 +76,15 @@ python3 scripts/make_manifest.py --final
   for Windows `SessionEnding`) and prompts or logs on failure. Window close still
   only returns to the dock. Guarded by `tests-js/shutdown-flush.test.js` and
   `tests-js/browser/shutdown-flush.mjs`.
+- Companion clocks and trading sessions are additive preference keys
+  (`companionZones`, `tradingSessions`), not a schema change: `normalizePreferences`
+  validates each entry, canonicalises Windows zone ids to IANA through
+  `resolveTimeZoneId`, caps the lists (8 zones / 12 sessions) and keeps empty
+  lists as a valid user choice. The day dashboard recomputes wall clocks and
+  session state from `Intl` on every render; no offset is stored, and an
+  overnight session resolves its end on the next local date. Guarded by
+  `tests-js/companion-clocks.test.js`, `tests-js/companion-preferences.test.js`
+  and `tests-js/browser/companion-clocks.mjs`.
 - Damaged settings never block startup: `normalizePreferences` in `storage.js`
   validates and defaults every preference key on its own, unknown keys are kept,
   and a broken `preferences` block is not a document error (neither

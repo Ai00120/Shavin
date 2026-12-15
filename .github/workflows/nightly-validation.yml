@@ -89,6 +89,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "dock readability integration test failed" }
             node tests-js/browser/dock-hover.mjs
             if ($LASTEXITCODE -ne 0) { throw "dock hover integration test failed" }
+            node tests-js/browser/companion-clocks.mjs
+            if ($LASTEXITCODE -ne 0) { throw "companion clocks integration test failed" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }
