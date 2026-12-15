@@ -1,11 +1,22 @@
 // Bridge to the native WPF/WebView2 host, with a fully functional browser
 // fallback (localStorage + download/upload) so the same UI can be validated
 // outside Windows and used as a portable web build.
-import { createDefaultData, upgradeData, serializeData } from '../core/storage.js';
+import { createDefaultData, upgradeData, serializeData, SCHEMA_VERSION } from '../core/storage.js';
 
 const HOST = typeof window !== 'undefined' && Boolean(window.chrome?.webview);
 const STORAGE_KEY = 'shavin.calendar.v3';
 const STORAGE_BACKUP_KEY = 'shavin.calendar.v3.bak';
+
+// Ready/initial-data contract shared with the WPF host
+// (MainWindow.PushInitialDataAsync). The UI posts `ready` with a handshake id,
+// the host answers with `receiveData(payload, handshakeId)`. Both sides must
+// agree on the protocol number, the function name and the payload shape.
+const PROTOCOL_VERSION = 1;
+const BRIDGE_VERSION = 1;
+const handshakeOverrides = (typeof globalThis !== 'undefined' && globalThis.SHAVIN_BRIDGE_HANDSHAKE) || {};
+const HANDSHAKE_TIMEOUT_MS = Number.isFinite(handshakeOverrides.timeoutMs) ? handshakeOverrides.timeoutMs : 8000;
+const HANDSHAKE_MAX_ATTEMPTS = Number.isInteger(handshakeOverrides.attempts) ? handshakeOverrides.attempts : 3;
+const HANDSHAKE_RETRY_DELAY_MS = Number.isFinite(handshakeOverrides.retryDelayMs) ? handshakeOverrides.retryDelayMs : 400;
 
 const listeners = new Set();
 const pending = new Map();
@@ -40,19 +51,96 @@ function request(action, payload = {}, timeoutMs = 30000) {
   });
 }
 
-let initialResolve;
-const initialData = new Promise((resolve, reject) => {
-  const timer = setTimeout(() => reject(new Error('Host initial-data handshake timed out after 15000 ms')), 15000);
-  initialResolve = (data) => {
-    clearTimeout(timer);
-    resolve(data);
-  };
-});
+const handshake = {
+  state: HOST ? 'pending' : 'ready',
+  attempts: 0,
+  handshakeId: null,
+  lastError: null,
+  timer: null
+};
+
+let settleInitial;
+const initialData = new Promise((resolve, reject) => { settleInitial = { resolve, reject }; });
+
+function clearHandshakeTimer() {
+  if (handshake.timer !== null) {
+    clearTimeout(handshake.timer);
+    handshake.timer = null;
+  }
+}
+
+function postReady() {
+  handshake.attempts += 1;
+  handshake.handshakeId = `hs_${handshake.attempts}_${Date.now().toString(36)}`;
+  handshake.state = 'pending';
+  clearHandshakeTimer();
+  handshake.timer = setTimeout(() => scheduleRetry('timeout'), HANDSHAKE_TIMEOUT_MS);
+  window.chrome.webview.postMessage({
+    protocol: PROTOCOL_VERSION,
+    action: 'ready',
+    handshakeId: handshake.handshakeId,
+    bridgeVersion: BRIDGE_VERSION
+  });
+}
+
+function scheduleRetry(reason) {
+  clearHandshakeTimer();
+  if (handshake.state === 'ready' || handshake.state === 'failed') return;
+  handshake.lastError = reason;
+  if (handshake.attempts >= HANDSHAKE_MAX_ATTEMPTS) {
+    handshake.state = 'failed';
+    notifyListeners('handshake-failed', { attempts: handshake.attempts, reason });
+    settleInitial.reject(new Error(
+      `Host did not deliver valid initial data after ${handshake.attempts} attempt(s) ` +
+      `(${HANDSHAKE_TIMEOUT_MS} ms timeout each, last reason: ${reason}).`
+    ));
+    return;
+  }
+  handshake.state = 'retrying';
+  notifyListeners('handshake-retry', { attempt: handshake.attempts, reason });
+  setTimeout(postReady, HANDSHAKE_RETRY_DELAY_MS);
+}
+
+// A document that fails this check must never reach the UI: `upgradeData`
+// would turn it into defaults and the next save would overwrite the user data.
+function invalidInitialPayloadReason(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return 'payload-not-an-object';
+  const version = Number(data.schemaVersion ?? data.version ?? 2);
+  if (!Number.isInteger(version) || version < 2 || version > SCHEMA_VERSION) return 'payload-schema-version';
+  if (data.preferences !== undefined &&
+      (!data.preferences || typeof data.preferences !== 'object' || Array.isArray(data.preferences))) return 'payload-preferences';
+  if (data.notes !== undefined && (!data.notes || typeof data.notes !== 'object' || Array.isArray(data.notes))) return 'payload-notes';
+  if (!data.events || typeof data.events !== 'object') return 'payload-events';
+  if (data.tasks !== undefined && !Array.isArray(data.tasks)) return 'payload-tasks';
+  return null;
+}
 
 if (HOST) {
   window.ShavinHost = {
-    receiveData(data) {
-      initialResolve(data);
+    receiveData(data, handshakeId) {
+      // `failed` is terminal: the UI already reported the error and must not
+      // start persisting a document that arrived after it gave up.
+      if (handshake.state === 'ready' || handshake.state === 'failed') return;
+      if (handshakeId && handshake.handshakeId && handshakeId !== handshake.handshakeId) {
+        console.warn('Shavin bridge: ignored initial data for a stale handshake.');
+        return;
+      }
+      const reason = invalidInitialPayloadReason(data);
+      if (reason) {
+        console.warn(`Shavin bridge: rejected initial data (${reason}).`);
+        scheduleRetry(reason);
+        return;
+      }
+      clearHandshakeTimer();
+      handshake.state = 'ready';
+      notifyListeners('handshake-ready', { attempts: handshake.attempts });
+      settleInitial.resolve(data);
+    },
+    handshakeError(payload) {
+      if (handshake.state === 'ready') return;
+      const reason = typeof payload?.error === 'string' && payload.error.length <= 64 ? payload.error : 'host-error';
+      console.warn(`Shavin bridge: host reported a handshake error (${reason}).`);
+      scheduleRetry(reason);
     },
     hostModeChanged(mode) {
       notifyListeners('mode', mode);
@@ -72,9 +160,9 @@ if (HOST) {
     }
   };
   // Signal readiness as soon as the bridge is installed.
-  window.chrome.webview.postMessage({ protocol: 1, action: 'ready' });
+  postReady();
 } else {
-  initialResolve(readBrowserData());
+  settleInitial.resolve(readBrowserData());
 }
 
 function readBrowserData() {
@@ -94,6 +182,21 @@ function readBrowserData() {
 export const bridge = {
   isHost: HOST,
   initialData,
+  get isReady() {
+    return handshake.state === 'ready';
+  },
+  handshakeState() {
+    return {
+      state: handshake.state,
+      attempts: handshake.attempts,
+      handshakeId: handshake.handshakeId,
+      lastError: handshake.lastError,
+      timeoutMs: HANDSHAKE_TIMEOUT_MS,
+      maxAttempts: HANDSHAKE_MAX_ATTEMPTS,
+      protocol: PROTOCOL_VERSION,
+      bridgeVersion: BRIDGE_VERSION
+    };
+  },
   on(listener) {
     listeners.add(listener);
     return () => listeners.delete(listener);
@@ -120,7 +223,15 @@ export const bridge = {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'exit' });
   },
   save(data, reason = 'change') {
-    if (HOST) return request('save', { reason, data }, 15000);
+    if (HOST) {
+      if (handshake.state !== 'ready') {
+        // The UI only holds defaults until the host delivers the validated
+        // document, so writing now would replace real user data.
+        console.warn('Shavin bridge: save rejected before the initial-data handshake completed.');
+        return Promise.resolve({ ok: false, error: 'handshake-not-ready' });
+      }
+      return request('save', { reason, data }, 15000);
+    }
     try {
       const previous = localStorage.getItem(STORAGE_KEY);
       if (previous) localStorage.setItem(STORAGE_BACKUP_KEY, previous);

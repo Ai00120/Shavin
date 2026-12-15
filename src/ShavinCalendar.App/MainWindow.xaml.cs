@@ -37,6 +37,8 @@ public partial class MainWindow : Window
     private bool _webReady;
     private bool _uiReady;
     private bool _initialDataSent;
+    private bool _initialDataDelivered;
+    private string? _deliveredHandshakeId;
     private bool _overlayOpen;
     private bool _dialogOpen;
     private bool _reallyExit;
@@ -254,7 +256,14 @@ public partial class MainWindow : Window
         {
             e.Cancel = true;
             AppLog.Warning($"Blocked navigation to an untrusted origin. Host={uri?.Host ?? "unknown"}");
+            return;
         }
+        // A reload creates a fresh document: the previous page's ready flag and
+        // delivery state must not suppress the new handshake.
+        _uiReady = false;
+        _initialDataSent = false;
+        _initialDataDelivered = false;
+        _deliveredHandshakeId = null;
     }
 
     private async void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
@@ -285,7 +294,7 @@ public partial class MainWindow : Window
             {
                 case "ready":
                     _uiReady = true;
-                    await PushInitialDataAsync();
+                    await PushInitialDataAsync(BridgeMessageValidator.ReadHandshakeId(message.Root));
                     break;
                 case "save":
                     await HandleSaveAsync(message, requestId);
@@ -373,10 +382,14 @@ public partial class MainWindow : Window
                uri.Host.Equals(WebHost, StringComparison.OrdinalIgnoreCase);
     }
 
-    private async Task PushInitialDataAsync()
+    private async Task PushInitialDataAsync(string? handshakeId = null)
     {
-        if (!_webReady || !_uiReady || _initialDataSent) return;
+        if (!_webReady || !_uiReady) return;
+        // A repeated ready with the same id is a duplicate; a new id is the UI
+        // retrying, which must re-deliver the document.
+        if (_initialDataSent && string.Equals(handshakeId, _deliveredHandshakeId, StringComparison.Ordinal)) return;
         _initialDataSent = true;
+        _deliveredHandshakeId = handshakeId;
         try
         {
             var load = await _store.LoadAsync();
@@ -402,7 +415,9 @@ public partial class MainWindow : Window
             }
 
             var json = JsonSerializer.Serialize(payload);
-            await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.receiveData({json});");
+            var handshakeLiteral = handshakeId is null ? "null" : JsonSerializer.Serialize(handshakeId);
+            await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.receiveData({json}, {handshakeLiteral});");
+            _initialDataDelivered = true;
             await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostModeChanged('{_mode}');");
 
             if (load.LoadedFromBackup || quarantine is not null)
@@ -412,17 +427,44 @@ public partial class MainWindow : Window
                     : load.Warning ?? "داده اصلی قابل خواندن نبود.";
                 await SendHostEventAsync(new { type = "warning", message });
             }
-            AppLog.Info($"Initial data delivered. LoadedFromBackup={load.LoadedFromBackup}; PrimaryInvalid={load.PrimaryInvalid}; Quarantined={quarantine is not null}");
+            AppLog.Info($"Initial data delivered. LoadedFromBackup={load.LoadedFromBackup}; PrimaryInvalid={load.PrimaryInvalid}; Quarantined={quarantine is not null}; Handshake={handshakeId is not null}");
         }
         catch (Exception error)
         {
             _initialDataSent = false;
+            _initialDataDelivered = false;
             AppLog.Exception("PushInitialData", error);
+            await SendHandshakeErrorAsync(handshakeId);
+        }
+    }
+
+    // The UI retries the handshake on this signal instead of waiting for its
+    // own timeout. The payload is a stable code; no user content is sent.
+    private async Task SendHandshakeErrorAsync(string? handshakeId)
+    {
+        try
+        {
+            var handshakeLiteral = handshakeId is null ? "null" : JsonSerializer.Serialize(handshakeId);
+            await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.handshakeError({{ handshakeId: {handshakeLiteral}, error: 'initial-data-failed', retryable: true }});");
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("SendHandshakeError", error);
         }
     }
 
     private async Task HandleSaveAsync(BridgeMessage message, string? requestId)
     {
+        if (!_initialDataDelivered)
+        {
+            // The UI cannot hold a real document yet, so persisting it would
+            // replace the user's file with defaults.
+            AppLog.Warning("Rejected a save before the initial-data handshake completed.");
+            await ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.saveConfirmed(false, 'handshake-not-ready');");
+            await RespondAsync(requestId, new { ok = false, error = "handshake-not-ready" });
+            return;
+        }
+
         if (message.Data is null || message.Data.Value.ValueKind != JsonValueKind.Object)
         {
             await ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.saveConfirmed(false, 'invalid-data');");

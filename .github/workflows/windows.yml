@@ -55,6 +55,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "browser integration failed" }
             node tests-js/browser/host-bridge.mjs
             if ($LASTEXITCODE -ne 0) { throw "host bridge test failed" }
+            node tests-js/browser/handshake.mjs
+            if ($LASTEXITCODE -ne 0) { throw "handshake integration test failed" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

@@ -19,6 +19,43 @@ public sealed class ValidationAndLoggingTests
         Assert.Equal("startupState", message.Action);
     }
 
+    [Fact]
+    public void Bridge_accepts_a_ready_message_with_a_handshake_id()
+    {
+        var message = BridgeMessageValidator.Validate(
+            """{"protocol":1,"action":"ready","handshakeId":"hs_1_k3x9","bridgeVersion":1}""");
+        Assert.Equal("ready", message.Action);
+        Assert.Equal("hs_1_k3x9", BridgeMessageValidator.ReadHandshakeId(message.Root));
+    }
+
+    [Fact]
+    public void Bridge_accepts_the_shutdown_ack_posted_by_the_ui()
+    {
+        var message = BridgeMessageValidator.Validate("""{"protocol":1,"action":"shutdownComplete","ok":true}""");
+        Assert.Equal("shutdownComplete", message.Action);
+    }
+
+    [Theory]
+    [InlineData("""{"protocol":1,"action":"ready"}""", null)]
+    [InlineData("""{"protocol":1,"action":"ready","handshakeId":"hs_1_ok-9"}""", "hs_1_ok-9")]
+    [InlineData("""{"protocol":1,"action":"ready","handshakeId":42}""", null)]
+    [InlineData("""{"protocol":1,"action":"ready","handshakeId":""}""", null)]
+    [InlineData("""{"protocol":1,"action":"ready","handshakeId":"hs');alert(1);//"}""", null)]
+    public void Bridge_reads_only_safe_handshake_ids(string json, string? expected)
+    {
+        var message = BridgeMessageValidator.Validate(json);
+        Assert.Equal(expected, BridgeMessageValidator.ReadHandshakeId(message.Root));
+    }
+
+    [Fact]
+    public void Bridge_rejects_an_over_long_handshake_id()
+    {
+        var id = new string('a', BridgeMessageValidator.MaxHandshakeIdLength + 1);
+        var message = BridgeMessageValidator.Validate(
+            $$"""{"protocol":1,"action":"ready","handshakeId":"{{id}}"}""");
+        Assert.Null(BridgeMessageValidator.ReadHandshakeId(message.Root));
+    }
+
     [Theory]
     [InlineData("""{"protocol":2,"action":"ready"}""")]
     [InlineData("""{"protocol":1,"action":"rm -rf"}""")]
