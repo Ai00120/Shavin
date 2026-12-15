@@ -24,7 +24,7 @@
 - RP-04 بهبود یافته، اما تضمین کامل تراکنش تا مرحله ذخیره پایدار هنوز اثبات نشده است. تابع merge داده را در حافظه commit می‌کند و ذخیره‌سازی بعدی به‌صورت جداگانه زمان‌بندی می‌شود؛ شکست write لزوماً state حافظه را rollback نمی‌کند.
 - RP-03 و RP-05 همچنان از مهم‌ترین ریسک‌های یکپارچگی داده هستند.
 - محدودیت‌های یادآور، داده تعطیلات، iCalendar، امضای کد، مجوز پروژه، نصب/ارتقا و آزمون امنیتی مستقل همچنان باز هستند یا فقط مستند شده‌اند.
-- در زمان این بررسی، برای head فعلی PR شماره 2 هیچ GitHub Actions run یا status check قابل مشاهده نبود. بنابراین وضعیت CI را نمی‌توان موفق اعلام کرد.
+- اجرای GitHub Actions شماره 5 برای PR #2 انجام شده و شکست خورده است: Build و .NET tests موفق بوده‌اند، اما JavaScript tests با 69 pass و 1 fail متوقف شده‌اند. تست جدید transactional merge در خط 132 فایل `tests-js/storage.test.js` به‌دلیل `Missing expected exception` شکست خورده است. مراحل بعدی workflow اجرا نشده‌اند.
 - مخزن همچنان در وضعیت Developer Preview است؛ مستندات خود پروژه unsigned بودن بسته و اجرا نشدن مستقل Windows Runtime و Installer را اعلام می‌کنند.
 
 **حکم ممیزی:** برای ادامه توسعه و Preview مناسب؛ برای Stable Release هنوز توصیه نمی‌شود. ابتدا باید مانع RP-02 در PR رفع، RP-03 و RP-05 رسیدگی و آزمون‌های Windows/WebView2 و ذخیره‌سازی واقعی اجرا شوند.
@@ -46,8 +46,8 @@
 
 1. بررسی پایه Remote `main` در commit ذکرشده است؛ تغییرات محلی خارج از GitHub قابل مشاهده نیستند.
 2. شاخه PR به‌صورت جداگانه بررسی شده و نباید وضعیت آن با `main` یکی فرض شود.
-3. کد و evidence logs بررسی شدند، اما اجرای مستقل کامل همه تست‌ها در این بررسی انجام نشد.
-4. GitHub Actions برای head فعلی PR در زمان بررسی run/status قابل مشاهده‌ای برنگرداند.
+3. کد و evidence logs بررسی شدند؛ علاوه بر آن، خروجی واقعی GitHub Actions برای PR #2 و وضعیت job/stepها بررسی شد.
+4. اجرای workflow مربوط به PR #2 در run شماره 5 شکست خورده است؛ اجرای workflow مربوط به PR #3 هنگام آخرین بررسی هنوز در حال اجرا بود.
 5. اجرای تعاملی WPF/WebView2 روی Windows واقعی، آزمون نصب/ارتقا/Repair/Uninstall و آزمون Penetration انجام نشد.
 6. این گزارش ممیزی ایستا است و جایگزین ممیزی امنیتی مستقل یا آزمون میدانی نیست.
 
@@ -59,7 +59,7 @@
 | `fix/audit-p0-bridge-shutdown` | دو commit جلوتر از main هنگام بررسی؛ شامل تغییرات PR #2 |
 | `docs/master-roadmap-2026-12-14` | شاخه مستندات نقشه راه موجود است؛ محتوای آن در main ادغام نشده است |
 | `import/shavin-calendar-4.0-full` | شاخه واردسازی اولیه موجود است |
-| PR #2 | باز، Draft؛ mergeable از نظر تداخل Git؛ CI تأیید نشده |
+| PR #2 | باز، Draft؛ mergeable از نظر تداخل Git؛ آخرین workflow شکست‌خورده |
 | GitHub Releases | در endpoint بررسی‌شده release منتشرشده‌ای برنگشت |
 
 > mergeable بودن PR صرفاً وضعیت تعارض شاخه‌ها را توصیف می‌کند و به معنی موفقیت تست‌ها یا تأیید فنی نیست.
@@ -238,12 +238,16 @@ PR #2 پروتکل prepare/flush/ack را اضافه کرده است: میزبا
 
 ### شواهد ثبت‌شده در repository
 
+**وضعیت تازه CI برای PR #2:** GitHub Actions run شماره `49527640975` (run #5) با نتیجه `failure` پایان یافته است. مرحله Build موفق و مرحله .NET tests موفق بوده‌اند. مرحله JavaScript tests با 70 تست، 69 موفق و 1 ناموفق شکست خورده است. تست ناموفق `merge is transactional when a later incoming event fails normalization` در `tests-js/storage.test.js:132` است و خطای آن `AssertionError: Missing expected exception` است. به همین دلیل مراحل نصب وابستگی‌های JS، Browser integration، publish و ساخت Installer اجرا نشده‌اند. این شکست نشان می‌دهد regression test افزوده‌شده با ورودی فعلی exception مورد انتظار را تولید نمی‌کند؛ علت دقیق باید در تست و fixture اصلاح شود، نه اینکه نتیجه CI نادیده گرفته شود.
+
+در زمان بررسی تکمیلی، workflow مربوط به PR #3 با run شماره `49529617672` هنوز در حال اجرا بود؛ نتیجه نهایی آن در این نسخه از گزارش ادعا نمی‌شود.
+
 - `docs/evidence/js-tests.log`: خروجی خام شامل 69 تست، 69 pass و صفر fail.
 - `docs/TEST_REPORT_FA.md`: جدول خلاصه 69/69 را ذکر می‌کند، اما یک transcript پایین‌تر از همان سند عدد 68 tests و 68 pass نشان می‌دهد.
 - این اختلاف در مستندات باید با خروجی تازه runner رفع شود؛ فایل evidence فعلی نیز متعلق به build/commit قدیمی است و اجرای PR #2 را اثبات نمی‌کند.
 - گزارش .NET تعداد 23/23 را ذکر می‌کند؛ این عدد نیز باید با اجرای CI مربوط به head فعلی تأیید شود.
 - evidence مربوط به browser integration و host bridge، اجرای Mock/Chromium را توصیف می‌کند و جای WebView2 واقعی را نمی‌گیرد.
-- برای head فعلی PR #2 در زمان بررسی، workflow run و status check قابل مشاهده نبود.
+- برای PR #2 یک workflow اجرا شده و شکست خورده است؛ جزئیات failure در بالا ثبت شده است.
 
 ### تست‌های الزامی پیش از بستن PR #2
 
