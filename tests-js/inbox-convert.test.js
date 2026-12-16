@@ -361,7 +361,8 @@ test('the UI wiring exists and the conversion core stays pure', () => {
   assert.match(appJs, /applyInboxConversionToDocument\(this\.data, id/);
   assert.match(appJs, /confirm: true|convert: true/, 'the dialog is opened in convert mode');
   assert.match(reviewJs, /convert \? 'captureReviewConvertTitle'/, 'the dialog names the conversion');
-  assert.match(reviewJs, /convert\n\s*\? null/, 'the "to inbox" choice is hidden for a conversion');
+  // CRLF-tolerant: the Windows CI checkout reads the file with `\r\n`.
+  assert.match(reviewJs, /convert\s*\?\s*null/, 'the "to inbox" choice is hidden for a conversion');
 
   // No unsafe HTML, no network and no storage layer from the pure model.
   assert.doesNotMatch(coreJs, /innerHTML|outerHTML|document\.write|eval\(/);
