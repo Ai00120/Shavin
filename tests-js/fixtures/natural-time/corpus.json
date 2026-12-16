@@ -1,0 +1,1441 @@
+{
+  "version": 1,
+  "defaults": {
+    "now": "2026-12-16T06:30:00.000Z",
+    "timeZone": "Asia/Tehran"
+  },
+  "cases": [
+    {
+      "id": "tomorrow-morning",
+      "text": "فردا ساعت ۸ صبح جلسه با تیم",
+      "expect": {
+        "title": "جلسه با تیم",
+        "date": {
+          "value": "2026-12-17",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-17"
+          ]
+        },
+        "time": {
+          "value": "08:00",
+          "ambiguous": false,
+          "candidates": [
+            "08:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-17",
+          "time": "08:00",
+          "allDay": false,
+          "instant": "2026-12-17T04:30:00.000Z",
+          "status": "ok",
+          "instantCandidates": [
+            "2026-12-17T04:30:00.000Z"
+          ]
+        },
+        "issues": []
+      }
+    },
+    {
+      "id": "today-all-day",
+      "text": "امروز",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-16",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-16"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-16",
+          "time": null,
+          "allDay": true,
+          "instant": null,
+          "status": "ok",
+          "instantCandidates": []
+        },
+        "issues": [
+          "all-day-candidate"
+        ]
+      }
+    },
+    {
+      "id": "day-after-tomorrow",
+      "text": "پس‌فردا ساعت ۲۰:۳۰ شام",
+      "expect": {
+        "title": "شام",
+        "date": {
+          "value": "2026-12-18",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-18"
+          ]
+        },
+        "time": {
+          "value": "20:30",
+          "ambiguous": false,
+          "candidates": [
+            "20:30"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-18",
+          "time": "20:30",
+          "allDay": false,
+          "instant": "2026-12-18T17:00:00.000Z",
+          "status": "ok",
+          "instantCandidates": [
+            "2026-12-18T17:00:00.000Z"
+          ]
+        },
+        "issues": []
+      }
+    },
+    {
+      "id": "day-after-tomorrow-spaced",
+      "text": "پس از فردا ساعت ۹ صبح",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-18",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-18"
+          ]
+        },
+        "time": {
+          "value": "09:00",
+          "ambiguous": false,
+          "candidates": [
+            "09:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-18",
+          "time": "09:00",
+          "allDay": false,
+          "instant": "2026-12-18T05:30:00.000Z",
+          "status": "ok",
+          "instantCandidates": [
+            "2026-12-18T05:30:00.000Z"
+          ]
+        },
+        "issues": []
+      }
+    },
+    {
+      "id": "yesterday",
+      "text": "دیروز گزارش",
+      "expect": {
+        "title": "گزارش",
+        "date": {
+          "value": "2026-12-15",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-15"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-15",
+          "time": null,
+          "allDay": true,
+          "instant": null,
+          "status": "ok",
+          "instantCandidates": []
+        },
+        "issues": [
+          "all-day-candidate"
+        ]
+      }
+    },
+    {
+      "id": "day-before-yesterday",
+      "text": "پریروز",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-14",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-14"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-14",
+          "time": null,
+          "allDay": true,
+          "instant": null,
+          "status": "ok",
+          "instantCandidates": []
+        },
+        "issues": [
+          "all-day-candidate"
+        ]
+      }
+    },
+    {
+      "id": "weekday-bare-friday",
+      "text": "جمعه ناهار خانوادگی",
+      "expect": {
+        "title": "ناهار خانوادگی",
+        "date": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "2026-12-18",
+            "2026-12-11"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "all-day-candidate",
+          "date-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "weekday-next-friday",
+      "text": "جمعه آینده",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-18",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-18"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-18",
+          "time": null,
+          "allDay": true,
+          "instant": null,
+          "status": "ok",
+          "instantCandidates": []
+        },
+        "issues": [
+          "all-day-candidate"
+        ]
+      }
+    },
+    {
+      "id": "weekday-past-friday",
+      "text": "جمعه گذشته",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-11",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-11"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-11",
+          "time": null,
+          "allDay": true,
+          "instant": null,
+          "status": "ok",
+          "instantCandidates": []
+        },
+        "issues": [
+          "all-day-candidate"
+        ]
+      }
+    },
+    {
+      "id": "weekday-this-friday",
+      "text": "این جمعه",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-18",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-18"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-18",
+          "time": null,
+          "allDay": true,
+          "instant": null,
+          "status": "ok",
+          "instantCandidates": []
+        },
+        "issues": [
+          "all-day-candidate"
+        ]
+      }
+    },
+    {
+      "id": "weekday-bare-saturday",
+      "text": "شنبه",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "2026-12-19",
+            "2026-12-12"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "all-day-candidate",
+          "date-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "weekday-bare-sunday",
+      "text": "یکشنبه",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "2026-12-20",
+            "2026-12-13"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "all-day-candidate",
+          "date-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "weekday-bare-monday",
+      "text": "دوشنبه",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "2026-12-21",
+            "2026-12-14"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "all-day-candidate",
+          "date-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "weekday-bare-tuesday-zwnj",
+      "text": "سه‌شنبه",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "2026-12-22",
+            "2026-12-15"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "all-day-candidate",
+          "date-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "weekday-bare-wednesday",
+      "text": "چهارشنبه",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "2026-12-23",
+            "2026-12-09"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "all-day-candidate",
+          "date-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "weekday-bare-thursday-zwnj",
+      "text": "پنج‌شنبه",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "2026-12-17",
+            "2026-12-10"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "all-day-candidate",
+          "date-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "weekday-bare-adineh",
+      "text": "آدینه",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "2026-12-18",
+            "2026-12-11"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "all-day-candidate",
+          "date-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "weekday-next-thursday",
+      "text": "پنج‌شنبه بعد",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-17",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-17"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-17",
+          "time": null,
+          "allDay": true,
+          "instant": null,
+          "status": "ok",
+          "instantCandidates": []
+        },
+        "issues": [
+          "all-day-candidate"
+        ]
+      }
+    },
+    {
+      "id": "week-next",
+      "text": "هفته بعد سفر",
+      "expect": {
+        "title": "سفر",
+        "date": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "2026-12-19",
+            "2026-12-20",
+            "2026-12-21",
+            "2026-12-22",
+            "2026-12-23",
+            "2026-12-24",
+            "2026-12-25"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "all-day-candidate",
+          "date-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "week-next-zwnj",
+      "text": "هفته‌ی آینده",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "2026-12-19",
+            "2026-12-20",
+            "2026-12-21",
+            "2026-12-22",
+            "2026-12-23",
+            "2026-12-24",
+            "2026-12-25"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "all-day-candidate",
+          "date-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "week-previous",
+      "text": "هفته گذشته",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "2026-12-05",
+            "2026-12-06",
+            "2026-12-07",
+            "2026-12-08",
+            "2026-12-09",
+            "2026-12-10",
+            "2026-12-11"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "all-day-candidate",
+          "date-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "time-morning-meridiem",
+      "text": "ساعت ۸ صبح ورزش",
+      "expect": {
+        "title": "ورزش",
+        "date": null,
+        "time": {
+          "value": "08:00",
+          "ambiguous": false,
+          "candidates": [
+            "08:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "time-evening",
+      "text": "ساعت ۸ عصر شام",
+      "expect": {
+        "title": "شام",
+        "date": null,
+        "time": {
+          "value": "20:00",
+          "ambiguous": false,
+          "candidates": [
+            "20:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "time-night",
+      "text": "ساعت ۸ شب فیلم",
+      "expect": {
+        "title": "فیلم",
+        "date": null,
+        "time": {
+          "value": "20:00",
+          "ambiguous": false,
+          "candidates": [
+            "20:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "time-midnight",
+      "text": "ساعت ۱۲ شب بیدار",
+      "expect": {
+        "title": "بیدار",
+        "date": null,
+        "time": {
+          "value": "00:00",
+          "ambiguous": false,
+          "candidates": [
+            "00:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "time-noon",
+      "text": "ساعت ۱۲ ظهر ناهار",
+      "expect": {
+        "title": "ناهار",
+        "date": null,
+        "time": {
+          "value": "12:00",
+          "ambiguous": false,
+          "candidates": [
+            "12:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "time-noon-phrase",
+      "text": "ساعت ۲ بعد از ظهر",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": {
+          "value": "14:00",
+          "ambiguous": false,
+          "candidates": [
+            "14:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "time-bare-hour",
+      "text": "ساعت ۸ ورزش",
+      "expect": {
+        "title": "ورزش",
+        "date": null,
+        "time": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "08:00",
+            "20:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing",
+          "time-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "time-clock-ambiguous",
+      "text": "ساعت ۸:۳۰ جلسه",
+      "expect": {
+        "title": "جلسه",
+        "date": null,
+        "time": {
+          "value": null,
+          "ambiguous": true,
+          "candidates": [
+            "08:30",
+            "20:30"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing",
+          "time-ambiguous"
+        ]
+      }
+    },
+    {
+      "id": "time-clock-24h",
+      "text": "ساعت ۲۰:۳۰",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": {
+          "value": "20:30",
+          "ambiguous": false,
+          "candidates": [
+            "20:30"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "time-half",
+      "text": "ساعت ۸ و نیم صبح",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": {
+          "value": "08:30",
+          "ambiguous": false,
+          "candidates": [
+            "08:30"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "time-quarter",
+      "text": "ساعت ۸ و ربع صبح",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": {
+          "value": "08:15",
+          "ambiguous": false,
+          "candidates": [
+            "08:15"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "time-minutes",
+      "text": "ساعت ۸ و ۴۵ دقیقه صبح",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": {
+          "value": "08:45",
+          "ambiguous": false,
+          "candidates": [
+            "08:45"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "time-midnight-zero",
+      "text": "ساعت ۰ بامداد",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": {
+          "value": "00:00",
+          "ambiguous": false,
+          "candidates": [
+            "00:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "time-late",
+      "text": "ساعت ۲۳:۵۹",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": {
+          "value": "23:59",
+          "ambiguous": false,
+          "candidates": [
+            "23:59"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "time-leading-zero",
+      "text": "ساعت ۰۸:۰۵ صبح",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": {
+          "value": "08:05",
+          "ambiguous": false,
+          "candidates": [
+            "08:05"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "date-missing"
+        ]
+      }
+    },
+    {
+      "id": "reminder-half-hour",
+      "text": "نیم ساعت قبل",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": null,
+        "reminderMinutes": 30,
+        "start": null,
+        "issues": [
+          "reminder-needs-time"
+        ]
+      }
+    },
+    {
+      "id": "reminder-half-hour-zwnj",
+      "text": "نیم‌ساعت قبل",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": null,
+        "reminderMinutes": 30,
+        "start": null,
+        "issues": [
+          "reminder-needs-time"
+        ]
+      }
+    },
+    {
+      "id": "reminder-quarter",
+      "text": "ربع ساعت قبل",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": null,
+        "reminderMinutes": 15,
+        "start": null,
+        "issues": [
+          "reminder-needs-time"
+        ]
+      }
+    },
+    {
+      "id": "reminder-minutes",
+      "text": "۱۵ دقیقه قبل",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": null,
+        "reminderMinutes": 15,
+        "start": null,
+        "issues": [
+          "reminder-needs-time"
+        ]
+      }
+    },
+    {
+      "id": "reminder-hour",
+      "text": "یک ساعت قبل",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": null,
+        "reminderMinutes": 60,
+        "start": null,
+        "issues": [
+          "reminder-needs-time"
+        ]
+      }
+    },
+    {
+      "id": "reminder-two-hours",
+      "text": "۲ ساعت قبل",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": null,
+        "reminderMinutes": 120,
+        "start": null,
+        "issues": [
+          "reminder-needs-time"
+        ]
+      }
+    },
+    {
+      "id": "reminder-day",
+      "text": "۱ روز قبل",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": null,
+        "reminderMinutes": 1440,
+        "start": null,
+        "issues": [
+          "reminder-needs-time"
+        ]
+      }
+    },
+    {
+      "id": "reminder-with-event",
+      "text": "یادآور نیم ساعت قبل جلسه فردا ساعت ۹ صبح",
+      "expect": {
+        "title": "جلسه",
+        "date": {
+          "value": "2026-12-17",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-17"
+          ]
+        },
+        "time": {
+          "value": "09:00",
+          "ambiguous": false,
+          "candidates": [
+            "09:00"
+          ]
+        },
+        "reminderMinutes": 30,
+        "start": {
+          "date": "2026-12-17",
+          "time": "09:00",
+          "allDay": false,
+          "instant": "2026-12-17T05:30:00.000Z",
+          "status": "ok",
+          "instantCandidates": [
+            "2026-12-17T05:30:00.000Z"
+          ]
+        },
+        "issues": []
+      }
+    },
+    {
+      "id": "digits-persian",
+      "text": "فردا ساعت ۸ صبح",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-17",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-17"
+          ]
+        },
+        "time": {
+          "value": "08:00",
+          "ambiguous": false,
+          "candidates": [
+            "08:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-17",
+          "time": "08:00",
+          "allDay": false,
+          "instant": "2026-12-17T04:30:00.000Z",
+          "status": "ok",
+          "instantCandidates": [
+            "2026-12-17T04:30:00.000Z"
+          ]
+        },
+        "issues": []
+      }
+    },
+    {
+      "id": "digits-latin",
+      "text": "فردا ساعت 8 صبح",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-17",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-17"
+          ]
+        },
+        "time": {
+          "value": "08:00",
+          "ambiguous": false,
+          "candidates": [
+            "08:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-17",
+          "time": "08:00",
+          "allDay": false,
+          "instant": "2026-12-17T04:30:00.000Z",
+          "status": "ok",
+          "instantCandidates": [
+            "2026-12-17T04:30:00.000Z"
+          ]
+        },
+        "issues": []
+      }
+    },
+    {
+      "id": "digits-arabic-indic",
+      "text": "فردا ساعت ٨ صبح",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-17",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-17"
+          ]
+        },
+        "time": {
+          "value": "08:00",
+          "ambiguous": false,
+          "candidates": [
+            "08:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-17",
+          "time": "08:00",
+          "allDay": false,
+          "instant": "2026-12-17T04:30:00.000Z",
+          "status": "ok",
+          "instantCandidates": [
+            "2026-12-17T04:30:00.000Z"
+          ]
+        },
+        "issues": []
+      }
+    },
+    {
+      "id": "arabic-letters",
+      "text": "فردا ساعت ۸ صبح فيلم",
+      "expect": {
+        "title": "فيلم",
+        "date": {
+          "value": "2026-12-17",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-17"
+          ]
+        },
+        "time": {
+          "value": "08:00",
+          "ambiguous": false,
+          "candidates": [
+            "08:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-17",
+          "time": "08:00",
+          "allDay": false,
+          "instant": "2026-12-17T04:30:00.000Z",
+          "status": "ok",
+          "instantCandidates": [
+            "2026-12-17T04:30:00.000Z"
+          ]
+        },
+        "issues": []
+      }
+    },
+    {
+      "id": "plain-text",
+      "text": "خرید نان",
+      "expect": {
+        "title": "خرید نان",
+        "date": null,
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "no-date-or-time"
+        ]
+      }
+    },
+    {
+      "id": "empty",
+      "text": "",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "no-date-or-time"
+        ]
+      }
+    },
+    {
+      "id": "whitespace",
+      "text": "   ",
+      "expect": {
+        "title": null,
+        "date": null,
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "no-date-or-time"
+        ]
+      }
+    },
+    {
+      "id": "invalid-hour",
+      "text": "ساعت ۲۵ جلسه",
+      "expect": {
+        "title": "ساعت ۲۵ جلسه",
+        "date": null,
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "invalid-time",
+          "no-date-or-time"
+        ]
+      }
+    },
+    {
+      "id": "invalid-minute",
+      "text": "ساعت ۹:۹۹",
+      "expect": {
+        "title": "ساعت ۹:۹۹",
+        "date": null,
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "invalid-time",
+          "no-date-or-time"
+        ]
+      }
+    },
+    {
+      "id": "keyword-only",
+      "text": "ساعت",
+      "expect": {
+        "title": "ساعت",
+        "date": null,
+        "time": null,
+        "reminderMinutes": null,
+        "start": null,
+        "issues": [
+          "no-date-or-time"
+        ]
+      }
+    },
+    {
+      "id": "dst-gap-new-york",
+      "text": "فردا ساعت ۲:۳۰ صبح",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-03-08",
+          "ambiguous": false,
+          "candidates": [
+            "2026-03-08"
+          ]
+        },
+        "time": {
+          "value": "02:30",
+          "ambiguous": false,
+          "candidates": [
+            "02:30"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-03-08",
+          "time": "02:30",
+          "allDay": false,
+          "instant": "2026-03-08T07:30:00.000Z",
+          "status": "nonexistent",
+          "instantCandidates": [
+            "2026-03-08T07:30:00.000Z"
+          ]
+        },
+        "issues": [
+          "dst-gap"
+        ],
+        "now": "2026-03-07T12:00:00.000Z",
+        "timeZone": "America/New_York",
+        "referenceDate": "2026-03-07",
+        "referenceWeekday": 6
+      }
+    },
+    {
+      "id": "dst-overlap-new-york",
+      "text": "فردا ساعت ۱:۳۰ صبح",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-11-01",
+          "ambiguous": false,
+          "candidates": [
+            "2026-11-01"
+          ]
+        },
+        "time": {
+          "value": "01:30",
+          "ambiguous": false,
+          "candidates": [
+            "01:30"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-11-01",
+          "time": "01:30",
+          "allDay": false,
+          "instant": "2026-11-01T05:30:00.000Z",
+          "status": "ambiguous",
+          "instantCandidates": [
+            "2026-11-01T05:30:00.000Z",
+            "2026-11-01T06:30:00.000Z"
+          ]
+        },
+        "issues": [
+          "dst-overlap"
+        ],
+        "now": "2026-10-31T12:00:00.000Z",
+        "timeZone": "America/New_York",
+        "referenceDate": "2026-10-31",
+        "referenceWeekday": 6
+      }
+    },
+    {
+      "id": "tehran-fixed-offset",
+      "text": "فردا ساعت ۹ صبح",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-17",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-17"
+          ]
+        },
+        "time": {
+          "value": "09:00",
+          "ambiguous": false,
+          "candidates": [
+            "09:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-17",
+          "time": "09:00",
+          "allDay": false,
+          "instant": "2026-12-17T05:30:00.000Z",
+          "status": "ok",
+          "instantCandidates": [
+            "2026-12-17T05:30:00.000Z"
+          ]
+        },
+        "issues": []
+      }
+    },
+    {
+      "id": "utc-reference",
+      "text": "فردا ساعت ۹ صبح",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-17",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-17"
+          ]
+        },
+        "time": {
+          "value": "09:00",
+          "ambiguous": false,
+          "candidates": [
+            "09:00"
+          ]
+        },
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-17",
+          "time": "09:00",
+          "allDay": false,
+          "instant": "2026-12-17T09:00:00.000Z",
+          "status": "ok",
+          "instantCandidates": [
+            "2026-12-17T09:00:00.000Z"
+          ]
+        },
+        "issues": [],
+        "now": "2026-12-16T20:00:00.000Z",
+        "timeZone": "UTC",
+        "referenceDate": "2026-12-16",
+        "referenceWeekday": 3
+      }
+    },
+    {
+      "id": "reference-zone-crossing",
+      "text": "فردا",
+      "expect": {
+        "title": null,
+        "date": {
+          "value": "2026-12-18",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-18"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-18",
+          "time": null,
+          "allDay": true,
+          "instant": null,
+          "status": "ok",
+          "instantCandidates": []
+        },
+        "issues": [
+          "all-day-candidate"
+        ],
+        "now": "2026-12-16T21:00:00.000Z",
+        "timeZone": "Asia/Tehran",
+        "referenceDate": "2026-12-17",
+        "referenceWeekday": 4
+      }
+    },
+    {
+      "id": "title-emoji",
+      "text": "📅 فردا",
+      "expect": {
+        "title": "📅",
+        "date": {
+          "value": "2026-12-17",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-17"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-17",
+          "time": null,
+          "allDay": true,
+          "instant": null,
+          "status": "ok",
+          "instantCandidates": []
+        },
+        "issues": [
+          "all-day-candidate"
+        ]
+      }
+    },
+    {
+      "id": "title-punctuation",
+      "text": "فردا، جلسه",
+      "expect": {
+        "title": "جلسه",
+        "date": {
+          "value": "2026-12-17",
+          "ambiguous": false,
+          "candidates": [
+            "2026-12-17"
+          ]
+        },
+        "time": null,
+        "reminderMinutes": null,
+        "start": {
+          "date": "2026-12-17",
+          "time": null,
+          "allDay": true,
+          "instant": null,
+          "status": "ok",
+          "instantCandidates": []
+        },
+        "issues": [
+          "all-day-candidate"
+        ]
+      }
+    }
+  ]
+}
