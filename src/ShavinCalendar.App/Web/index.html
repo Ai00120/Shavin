@@ -34,6 +34,18 @@
         <button class="icon-btn" id="popupNext" type="button" title="ماه بعد" aria-label="ماه بعد">›</button>
       </div>
     </header>
+    <section id="capturePanel" class="capture-panel hidden" role="dialog" aria-labelledby="captureTitle">
+      <header class="capture-head">
+        <h2 id="captureTitle">ثبت سریع</h2>
+        <button class="icon-btn" id="captureClose" type="button" title="بستن" aria-label="بستن">×</button>
+      </header>
+      <p class="capture-hint" id="captureHint">هر چیزی را که نباید فراموش شود همین‌جا بنویس؛ مستقیم در صندوق ورودی ذخیره می‌شود.</p>
+      <textarea id="captureText" class="capture-input" rows="4" maxlength="2000" aria-label="ثبت سریع" placeholder="مثلاً: فردا ساعت ۱۰ زنگ به دکتر..."></textarea>
+      <div class="capture-foot">
+        <span id="captureState" class="muted" role="status" aria-live="polite"></span>
+        <button class="primary-btn" id="captureSave" type="button">ذخیره در صندوق ورودی</button>
+      </div>
+    </section>
     <div class="weekdays" id="popupWeekdays"></div>
     <div class="days-grid" id="popupGrid" role="grid" aria-label="روزهای ماه"></div>
     <section class="selected-summary" id="popupSummary" aria-live="polite"></section>
@@ -45,6 +57,7 @@
     </section>
     <footer class="popup-foot">
       <button class="primary-btn" id="popupFull" type="button">نمای کامل</button>
+      <button class="subtle-btn" id="popupCapture" type="button" title="ثبت سریع" aria-label="ثبت سریع">ثبت سریع</button>
       <button class="subtle-btn" id="popupAdd" type="button">افزودن رویداد</button>
       <button class="subtle-btn" id="popupSettings" type="button" title="تنظیمات" aria-label="تنظیمات">⚙</button>
     </footer>

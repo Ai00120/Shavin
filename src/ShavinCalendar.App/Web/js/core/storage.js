@@ -7,6 +7,7 @@ import { jalaliToISO, parseJalaliDateKey } from './jalali.js';
 import { normalizeEvent, normalizeTask, generateId } from './model.js';
 import { DEFAULT_CATEGORIES } from './model.js';
 import { normalizeInboxItem, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX } from './inbox.js';
+import { normalizeHotkeyGesture, HOTKEY_DEFAULT_GESTURE } from './hotkey.js';
 import { CALENDAR_IDS, WEEK_START_INDEX } from './calendar-system.js';
 import { HIJRI_PROVIDERS } from './hijri.js';
 import { HOLIDAY_CATEGORIES } from './holidays.js';
@@ -116,6 +117,10 @@ export function defaultPreferences(overrides = {}) {
     // inbox item: it keeps a half-typed capture alive across a reload or a
     // window close without turning every keystroke into a document record.
     inboxDraftText: '',
+    // Global quick-capture shortcut (P4-02). The default is documented in
+    // docs/HOTKEY_FA.md and mirrored in Core HotkeyGesture.cs.
+    quickCaptureEnabled: true,
+    quickCaptureHotkey: HOTKEY_DEFAULT_GESTURE,
     remindersEnabled: true,
     startupEnabled: false,
     notificationsEnabled: true,
@@ -218,6 +223,10 @@ const PREFERENCE_RULES = Object.freeze({
     return categories;
   },
   inboxDraftText: (value) => (typeof value === 'string' && value.length <= INBOX_RAW_TEXT_MAX ? value : undefined),
+  quickCaptureEnabled: isBoolean,
+  // A stored gesture is normalised to the canonical text the host logs; an
+  // unusable one falls back to the documented default instead of being kept.
+  quickCaptureHotkey: (value) => (typeof value === 'string' ? normalizeHotkeyGesture(value) ?? undefined : undefined),
   remindersEnabled: isBoolean,
   startupEnabled: isBoolean,
   notificationsEnabled: isBoolean,

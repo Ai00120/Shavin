@@ -20,6 +20,17 @@ public sealed class ValidationAndLoggingTests
     }
 
     [Fact]
+    public void Bridge_accepts_the_quick_capture_hotkey_actions()
+    {
+        foreach (var action in new[] { "quickCapture", "hotkey", "hotkeyState" })
+        {
+            var message = BridgeMessageValidator.Validate(
+                "{\"protocol\":1,\"action\":\"" + action + "\",\"enabled\":true,\"gesture\":\"Ctrl+Alt+S\"}");
+            Assert.Equal(action, message.Action);
+        }
+    }
+
+    [Fact]
     public void Bridge_accepts_a_ready_message_with_a_handshake_id()
     {
         var message = BridgeMessageValidator.Validate(
