@@ -11,7 +11,7 @@ import {
 } from './quick-menu.js';
 import {
   renderMonth, renderWeek, renderDay, renderYear, renderAgenda, renderNowNext, renderInbox,
-  renderActivity, renderActivityResults, activitySummaryText
+  renderActivity, renderActivityResults, activitySummaryText, renderFocus, focusClockText
 } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
 import { openInboxAttachmentsDialog } from './attachments.js';
@@ -60,6 +60,13 @@ import {
   applyReminderAction, normalizeReminderActionState
 } from '../core/reminders.js';
 import { buildReminderPlan, serializeReminderPlan } from '../core/reminder-plan.js';
+import {
+  startFocusSession, pauseFocusSession, resumeFocusSession, endFocusSession, touchFocusSession,
+  recoverFocusSession, appendFocusSession, focusElapsedMs, focusDayProgress, focusHistory,
+  shouldMuteNotification, normalizeTargetMinutes,
+  FOCUS_TARGET_MINUTES_DEFAULT, FOCUS_TARGET_MINUTES_MIN, FOCUS_TARGET_MINUTES_MAX,
+  FOCUS_HEARTBEAT_MS
+} from '../core/focus.js';
 import { createReminderTray } from './reminder-actions.js';
 
 export class ShavinApp {
@@ -148,6 +155,13 @@ export class ShavinApp {
     this._notificationCapability = null;
     this._notificationBlockedShown = false;
     this._lastReminderPlanKey = null;
+    // Focus session (P5-05): `focusNow()` is the one clock seam, so a test can
+    // drive a whole session without waiting in real time. The deferred counter
+    // is per session and never stored.
+    this._focusTicker = null;
+    this._focusIdeas = 0;
+    this._focusMutedKeys = new Set();
+    this._focusStaleNotice = false;
   }
 
   async init() {
@@ -179,8 +193,10 @@ export class ShavinApp {
     this.syncViewToSelection();
     this.syncHoverSettings();
     this.applyPin(this.prefs.popupPinSticky ? 'sticky' : 'none');
+    this.applyFocusRecovery();
     this.refresh();
     this.startClock();
+    this.startFocusTicker();
     this.startReminders();
     const startup = await bridge.startupState();
     if (startup.ok) this.data.preferences.startupEnabled = Boolean(startup.enabled);
@@ -389,7 +405,7 @@ export class ShavinApp {
   }
 
   setView(mode) {
-    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history'].includes(mode)) return;
+    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus'].includes(mode)) return;
     this.viewMode = mode;
     if (mode === 'week' || mode === 'day') this.syncViewToSelection();
     this.refresh();
@@ -403,9 +419,10 @@ export class ShavinApp {
   }
 
   navigate(delta) {
-    // "Now & Next" is always relative to the current instant and the inbox is a
-    // flat list, so neither has a period to page through.
-    if (this.viewMode === 'nownext' || this.viewMode === 'inbox') return;
+    // "Now & Next" is always relative to the current instant, the inbox is a
+    // flat list and the focus page is a session, so none of them has a period
+    // to page through.
+    if (this.viewMode === 'nownext' || this.viewMode === 'inbox' || this.viewMode === 'focus') return;
     if (this.viewMode === 'history') {
       // One step is one whole range, and the range never runs past today: the
       // future is not history.
@@ -590,6 +607,13 @@ export class ShavinApp {
         // Commit a pending note edit first; it schedules a save of the latest state.
         this._noteDebounced.flush();
         this._saveDebounced.cancel();
+        // A running session writes one last heartbeat at the shutdown instant,
+        // so the recovery policy never loses the last heartbeat interval.
+        const focusSession = this.focusActive;
+        if (focusSession?.state === 'running') {
+          this.data.focus.active = touchFocusSession(focusSession, this.focusNow());
+          this._dirty = true;
+        }
         if (!this._dirty) return true;
         const result = await this.persist();
         return result?.ok === true;
@@ -984,6 +1008,9 @@ export class ShavinApp {
     this.data = upgradeData(data);
     this._readOnlyReason = this.data.meta?.readOnlyReason || null;
     this.syncInboxDraftFromDocument();
+    // An imported or restored document may carry an open session; the same
+    // restart policy decides whether it is resumed or closed as stale.
+    this.applyFocusRecovery();
     this.rebuildSystems();
     this.applyDocumentPreferences();
     this.invalidate();
@@ -1380,6 +1407,17 @@ export class ShavinApp {
     const month = byId('dockMonth');
     const clock = byId('dockClock');
     if (!day) return;
+    // Focus is visible on the dock itself: the ring is a body attribute so the
+    // orb keeps its size, and the accessible name carries the session state.
+    const focusSession = this.focusActive;
+    document.body.dataset.focus = focusSession ? focusSession.state : 'idle';
+    const dockButton = byId('dockBtn');
+    if (dockButton) {
+      const base = this.t('openCalendar');
+      dockButton.setAttribute('aria-label', focusSession
+        ? `${base} · ${this.t(focusSession.state === 'running' ? 'focusStateRunning' : 'focusStatePaused')}`
+        : base);
+    }
     const parts = this.dateParts(this.todayISO);
     day.textContent = this.localize(parts.day);
     month.textContent = this.system.monthName(parts.month, this.locale);
@@ -1474,7 +1512,7 @@ export class ShavinApp {
   // Shared, validated capture path for the inbox composer and the quick capture
   // panel (P4-02): one place decides about read-only documents, the text bound
   // and the item cap, so both surfaces behave identically.
-  captureInboxText(rawText, kind = INBOX_DEFAULT_KIND) {
+  createInboxEntry(rawText, kind = INBOX_DEFAULT_KIND) {
     if (this._readOnlyReason) {
       showToast(this.t('inboxReadOnly'), 'error');
       return null;
@@ -1500,11 +1538,245 @@ export class ShavinApp {
       return null;
     }
     this.data.inbox.push(item);
+    this.scheduleSave();
+    return item;
+  }
+
+  captureInboxText(rawText, kind = INBOX_DEFAULT_KIND) {
+    const item = this.createInboxEntry(rawText, kind);
+    if (!item) return null;
     this._inboxDraft = { text: '', kind: INBOX_DEFAULT_KIND };
     this.prefs.inboxDraftText = '';
-    this.scheduleSave();
     this.refresh();
     return item;
+  }
+
+  // ---------- focus session (P5-05 / FOC-01, FOC-02) ----------
+  // The clock seam: every focus calculation takes this instant, so a test can
+  // move time forward without sleeping.
+  focusNow() {
+    return Date.now();
+  }
+
+  get focusActive() {
+    return this.data.focus?.active || null;
+  }
+
+  get focusTargetMinutes() {
+    const stored = this.data.focus?.targetMinutes;
+    return normalizeTargetMinutes(stored) ?? FOCUS_TARGET_MINUTES_DEFAULT;
+  }
+
+  get focusDndEnabled() {
+    return this.prefs.focusDndEnabled !== false;
+  }
+
+  get focusStaleNotice() {
+    return this._focusStaleNotice;
+  }
+
+  focusElapsed(now = this.focusNow()) {
+    return focusElapsedMs(this.focusActive, now);
+  }
+
+  focusDayProgress() {
+    return focusDayProgress(this.data.focus, {
+      date: this.localTodayISO(),
+      timeZoneId: this.prefs.timeZoneId,
+      now: this.focusNow()
+    });
+  }
+
+  focusHistory() {
+    const history = focusHistory(this.data.focus, { timeZoneId: this.prefs.timeZoneId });
+    // History rows show the wall clock of the reference zone, not the machine's
+    // local time, so a session means the same thing after a time-zone change.
+    const clock = (iso) => {
+      const instant = new Date(iso);
+      return Number.isFinite(instant.getTime()) ? wallParts(instant, this.prefs.timeZoneId).time : '';
+    };
+    return {
+      ...history,
+      days: history.days.map((day) => ({
+        ...day,
+        sessions: day.sessions.map((session) => ({
+          ...session,
+          startClock: clock(session.startedAt),
+          endClock: clock(session.endedAt)
+        }))
+      }))
+    };
+  }
+
+  focusTargetText() {
+    const progress = this.focusDayProgress();
+    const done = this.localize(Math.floor(progress.totalMs / 60000));
+    const target = this.localize(progress.targetMinutes);
+    const base = this.t('focusTargetProgress', { done, target });
+    return progress.ratio >= 1 ? `${base} · ${this.t('focusTargetReached')}` : base;
+  }
+
+  focusDndStateText() {
+    if (!this.focusDndEnabled) return this.t('focusDndOff');
+    if (!this.focusActive) return this.t('focusDndIdle');
+    return this.t('focusDndActive', { n: this.localize(this._focusMutedKeys.size) });
+  }
+
+  focusIdeaCountText() {
+    return this.t('focusIdeaCount', { n: this.localize(this._focusIdeas) });
+  }
+
+  /**
+   * Restart/crash recovery.  The stored session comes back paused at its last
+   * heartbeat (or is closed as stale), so downtime is never counted as focus
+   * time.  Returns the recovery result for tests and diagnostics.
+   */
+  applyFocusRecovery(now = this.focusNow()) {
+    const result = recoverFocusSession(this.data.focus?.active, { now });
+    this._focusStaleNotice = result.reason === 'stale';
+    if (result.reason === 'none') return result;
+    this.data.focus.active = result.active;
+    if (result.ended) this.data.focus = appendFocusSession(this.data.focus, result.ended);
+    if (result.reason === 'stale') showToast(this.t('focusRecoveredStale'), 'warning');
+    return result;
+  }
+
+  focusStart() {
+    if (this._readOnlyReason) {
+      showToast(this.t('focusReadOnly'), 'error');
+      return null;
+    }
+    if (this.focusActive) return this.focusActive;
+    const session = startFocusSession({ now: this.focusNow(), targetMinutes: this.focusTargetMinutes });
+    this.data.focus.active = session;
+    this._focusIdeas = 0;
+    this._focusMutedKeys = new Set();
+    this._focusStaleNotice = false;
+    this.persist();
+    this.refresh();
+    showToast(this.t('focusStarted'), 'success');
+    return session;
+  }
+
+  focusPause() {
+    const next = pauseFocusSession(this.focusActive, this.focusNow());
+    if (!next || next === this.focusActive) return null;
+    this.data.focus.active = next;
+    this.persist();
+    this.refresh();
+    return next;
+  }
+
+  focusResume() {
+    const next = resumeFocusSession(this.focusActive, this.focusNow());
+    if (!next || next === this.focusActive) return null;
+    this.data.focus.active = next;
+    this.persist();
+    this.refresh();
+    return next;
+  }
+
+  focusEnd() {
+    const session = this.focusActive;
+    if (!session) {
+      showToast(this.t('focusNoSession'));
+      return null;
+    }
+    const record = endFocusSession(session, { now: this.focusNow(), reason: 'ended' });
+    this.data.focus = appendFocusSession(this.data.focus, record);
+    this.data.focus.active = null;
+    this.persist();
+    this.refresh();
+    showToast(this.t('focusEnded'), 'success');
+    // Focus DND only defers reminders: ending the session delivers what is due.
+    void this.runReminderCheck().catch(() => {});
+    return record;
+  }
+
+  setFocusTarget(minutes) {
+    const normalized = normalizeTargetMinutes(Number(minutes));
+    if (!normalized) {
+      showToast(this.t('focusTargetHint', {
+        min: this.localize(FOCUS_TARGET_MINUTES_MIN),
+        max: this.localize(FOCUS_TARGET_MINUTES_MAX)
+      }), 'error');
+      this.refresh();
+      return null;
+    }
+    if (this._readOnlyReason) {
+      showToast(this.t('focusReadOnly'), 'error');
+      return null;
+    }
+    if (this.data.focus.targetMinutes === normalized) return normalized;
+    this.data.focus.targetMinutes = normalized;
+    this.scheduleSave();
+    this.refresh();
+    return normalized;
+  }
+
+  setFocusDnd(enabled) {
+    this.updatePrefs({ focusDndEnabled: Boolean(enabled) });
+    this.refresh();
+  }
+
+  /**
+   * Idea capture inside the focus page: the same validated inbox path, but the
+   * stage is not re-rendered, so the session, the caret and the half-typed text
+   * all stay where they are.  No modal is opened.
+   */
+  captureFocusIdea(rawText) {
+    const item = this.createInboxEntry(rawText, 'idea');
+    if (!item) return null;
+    this._focusIdeas += 1;
+    const count = byId('focusIdeaCount');
+    if (count) count.textContent = this.focusIdeaCountText();
+    const input = byId('focusIdeaText');
+    if (input) {
+      input.value = '';
+      input.focus();
+    }
+    const status = byId('focusIdeaState');
+    if (status) status.textContent = this.t('focusIdeaSaved');
+    showToast(this.t('focusIdeaSaved'), 'success');
+    return item;
+  }
+
+  startFocusTicker() {
+    if (this._focusTicker) return;
+    this.focusTick();
+    this._focusTicker = setInterval(() => this.focusTick(), 1000);
+  }
+
+  // One tick: repaint the live numbers and write a heartbeat, never a re-render.
+  focusTick(now = this.focusNow()) {
+    const session = this.focusActive;
+    if (this.viewMode === 'focus' && this._mode === 'full') {
+      const timer = byId('focusTimer');
+      if (timer) {
+        const clock = timer.querySelector('.focus-clock') || timer;
+        clock.textContent = focusClockText(this, focusElapsedMs(session, now));
+      }
+      const targetText = byId('focusTargetText');
+      if (targetText) targetText.textContent = this.focusTargetText();
+      const bar = byId('focusProgressBar');
+      if (bar) {
+        const progress = this.focusDayProgress();
+        bar.setAttribute('aria-valuenow', String(Math.min(progress.targetMinutes, Math.round(progress.totalMs / 60000))));
+        const fill = bar.firstElementChild;
+        if (fill) fill.style.width = `${Math.min(100, Math.max(0, progress.ratio * 100))}%`;
+      }
+    }
+    if (!session || session.state !== 'running') return;
+    const lastSeen = Date.parse(session.lastSeenAt || session.startedAt);
+    if (!Number.isFinite(lastSeen) || now - lastSeen >= FOCUS_HEARTBEAT_MS) {
+      this.data.focus.active = touchFocusSession(session, now);
+      this.scheduleSave();
+    }
+  }
+
+  openFocus() {
+    this.setView('focus');
+    bridge.mode('full');
   }
 
   deleteInboxItem(id) {
@@ -2060,6 +2332,7 @@ export class ShavinApp {
     else if (this.viewMode === 'nownext') content = renderNowNext(this);
     else if (this.viewMode === 'inbox') content = renderInbox(this);
     else if (this.viewMode === 'history') content = renderActivity(this);
+    else if (this.viewMode === 'focus') content = renderFocus(this);
     else content = renderAgenda(this);
     replace(stage, content);
 
@@ -2076,7 +2349,9 @@ export class ShavinApp {
               ? this.t('inbox')
               : this.viewMode === 'history'
                 ? this.t('history')
-                : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
+                : this.viewMode === 'focus'
+                  ? this.t('focus')
+                  : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
     byId('periodLabel').textContent = label;
     byId('todayBtn').textContent = this.t('today');
     byId('fullAddEvent').textContent = `+ ${this.t('addEvent')}`;
@@ -2379,6 +2654,15 @@ export class ShavinApp {
       timeZoneId: this.prefs.timeZoneId
     });
     if (!fireState.due) return false;
+    // Focus DND (P5-05 / AC-4): only the defined reminder delivery is muted,
+    // and it is deferred rather than dropped - the fire key is not recorded, so
+    // the same reminder is delivered as soon as the session ends.
+    if (shouldMuteNotification('reminder', { session: this.focusActive, dndEnabled: this.focusDndEnabled })) {
+      this._focusMutedKeys.add(key);
+      const stateLine = byId('focusDndState');
+      if (stateLine) stateLine.textContent = this.focusDndStateText();
+      return false;
+    }
     const fireKey = reminderFireKey(key, entry);
     if (this._fired.has(fireKey)) return false;
     this._fired.add(fireKey);
@@ -2599,6 +2883,7 @@ export class ShavinApp {
     click('popupClose', () => this.dismissPopup());
     click('popupPin', () => this.cyclePin());
     click('popupNowNext', () => this.openNowNext());
+    click('popupFocus', () => this.openFocus());
     click('popupPrev', () => this.navigate(-1));
     click('popupNext', () => this.navigate(1));
     click('popupFull', () => bridge.mode('full'));
@@ -2689,7 +2974,7 @@ export class ShavinApp {
       else if (event.key === 'PageDown') this.navigate(1);
       else if (event.key === 'ArrowDown') this.select(addDaysToISO(this.selectedISO, 7));
       else if (event.key === 'ArrowUp') this.select(addDaysToISO(this.selectedISO, -7));
-      else if (/^[1-8]$/.test(event.key)) this.setView(['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history'][Number(event.key) - 1]);
+      else if (/^[1-9]$/.test(event.key)) this.setView(['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus'][Number(event.key) - 1]);
     });
 
     window.addEventListener('online', () => {});

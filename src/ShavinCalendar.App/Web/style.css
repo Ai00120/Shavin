@@ -621,3 +621,50 @@ body[data-theme="light"] .attachment-item{background:rgba(30,60,110,.05)}
 .attachment-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:10px;max-width:100%}
 .attachment-chip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}
 .attachment-chip-kind{color:var(--accent);font-size:9px}
+
+/* ---------- Focus session (P5-05) ---------- */
+/* The dock ring is drawn with a shadow so the orb keeps its declared size. */
+body[data-focus="running"] .dock-orb{box-shadow:0 0 0 3px var(--gold),0 12px 30px rgba(20,60,150,.45),inset 0 1px 0 rgba(255,255,255,.4)}
+body[data-focus="paused"] .dock-orb{box-shadow:0 0 0 3px var(--orange),0 12px 30px rgba(20,60,150,.45),inset 0 1px 0 rgba(255,255,255,.4)}
+.focus-view{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow:auto;padding-inline-end:4px;scrollbar-gutter:stable}
+.focus-head{display:flex;flex-direction:column;gap:2px}
+.focus-title{margin:0;font-size:15px;font-weight:600}
+.focus-intro{margin:0;font-size:11px;line-height:1.8}
+.focus-recovery{margin:0;padding:7px 12px;border-radius:12px;border:1px dashed var(--gold);background:var(--surface);font-size:11px;line-height:1.8}
+.focus-card{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:var(--radius);border:1px solid var(--line);background:var(--glass-strong)}
+body[data-theme="light"] .focus-card{background:rgba(255,255,255,.72)}
+.focus-card-head{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.focus-kicker{font-size:10.5px;letter-spacing:.4px;color:var(--muted);text-transform:uppercase}
+.focus-section-title{margin:0;font-size:11px;font-weight:600;color:var(--gold)}
+.focus-state{font-size:10px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.focus-state.running{color:var(--gold);border-color:rgba(243,194,101,.5)}
+.focus-state.paused{color:var(--orange);border-color:rgba(255,179,92,.5)}
+.focus-timer{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+.focus-clock{display:inline-block;unicode-bidi:isolate;direction:ltr;letter-spacing:.5px}
+.focus-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.focus-dnd-state{margin:0;font-size:10.5px;line-height:1.7}
+.focus-target-input{width:88px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.18);color:var(--text);font:inherit;font-size:12px;padding:5px 8px}
+body[data-theme="light"] .focus-target-input{background:#fff}
+.focus-target-input:focus{outline:none;box-shadow:var(--focus);border-color:var(--line-strong)}
+.focus-progress-bar{position:relative;height:8px;border-radius:999px;background:rgba(255,255,255,.09);overflow:hidden}
+.focus-progress-fill{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .3s ease}
+.focus-progress-fill.complete{background:linear-gradient(90deg,var(--green),var(--accent))}
+.focus-target-text{margin:0;font-size:11px;font-variant-numeric:tabular-nums}
+.focus-hint{margin:0;font-size:10px;line-height:1.75}
+.focus-dnd-label{display:flex;align-items:center;gap:7px;font-size:11.5px;cursor:pointer}
+.focus-dnd-label input{width:16px;height:16px;accent-color:var(--accent)}
+.focus-idea-input{width:100%;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.18);color:var(--text);font:inherit;font-size:12px;padding:8px 10px;resize:vertical;line-height:1.8}
+body[data-theme="light"] .focus-idea-input{background:#fff}
+.focus-idea-input:focus{outline:none;box-shadow:var(--focus);border-color:var(--line-strong)}
+.focus-idea-foot{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.focus-idea-count{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.focus-history{display:flex;flex-direction:column;gap:8px}
+.focus-history-day{display:flex;flex-direction:column;gap:5px}
+.focus-history-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-block:3px;font-size:11px}
+.focus-history-total{margin-inline-start:auto;display:inline-block;unicode-bidi:isolate;font-variant-numeric:tabular-nums;color:var(--muted)}
+.focus-history-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.focus-history-item{display:flex;align-items:baseline;gap:10px;padding:5px 9px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:10.5px}
+.focus-history-duration{display:inline-block;unicode-bidi:isolate;font-variant-numeric:tabular-nums;font-weight:600}
+.focus-history-meta{color:var(--muted);font-variant-numeric:tabular-nums}
+.focus-history-reason{margin-inline-start:auto;color:var(--orange);font-size:9.5px}
+.focus-empty{margin:0;font-size:11px}

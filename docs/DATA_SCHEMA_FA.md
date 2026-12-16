@@ -17,6 +17,7 @@
   "tasks": [],
   "notes": {},
   "inbox": [],
+  "focus": { "targetMinutes": 120, "sessions": [], "active": null },
   "holidays": { "userOverrides": {}, "disabledDatasets": [] },
   "meta": {}
 }
@@ -32,8 +33,9 @@
 | `tasks` | array | وظایف مستقل از رویداد. |
 | `notes` | object | کلید `YYYY/MM/DD` جلالی، مقدار متن. |
 | `inbox` | array | صندوق ورودی: متن خام و آیتم ناقص. بخش افزودنی و اختیاری است؛ سندی که این کلید را ندارد با `[]` بارگذاری می‌شود. |
+| `focus` | object | جلسه‌ی تمرکز (P5-05): هدف روزانه، تاریخچه‌ی جلسه‌های بسته‌شده و جلسه‌ی باز. بخش افزودنی و اختیاری است؛ سندی که این کلید را ندارد با پیش‌فرض بارگذاری می‌شود. |
 | `holidays` | object | override کاربر و datasetهای غیرفعال. |
-| `meta` | object | زمان ساخت/به‌روزرسانی، نسخه مهاجرت، `firedReminders`، خطاهای مهاجرت، `invalidEvents`/`invalidTasks`/`invalidInboxItems`. |
+| `meta` | object | زمان ساخت/به‌روزرسانی، نسخه مهاجرت، `firedReminders`، خطاهای مهاجرت، `invalidEvents`/`invalidTasks`/`invalidInboxItems`/`invalidFocusSessions`. |
 
 ## رویداد
 
@@ -146,6 +148,33 @@
 - ورودی غیرقابل‌بازیابی (غیر‌شیء، متن بیش از سقف) در `meta.invalidInboxItems` با `raw` و `reason` قرنطینه می‌شود؛ بقیه‌ی سند سالم می‌ماند.
 - `preferences.inboxDraftText` متن نیمه‌کاره‌ی کادر ورودی است (حداکثر ۲۰۰۰ نویسه، پیش‌فرض خالی)؛ این یک بافر است، نه آیتم.
 
+## تمرکز
+
+```json
+{
+  "targetMinutes": 120,
+  "sessions": [
+    {
+      "id": "focus_...",
+      "startedAt": "2026-12-16T08:00:00.000Z",
+      "endedAt": "2026-12-16T08:45:00.000Z",
+      "elapsedMs": 2400000,
+      "targetMinutes": 120,
+      "pauses": 1,
+      "endReason": "ended"
+    }
+  ],
+  "active": null
+}
+```
+
+- `targetMinutes` بین ۵ و ۷۲۰ دقیقه؛ مقدار خارج از بازه یا نامعتبر به پیش‌فرض ۱۲۰ برمی‌گردد.
+- `sessions` فقط جلسه‌های **بسته‌شده** را نگه می‌دارد (حداکثر ۵۰۰ مورد، جدیدترین در انتها). `elapsedMs` زمان واقعی تمرکز است و زمان pause در آن نیست.
+- `active` جلسه‌ی باز است یا `null`. فیلدهای آن: `state` (`running|paused`)، `startedAt`، `lastResumedAt`، `lastSeenAt` (heartbeat ۳۰ ثانیه‌ای برای recovery)، `accumulatedMs`، `pauses`، `targetMinutes`، `recovered`.
+- `endReason` یکی از `ended` (پایان دستی) یا `stale` (جلسه‌ی رهاشده پس از restart). سیاست recovery در `docs/FOCUS_MODE_FA.md` است.
+- این بخش هیچ ارجاعی به رویداد/کار ذخیره نمی‌کند و اعلان‌ها را جایی ثبت نمی‌کند؛ DND فقط تحویل یادآور را به تعویق می‌اندازد و دفتر `meta.firedReminders` دست‌نخورده می‌ماند.
+- `preferences.focusDndEnabled` (پیش‌فرض `true`) تنها کلید تنظیمات این قابلیت است.
+
 ## اعتبارسنجی
 
 - `schemaVersion=3`.
@@ -155,4 +184,5 @@
 - UID تکراری در ورودی گزارش می‌شود و id جدید می‌گیرد.
 - داده معتبر ولی ناقص با مقادیر پیش‌فرض نرمال می‌شود؛ رکورد غیرقابل‌بازیابی در `meta.invalidEvents` نگه داشته می‌شود.
 - `inbox` اختیاری است؛ اگر وجود داشته باشد باید آرایه باشد. آیتم خراب کل سند را رد نمی‌کند و در `meta.invalidInboxItems` قرنطینه می‌شود.
+- `focus` اختیاری است؛ اگر وجود داشته باشد باید شیء باشد (`targetMinutes` عدد، `sessions` آرایه، `active` شیء یا `null`). جلسه‌ی خراب در `meta.invalidFocusSessions` قرنطینه می‌شود و هرگز تایمر جعلی نمی‌سازد.
 - سقف ۵ مگابایت canonical قبل از نوشتن و هنگام خواندن بررسی می‌شود؛ فایل قدیمی Pretty/Escaped تا ۲۰ مگابایت خوانده و پس از تبدیل به شکل canonical دوباره سنجیده می‌شود.

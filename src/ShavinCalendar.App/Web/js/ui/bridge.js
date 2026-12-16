@@ -117,6 +117,7 @@ function invalidInitialPayloadReason(data) {
   if (data.notes !== undefined && (!data.notes || typeof data.notes !== 'object' || Array.isArray(data.notes))) return 'payload-notes';
   if (!data.events || typeof data.events !== 'object') return 'payload-events';
   if (data.tasks !== undefined && !Array.isArray(data.tasks)) return 'payload-tasks';
+  if (data.focus !== undefined && (!data.focus || typeof data.focus !== 'object' || Array.isArray(data.focus))) return 'payload-focus';
   return null;
 }
 

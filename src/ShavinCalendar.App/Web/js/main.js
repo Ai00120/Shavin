@@ -16,6 +16,11 @@ import {
 } from './core/reminders.js';
 import { buildReminderPlan, serializeReminderPlan } from './core/reminder-plan.js';
 import {
+  startFocusSession, pauseFocusSession, resumeFocusSession, endFocusSession, touchFocusSession,
+  focusElapsedMs, recoverFocusSession, appendFocusSession, focusDayProgress, focusHistory,
+  normalizeFocusDocument, shouldMuteNotification, focusClockParts
+} from './core/focus.js';
+import {
   detachTaskDependencies, findTaskDependencyCycles, isRepeatedlyPostponed, taskPostponeStats,
   taskWorkState, validateTaskDependencyGraph, wouldCreateTaskDependencyCycle
 } from './core/task-graph.js';
@@ -34,7 +39,10 @@ window.ShavinCore = {
   taskWorkState, validateTaskDependencyGraph, wouldCreateTaskDependencyCycle,
   reminderKey, reminderFireState, reminderFireKey, reminderActionToken,
   applyReminderAction, normalizeReminderActionState,
-  buildReminderPlan, serializeReminderPlan
+  buildReminderPlan, serializeReminderPlan,
+  startFocusSession, pauseFocusSession, resumeFocusSession, endFocusSession, touchFocusSession,
+  focusElapsedMs, recoverFocusSession, appendFocusSession, focusDayProgress, focusHistory,
+  normalizeFocusDocument, shouldMuteNotification, focusClockParts
 };
 
 app.init().catch((error) => {

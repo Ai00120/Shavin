@@ -18,6 +18,9 @@ import {
   normalizeRepeatPolicy, normalizeQuietHours, normalizeReminderActionState,
   REMINDER_REPEAT_POLICY_DEFAULTS, REMINDER_QUIET_HOURS_DEFAULTS
 } from './reminders.js';
+// Focus sessions (P5-05) are an additive, optional document section: the
+// schema stays v3 and a document written before it existed loads with defaults.
+import { createFocusDocument, normalizeFocusDocument } from './focus.js';
 import { CALENDAR_IDS, WEEK_START_INDEX } from './calendar-system.js';
 import { HIJRI_PROVIDERS } from './hijri.js';
 import { HOLIDAY_CATEGORIES } from './holidays.js';
@@ -142,6 +145,10 @@ export function defaultPreferences(overrides = {}) {
     // is a single delivery, which is what every reminder did before it existed.
     reminderRepeatPolicy: { ...REMINDER_REPEAT_POLICY_DEFAULTS },
     reminderQuietHours: { ...REMINDER_QUIET_HOURS_DEFAULTS },
+    // Focus DND (P5-05): while a session is open, the defined reminder
+    // deliveries are deferred instead of shown.  On by default; turning it off
+    // keeps every notification exactly as before.
+    focusDndEnabled: true,
     startupEnabled: false,
     notificationsEnabled: true,
     reducedMotion: false,
@@ -253,6 +260,7 @@ const PREFERENCE_RULES = Object.freeze({
   remindersEnabled: isBoolean,
   reminderRepeatPolicy: normalizeRepeatPolicy,
   reminderQuietHours: normalizeQuietHours,
+  focusDndEnabled: isBoolean,
   startupEnabled: isBoolean,
   notificationsEnabled: isBoolean,
   reducedMotion: isBoolean,
@@ -319,6 +327,9 @@ export function createDefaultData(overrides = {}) {
     // a document without it normalises to an empty list, so no migration and
     // no schema version bump is needed.
     inbox: [],
+    // Focus sessions (P5-05): the daily target, the closed sessions and the one
+    // open session.  Additive and optional like the inbox, so v3 stays v3.
+    focus: createFocusDocument(),
     notes: {},
     holidays: { userOverrides: {}, disabledDatasets: [] },
     meta: { createdAt: now, updatedAt: now }
@@ -496,6 +507,10 @@ function normalizeV3(input, context = {}) {
     }
   }
   data.holidays = isObject(input.holidays) ? { ...input.holidays } : { userOverrides: {}, disabledDatasets: [] };
+  // Focus sessions are normalised entry by entry; a damaged session is kept in
+  // `meta.invalidFocusSessions` for diagnostics instead of blocking startup.
+  const focusResult = normalizeFocusDocument(input.focus);
+  data.focus = focusResult.focus;
   data.meta = { ...createDefaultData().meta, ...(isObject(input.meta) ? input.meta : {}), updatedAt: new Date().toISOString() };
   // Reminder action state is runtime state, not a record field: a damaged map
   // is repaired entry by entry instead of blocking startup, and the reminder
@@ -505,6 +520,7 @@ function normalizeV3(input, context = {}) {
   }
   if (invalidEvents.length) data.meta.invalidEvents = invalidEvents;
   if (invalidInbox.length) data.meta.invalidInboxItems = invalidInbox;
+  if (focusResult.invalid.length) data.meta.invalidFocusSessions = focusResult.invalid;
   const issues = describePreferenceIssues(input.preferences);
   if (issues.invalid.length || issues.unknown.length) data.meta.preferenceIssues = issues;
   return data;
@@ -534,6 +550,15 @@ export function validateData(data) {
   if (!Array.isArray(data.events)) errors.push('events');
   if (!Array.isArray(data.tasks)) errors.push('tasks');
   if (!Array.isArray(data.inbox)) errors.push('inbox');
+  // Focus is optional and repaired on load; only a structurally broken section
+  // is an error, so an older document without the key stays valid.
+  if (data.focus !== undefined) {
+    if (!isObject(data.focus)) errors.push('focus');
+    else {
+      if (!Array.isArray(data.focus.sessions)) errors.push('focus.sessions');
+      if (data.focus.active != null && !isObject(data.focus.active)) errors.push('focus.active');
+    }
+  }
   if (!isObject(data.notes)) errors.push('notes');
   // The reminder action map is repaired on load; a damaged one is reported and
   // never blocks the document from opening.
