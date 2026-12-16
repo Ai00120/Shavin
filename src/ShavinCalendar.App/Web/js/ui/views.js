@@ -3,6 +3,7 @@
 import { h } from './dom.js';
 import { monthGrid, weekdayOrder, weekdayName } from '../core/calendar-system.js';
 import { addDaysToISO, compareISO } from '../core/civil.js';
+import { describeDistance, REASON_KEYS } from '../core/now-next.js';
 
 function dots(entries) {
   const wrap = h('span', { class: 'dots', 'aria-hidden': 'true' });
@@ -226,5 +227,130 @@ export function renderAgenda(state) {
       ]));
     }
   }
+  return root;
+}
+
+// ---------- Now & Next (CAL-05) ----------
+// One read-only page over the shared model: what runs now, the next event and
+// the next important task, each with the reason it was chosen.  The page never
+// writes: every item opens the existing editor for that event or task.
+
+function unitText(state, minutes) {
+  const { parts } = describeDistance(minutes);
+  const keys = { day: 'unitDay', hour: 'unitHour', minute: 'unitMinute' };
+  return parts
+    .map((part) => `${state.localize(part.value)} ${state.t(keys[part.unit])}`)
+    .reduce((text, piece) => (text ? state.t('durationJoin', { a: text, b: piece }) : piece), '');
+}
+
+function distanceText(state, minutes) {
+  const { direction } = describeDistance(minutes);
+  if (direction === 'now') return state.t('distanceNow');
+  const value = unitText(state, minutes);
+  return state.t(direction === 'ago' ? 'distanceAgo' : 'distanceIn', { value });
+}
+
+function nowNextItem(state, { when, title, meta, reasons = [], color, onClick }) {
+  // The reason chips are part of the button's accessible name, because the
+  // visible layout alone would not tell a screen reader why the item is here.
+  const reasonTexts = reasons.map((code) => state.t(REASON_KEYS[code] || code));
+  return h('button', {
+    type: 'button',
+    class: 'nn-item',
+    'aria-label': [when, title, meta, ...reasonTexts].filter(Boolean).join('، '),
+    onclick: onClick
+  }, [
+    h('span', { class: 'nn-when' }, when),
+    h('span', { class: 'nn-body' }, [
+      h('strong', { class: 'nn-title' }, title),
+      meta ? h('span', { class: 'nn-meta' }, meta) : null,
+      reasonTexts.length
+        ? h('span', { class: 'nn-reasons' }, reasonTexts.map((text) => h('span', { class: 'nn-reason' }, text)))
+        : null
+    ]),
+    h('i', { class: 'nn-swatch', 'aria-hidden': 'true', style: { background: color } })
+  ]);
+}
+
+function nowNextEventItem(state, entry, { when, distance }) {
+  const event = entry.event;
+  const parts = [];
+  if (distance != null) parts.push(distance);
+  if (event.location) parts.push(event.location);
+  return nowNextItem(state, {
+    when,
+    title: event.title,
+    meta: parts.join(' · '),
+    reasons: entry.reason || [],
+    color: event.color || state.categoryColor(event.category),
+    onClick: () => state.openEvent(event, entry.occurrence)
+  });
+}
+
+function nowNextTaskItem(state, entry) {
+  const task = entry.task;
+  return nowNextItem(state, {
+    when: task.dueTime ? state.formatTime(task.dueTime) : state.formatDate(task.dueDate),
+    title: task.title,
+    meta: `${state.t('priority')}: ${state.t(task.priority)} · ${distanceText(state, entry.minutesUntil)}`,
+    reasons: entry.reason || [],
+    color: state.categoryColor(task.category),
+    onClick: () => state.openTask(task)
+  });
+}
+
+export function renderNowNext(state) {
+  const model = state.nowNextModel();
+  // The page recomputes its distances every minute; the surrounding stage is a
+  // polite live region, so announcements are switched off here instead of
+  // reading the whole page once a minute.
+  const root = h('div', { class: 'now-next-view', 'aria-live': 'off' });
+  root.append(h('div', { class: 'nn-head' }, [
+    h('div', { class: 'nn-clock' }, state.formatTime(model.now.time)),
+    h('div', { class: 'nn-today' }, [
+      h('strong', {}, state.formatDate(model.now.date)),
+      h('span', { class: 'muted' }, state.formatSecondaryAll(model.now.date) || state.formatSecondary(model.now.date))
+    ]),
+    h('span', { class: 'nn-zone' }, model.now.timeZoneId)
+  ]));
+
+  const cards = h('div', { class: 'nn-cards' });
+
+  const nowCard = h('section', { class: 'nn-card', 'aria-labelledby': 'nnNowTitle' }, [
+    h('h3', { id: 'nnNowTitle', class: 'nn-card-title' }, state.t('nowNow'))
+  ]);
+  if (model.currentEvents.length) {
+    for (const entry of model.currentEvents) {
+      const occurrence = entry.occurrence;
+      nowCard.append(nowNextEventItem(state, entry, {
+        when: occurrence.allDay ? state.t('allDay') : state.formatTime(occurrence.time),
+        distance: entry.minutesLeft >= 1 ? state.t('timeLeft', { value: unitText(state, entry.minutesLeft) }) : state.t('endsSoon')
+      }));
+    }
+  } else {
+    nowCard.append(h('p', { class: 'nn-empty' }, state.t('nowNextNoCurrent')));
+  }
+
+  const eventCard = h('section', { class: 'nn-card', 'aria-labelledby': 'nnEventTitle' }, [
+    h('h3', { id: 'nnEventTitle', class: 'nn-card-title' }, state.t('nowNextEvent'))
+  ]);
+  if (model.nextEvent) {
+    const occurrence = model.nextEvent.occurrence;
+    eventCard.append(nowNextEventItem(state, model.nextEvent, {
+      when: occurrence.allDay ? state.t('allDay') : state.formatTime(occurrence.time),
+      distance: distanceText(state, model.nextEvent.minutesUntil)
+    }));
+  } else {
+    eventCard.append(h('p', { class: 'nn-empty' }, state.t('nowNextNoEvent', { n: state.localize(model.horizonDays) })));
+  }
+
+  const taskCard = h('section', { class: 'nn-card', 'aria-labelledby': 'nnTaskTitle' }, [
+    h('h3', { id: 'nnTaskTitle', class: 'nn-card-title' }, state.t('nowNextTask'))
+  ]);
+  if (model.nextTask) taskCard.append(nowNextTaskItem(state, model.nextTask));
+  else taskCard.append(h('p', { class: 'nn-empty' }, state.t('nowNextNoTask')));
+
+  cards.append(nowCard, eventCard, taskCard);
+  root.append(cards);
   return root;
 }

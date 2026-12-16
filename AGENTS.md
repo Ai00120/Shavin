@@ -131,3 +131,14 @@ python3 scripts/make_manifest.py --final
   changes, taskbar moves (`SystemParameters.WorkArea`) and resume all funnel
   through one re-clamp. Guarded by the Core `DockGeometryTests` and
   `tests-js/dock-drag.test.js`; docs live in `docs/DOCK_MULTI_MONITOR_FA.md`.
+- The "Now & Next" page (`viewMode = 'nownext'`, tab `data-view="nownext"`,
+  popup ⏱ `#popupNowNext`) is read-only: `selectNowNext` in
+  `js/core/now-next.js` takes occurrences, tasks, `now` and the reference zone
+  and returns `currentEvents`, `nextEvent`, `nextTask` plus a reason code per
+  item. Policy: a running event is `start <= now < end` (overnight events stay
+  current after midnight in their own TZID), all-day values use date-only days
+  in the reference zone, cancelled events and `done` tasks never appear, and
+  only dated open tasks are candidates (overdue first, then priority, then
+  deadline; a date-only task is due at 23:59 local). Items open the existing
+  editors and nothing in the page writes. Guarded by `tests-js/now-next.test.js`
+  and `tests-js/browser/now-next.mjs`; docs live in `docs/NOW_NEXT_FA.md`.
