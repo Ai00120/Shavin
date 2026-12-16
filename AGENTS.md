@@ -431,6 +431,25 @@ python3 scripts/make_manifest.py --final
   `meta.invalidFocusSessions`; a `focus` of the wrong type is a document error.
   Guarded by `tests-js/focus.test.js`, `tests-js/browser/focus.mjs` and the
   Core `DataShapeValidator` tests; docs live in `docs/FOCUS_MODE_FA.md`.
+- The pre-trade plan (P6-02 / TRD-02) is the additive `trades` section of the
+  shared document plus the additive `preferences.tradeTemplate` key
+  (`schemaVersion` stays 3, no migration, a document without the key loads with
+  `[]` and the default template). `js/core/trade-journal.js` is pure: an entry
+  holds the user's setup, entry rationale, invalidation, planned risk, a
+  checklist snapshot and the plan decision, and `normalizeTradeEntry` rebuilds
+  it from its declared keys only, so no `signal`/`recommendation`/`side` field
+  can survive a load or an import (ADR-010). An incomplete draft is a valid
+  saved record: the first edit creates it, the form binds to the newest draft
+  after a reload, and only `approveTradePlan` refuses an incomplete plan (the
+  `trade-plan-incomplete` error carries the missing fields and unticked required
+  items) while `skipTradePlan` records an abandonment on purpose. Each entry
+  snapshots `requiredFields` and each item's `required` flag, so editing the
+  template only changes drafts; a decided entry is never rewritten. Caps are
+  200 entries, 30 checklist items, 120-character setup and 2000-character text,
+  a damaged entry is quarantined in `meta.invalidTradeEntries`, and the page is
+  read-only on a read-only document. Guarded by
+  `tests-js/trade-journal.test.js`, `tests-js/browser/trades.mjs` and the Core
+  `DataShapeValidator` tests; docs live in `docs/TRADE_JOURNAL_FA.md`.
 - The daily/weekly review (P5-06) is a derived query, not a store:
   `viewMode = 'review'` (tab `data-view="review"`) and the pure
   `js/core/review.js` turn the persisted tasks, notes and focus sessions into

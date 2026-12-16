@@ -226,4 +226,27 @@ public sealed class ValidationAndLoggingTests
             Assert.Throws<InvalidDataException>(() => DataShapeValidator.Parse(json));
         }
     }
+
+    [Fact]
+    public void Shape_validator_treats_trade_plans_as_an_optional_additive_array()
+    {
+        // A v3 document written before pre-trade plans existed still loads.
+        var withoutTrades = DataShapeValidator.Parse("""{"schemaVersion":3,"notes":{},"events":[],"tasks":[]}""");
+        Assert.False(withoutTrades.TryGetProperty("trades", out _));
+
+        var withTrades = DataShapeValidator.Parse("""
+            {"schemaVersion":3,"notes":{},"events":[],"tasks":[],
+             "trades":[{"id":"trade_1","state":"draft","date":"2026-12-16","setup":"ستاپ","plannedRisk":{"mode":"percent","value":1}}]}
+            """);
+        Assert.Equal(1, withTrades.GetProperty("trades").GetArrayLength());
+        Assert.Equal("ستاپ", withTrades.GetProperty("trades")[0].GetProperty("setup").GetString());
+
+        // Only the container type is structural.  A damaged plan is quarantined
+        // by the UI, but a non-array trades section is a malformed document.
+        foreach (var trades in new[] { "\"nope\"", "{}", "7", "false" })
+        {
+            var json = $$"""{"schemaVersion":3,"notes":{},"events":[],"tasks":[],"trades":{{trades}}}""";
+            Assert.Throws<InvalidDataException>(() => DataShapeValidator.Parse(json));
+        }
+    }
 }
