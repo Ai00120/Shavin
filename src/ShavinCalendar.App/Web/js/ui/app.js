@@ -30,9 +30,14 @@ import {
   filterTasks, transitionTask, taskStatus, isTaskOpen
 } from '../core/model.js';
 import {
-  createInboxItem, markInboxDeleted, inboxCounts,
+  createInboxItem, markInboxDeleted, inboxCounts, inboxConversionLabelKey,
   INBOX_KINDS, INBOX_DEFAULT_KIND, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX
 } from '../core/inbox.js';
+import {
+  applyInboxConversion as applyInboxConversionToDocument,
+  applyInboxConversionRevert as applyInboxConversionRevertToDocument,
+  buildInboxConversionRevert, inboxConversionErrorKey
+} from '../core/inbox-convert.js';
 import { expandOccurrences, eventDurationMinutes } from '../core/recurrence.js';
 import { selectNowNext, NOW_NEXT_HORIZON_DAYS } from '../core/now-next.js';
 import { buildActivityMemory, activityRangeFor, ACTIVITY_DEFAULT_DAYS, ACTIVITY_MAX_DAYS } from '../core/activity.js';
@@ -1416,6 +1421,117 @@ export class ShavinApp {
     this.refresh();
     showToast(this.t('inboxDeleted'), 'success');
     return next;
+  }
+
+  // ---------- inbox → event/task/note (P4-05 / CAP-05) ----------
+  // One conversion is one document write: the target record and the source trace
+  // are applied together, so a refused conversion changes nothing.  The target id
+  // is derived from the inbox id, so converting twice cannot duplicate the record.
+  async convertInboxItem(id, type) {
+    if (this._readOnlyReason) {
+      showToast(this.t('inboxReadOnly'), 'error');
+      return null;
+    }
+    const item = this.data.inbox.find((entry) => entry?.id === id);
+    if (!item) {
+      showToast(this.t('inboxConvertMissing'), 'error');
+      return null;
+    }
+    if (item.state === 'deleted') {
+      showToast(this.t('inboxConvertDeleted'), 'error');
+      return null;
+    }
+    if (item.convertedTo) {
+      showToast(this.t('inboxConvertAlready'), 'error');
+      return null;
+    }
+
+    if (type === 'note') {
+      return this.applyInboxConversion(id, { type: 'note', dateISO: this.todayISO });
+    }
+
+    // An event or a task goes through the same confirmation as a quick capture
+    // (P4-04): the fields are shown and nothing is created before the user confirms.
+    let parsed = null;
+    let parseFailed = false;
+    try {
+      parsed = parsePersianText(item.rawText, { now: new Date(), timeZone: this.prefs.timeZoneId });
+    } catch {
+      parseFailed = true;
+    }
+    const decision = await openCaptureReview(this, {
+      rawText: item.rawText, parsed, parseFailed, kind: type, convert: true
+    });
+    if (!decision || decision.action === 'cancelled' || decision.action === 'inbox') return null;
+    let input;
+    try {
+      input = decision.action === 'event'
+        ? captureReviewEventInput(decision.review)
+        : captureReviewTaskInput(decision.review);
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+      return null;
+    }
+    return this.applyInboxConversion(id, { type: decision.action, input });
+  }
+
+  applyInboxConversion(id, options = {}) {
+    let plan;
+    try {
+      plan = applyInboxConversionToDocument(this.data, id, { ...options, now: new Date().toISOString() });
+    } catch (error) {
+      showToast(this.t(inboxConversionErrorKey(error?.code)), 'error');
+      return null;
+    }
+    this.scheduleSave();
+    this.refresh();
+    if (plan.type === 'note') {
+      const when = this.formatDate(options.dateISO || this.todayISO);
+      showToast(this.t('inboxConvertNoteSaved', { when }), 'success');
+    } else {
+      showToast(this.t('inboxConvertSaved', { type: this.t(inboxConversionLabelKey(plan.type)) }), 'success');
+    }
+    return plan;
+  }
+
+  async confirmRevertInboxItem(id) {
+    if (this._readOnlyReason) {
+      showToast(this.t('inboxReadOnly'), 'error');
+      return null;
+    }
+    const item = this.data.inbox.find((entry) => entry?.id === id);
+    if (!item) {
+      showToast(this.t('inboxConvertMissing'), 'error');
+      return null;
+    }
+    let plan;
+    try {
+      plan = buildInboxConversionRevert(item, {
+        events: this.data.events, tasks: this.data.tasks, notes: this.data.notes
+      });
+    } catch (error) {
+      showToast(this.t(inboxConversionErrorKey(error?.code)), 'error');
+      return null;
+    }
+    const ok = await openConfirm(this, this.t(plan.type === 'note' ? 'inboxConvertUndoNoteConfirm' : 'inboxConvertUndoConfirm'), {
+      okLabel: this.t('inboxConvertUndo'), title: this.t('inboxConvertUndoTitle'), danger: true
+    });
+    if (!ok) return null;
+    return this.revertInboxItem(id);
+  }
+
+  revertInboxItem(id) {
+    let plan;
+    try {
+      plan = applyInboxConversionRevertToDocument(this.data, id, { now: new Date().toISOString() });
+    } catch (error) {
+      showToast(this.t(inboxConversionErrorKey(error?.code)), 'error');
+      return null;
+    }
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t(plan.remove || plan.note ? 'inboxConvertUndone' : 'inboxConvertUndoMissing'), 'success');
+    return plan;
   }
 
   async confirmDeleteInboxItem(id) {

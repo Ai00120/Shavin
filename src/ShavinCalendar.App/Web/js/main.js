@@ -6,6 +6,9 @@ import {
 import {
   normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted, inboxCounts
 } from './core/inbox.js';
+import {
+  buildInboxConversion, applyInboxConversion, buildInboxConversionRevert, applyInboxConversionRevert
+} from './core/inbox-convert.js';
 import { buildActivityMemory, activityRangeFor } from './core/activity.js';
 
 document.body.classList.add(bridge.isHost ? 'host' : 'web');
@@ -16,6 +19,7 @@ window.ShavinCore = {
   normalizeEvent, normalizeTask,
   transitionTask, filterTasks, taskStatus, isTaskOpen, TASK_STATUSES,
   normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted, inboxCounts,
+  buildInboxConversion, applyInboxConversion, buildInboxConversionRevert, applyInboxConversionRevert,
   buildActivityMemory, activityRangeFor
 };
 
