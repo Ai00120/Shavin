@@ -11,6 +11,10 @@ import {
 } from './core/inbox-convert.js';
 import { buildActivityMemory, activityRangeFor } from './core/activity.js';
 import {
+  reminderKey, reminderFireState, reminderFireKey, reminderActionToken,
+  applyReminderAction, normalizeReminderActionState
+} from './core/reminders.js';
+import {
   detachTaskDependencies, findTaskDependencyCycles, isRepeatedlyPostponed, taskPostponeStats,
   taskWorkState, validateTaskDependencyGraph, wouldCreateTaskDependencyCycle
 } from './core/task-graph.js';
@@ -26,7 +30,9 @@ window.ShavinCore = {
   buildInboxConversion, applyInboxConversion, buildInboxConversionRevert, applyInboxConversionRevert,
   buildActivityMemory, activityRangeFor,
   detachTaskDependencies, findTaskDependencyCycles, isRepeatedlyPostponed, taskPostponeStats,
-  taskWorkState, validateTaskDependencyGraph, wouldCreateTaskDependencyCycle
+  taskWorkState, validateTaskDependencyGraph, wouldCreateTaskDependencyCycle,
+  reminderKey, reminderFireState, reminderFireKey, reminderActionToken,
+  applyReminderAction, normalizeReminderActionState
 };
 
 app.init().catch((error) => {

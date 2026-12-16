@@ -11,6 +11,13 @@ import { normalizeInboxItem, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX } from './inbox
 import { attachmentListErrors } from './attachments.js';
 import { normalizeHotkeyGesture, HOTKEY_DEFAULT_GESTURE } from './hotkey.js';
 import { CAPACITY_DEFAULTS, normalizeCapacityParams } from './day-capacity.js';
+// Reminder policy (P5-03): the repeat stop policy and the quiet hours window
+// are additive preference keys, and the per-reminder action state is an
+// additive `meta` map, so the document stays schema v3.
+import {
+  normalizeRepeatPolicy, normalizeQuietHours, normalizeReminderActionState,
+  REMINDER_REPEAT_POLICY_DEFAULTS, REMINDER_QUIET_HOURS_DEFAULTS
+} from './reminders.js';
 import { CALENDAR_IDS, WEEK_START_INDEX } from './calendar-system.js';
 import { HIJRI_PROVIDERS } from './hijri.js';
 import { HOLIDAY_CATEGORIES } from './holidays.js';
@@ -131,6 +138,10 @@ export function defaultPreferences(overrides = {}) {
     quickCaptureEnabled: true,
     quickCaptureHotkey: HOTKEY_DEFAULT_GESTURE,
     remindersEnabled: true,
+    // The repeat stop policy and the quiet window (P5-03).  The default policy
+    // is a single delivery, which is what every reminder did before it existed.
+    reminderRepeatPolicy: { ...REMINDER_REPEAT_POLICY_DEFAULTS },
+    reminderQuietHours: { ...REMINDER_QUIET_HOURS_DEFAULTS },
     startupEnabled: false,
     notificationsEnabled: true,
     reducedMotion: false,
@@ -240,6 +251,8 @@ const PREFERENCE_RULES = Object.freeze({
   // unusable one falls back to the documented default instead of being kept.
   quickCaptureHotkey: (value) => (typeof value === 'string' ? normalizeHotkeyGesture(value) ?? undefined : undefined),
   remindersEnabled: isBoolean,
+  reminderRepeatPolicy: normalizeRepeatPolicy,
+  reminderQuietHours: normalizeQuietHours,
   startupEnabled: isBoolean,
   notificationsEnabled: isBoolean,
   reducedMotion: isBoolean,
@@ -314,6 +327,14 @@ export function createDefaultData(overrides = {}) {
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// A reminder list is optional on older records, so an absent key is valid; a
+// present one must be an array of offsets the editor and the schedule can read.
+function isReminderList(value) {
+  if (value == null) return true;
+  if (!Array.isArray(value)) return false;
+  return value.every((reminder) => reminder && Number.isFinite(reminder.minutesBefore));
 }
 
 function legacyEventId(key, index) {
@@ -476,6 +497,12 @@ function normalizeV3(input, context = {}) {
   }
   data.holidays = isObject(input.holidays) ? { ...input.holidays } : { userOverrides: {}, disabledDatasets: [] };
   data.meta = { ...createDefaultData().meta, ...(isObject(input.meta) ? input.meta : {}), updatedAt: new Date().toISOString() };
+  // Reminder action state is runtime state, not a record field: a damaged map
+  // is repaired entry by entry instead of blocking startup, and the reminder
+  // simply fires from its own schedule again.
+  if (isObject(input.meta) && Object.hasOwn(input.meta, 'reminderActions')) {
+    data.meta.reminderActions = normalizeReminderActionState(input.meta.reminderActions);
+  }
   if (invalidEvents.length) data.meta.invalidEvents = invalidEvents;
   if (invalidInbox.length) data.meta.invalidInboxItems = invalidInbox;
   const issues = describePreferenceIssues(input.preferences);
@@ -508,6 +535,9 @@ export function validateData(data) {
   if (!Array.isArray(data.tasks)) errors.push('tasks');
   if (!Array.isArray(data.inbox)) errors.push('inbox');
   if (!isObject(data.notes)) errors.push('notes');
+  // The reminder action map is repaired on load; a damaged one is reported and
+  // never blocks the document from opening.
+  if (data.meta?.reminderActions != null && !isObject(data.meta.reminderActions)) warnings.push('meta.reminderActions');
   if (Array.isArray(data.events)) {
     const ids = new Set();
     data.events.forEach((event, index) => {
@@ -518,6 +548,7 @@ export function validateData(data) {
       if (!event?.allDay && !/^([01]\d|2[0-3]):[0-5]\d$/.test(event?.start?.time || '')) errors.push(`events[${index}].start.time`);
       if (!isValidTimeZone(event?.start?.tz || 'UTC')) errors.push(`events[${index}].start.tz`);
       errors.push(...attachmentListErrors(event?.attachments, `events[${index}].attachments`));
+      if (!isReminderList(event?.reminders)) errors.push(`events[${index}].reminders`);
     });
   }
   // A stored task must keep its lifecycle consistent: an unknown status or a
@@ -535,6 +566,7 @@ export function validateData(data) {
       }
       if (task?.waitingReason != null && typeof task.waitingReason !== 'string') errors.push(`tasks[${index}].waitingReason`);
       if (task?.dueHistory != null && !Array.isArray(task.dueHistory)) errors.push(`tasks[${index}].dueHistory`);
+      if (!isReminderList(task?.reminders)) errors.push(`tasks[${index}].reminders`);
       errors.push(...attachmentListErrors(task?.attachments, `tasks[${index}].attachments`));
     });
     // A cycle or a reference to a task that is not in the document is a fact

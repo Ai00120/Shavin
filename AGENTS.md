@@ -323,6 +323,28 @@ python3 scripts/make_manifest.py --final
   before `modal.close()` runs and `openModal`'s `onClose` only settles a dialog
   nobody answered, so cancel, Escape and outside-click still resolve `false`
   while a confirmed action is not discarded.
+- Reminders are a list, not a single choice (P5-03 / REM-01, REM-02, R-07):
+  `js/core/reminders.js` owns the list shape, the five user actions, the repeat
+  stop policy and the quiet window and is pure (no clock, DOM, storage or
+  network); `js/ui/reminder-editor.js` is the list editor used by the event and
+  task editors, and `js/ui/reminder-actions.js` is the tray card that carries
+  Done/Later/Snooze/Reschedule/Cancel. An action never rewrites the record: the
+  runtime state lives in the additive `meta.reminderActions` map keyed by the
+  same reminder instance key `meta.firedReminders` already uses, so
+  `schemaVersion` stays 3 and a fired history written by an older build still
+  suppresses what it already showed. A token derived from delivery + action
+  makes every action idempotent, `done`/`cancel`/`reschedule` close the
+  instance for good, `repeats` is stored so a restart cannot reset the cap, and
+  `snoozeUntil`/`nextFireAt` are stored so a restart in the middle of a snooze
+  resumes it. `preferences.reminderRepeatPolicy` (`mode` `none|interval`,
+  `intervalMinutes` 5–1440, `maxRepeats` 0–10, default single delivery) and
+  `preferences.reminderQuietHours` (`enabled`, `start`, `end`, default
+  22:00–07:00 off) are additive keys normalised per key; a reminder that lands
+  in the quiet window is deferred to its end, never dropped. Tasks carry the
+  same list and `reminderMinutes` is only a mirror of its first entry. The
+  stable native scheduler and native toast buttons remain P5-04. Guarded by
+  `tests-js/reminders.test.js` and `tests-js/browser/reminders.mjs`; docs live
+  in `docs/REMINDER_POLICY_FA.md`.
 - Holiday data is a set of versioned, licensed dataset files under
   `src/ShavinCalendar.App/Web/data/holidays` and the only source of holidays:
   each declares `country` + `region` (`*` = national/global), `sourceUrl`,
