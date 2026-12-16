@@ -59,6 +59,7 @@ import {
   reminderKey, reminderFireState, reminderFireKey, reminderActionToken,
   applyReminderAction, normalizeReminderActionState
 } from '../core/reminders.js';
+import { buildReminderPlan, serializeReminderPlan } from '../core/reminder-plan.js';
 import { createReminderTray } from './reminder-actions.js';
 
 export class ShavinApp {
@@ -140,6 +141,13 @@ export class ShavinApp {
     // writes only to the inbox through the same validated path as the composer.
     this._captureOpen = false;
     this._hotkeyState = null;
+    // Durable reminder scheduling (P5-04): the host owns the wake-up task and
+    // the OS notification state, the UI owns the plan and every delivery.
+    this._reminderTimer = null;
+    this._reminderSchedulerState = null;
+    this._notificationCapability = null;
+    this._notificationBlockedShown = false;
+    this._lastReminderPlanKey = null;
   }
 
   async init() {
@@ -179,6 +187,9 @@ export class ShavinApp {
     // Reported to the host without blocking the startup save: a host that is
     // still busy must not delay the first write of the document.
     void this.syncHotkeyToHost();
+    // The scheduler state is asked for immediately so the settings line is
+    // populated before the first reminder poll publishes a plan.
+    void this.refreshReminderSchedulerState();
     this.announceRecoveredState();
     this.persist({ silent: true });
     if (bridge.isHost) {
@@ -619,11 +630,24 @@ export class ShavinApp {
       showToast(payload?.message || this.t('warning'), 'error');
     } else if (type === 'notification-click') {
       if (payload?.date) this.select(payload.date);
-      if (payload?.eventId) {
-        const event = this.data.events.find((item) => item.id === payload.eventId);
-        if (event) this.openEvent(event, null);
+      // The payload names the exact record, so a click opens that event or task
+      // instead of only the day it belongs to (P5-04 / AC-3).
+      const kind = payload?.kind === 'task' ? 'task' : 'event';
+      const recordId = payload?.recordId || payload?.eventId || null;
+      if (recordId) {
+        if (kind === 'task') {
+          const task = this.data.tasks.find((item) => item.id === recordId);
+          if (task) this.openTask(task);
+        } else {
+          const event = this.data.events.find((item) => item.id === recordId);
+          if (event) this.openEvent(event, null);
+        }
       }
       this.openPopup();
+    } else if (type === 'reminder-tick') {
+      // A scheduled tick, a resume, a clock change or a session unlock asked for
+      // an immediate re-check; delivery and dedupe stay in this one place.
+      void this.runReminderCheck();
     } else if (type === 'open-settings') {
       openSettings(this);
     } else if (type === 'quick-capture') {
@@ -2182,70 +2206,164 @@ export class ShavinApp {
 
   // The polling scheduler only asks the pure policy whether a delivery is due;
   // the repeat policy, the quiet window and the action state decide the answer.
-  // A stable native scheduler is P5-04 and is deliberately not part of this.
+  // A durable Windows task (P5-04) wakes the app and asks for an extra check,
+  // but every delivery still happens here, so there is one dedupe ledger.
   startReminders() {
-    const check = async () => {
-      if (!this.prefs.remindersEnabled || !this.prefs.notificationsEnabled) return;
-      const quietHours = this.prefs.reminderQuietHours;
-      const from = addDaysToISO(this.todayISO, -1);
-      const to = addDaysToISO(this.todayISO, 2);
-
-      for (const item of this.occurrencesInRange(from, to, { max: 2000 })) {
-        const date = item.occurrence.date;
-        const time = item.occurrence.allDay ? '09:00' : item.occurrence.time;
-        let instant;
-        try {
-          instant = wallTimeToInstant(date, time, item.event.start.tz || this.prefs.timeZoneId).instant;
-        } catch { continue; }
-        for (const reminder of item.event.reminders || []) {
-          const key = reminderKey({ eventId: item.event.id, date, time, minutesBefore: reminder.minutesBefore });
-          if (!key) continue;
-          await this.deliverReminder({
-            key,
-            baseFireAt: instant.getTime() - reminder.minutesBefore * 60000,
-            title: item.event.title,
-            body: `${time} ${item.event.title}`,
-            date,
-            time,
-            kind: 'event',
-            recordId: item.event.id,
-            occurrence: item.occurrence,
-            quietHours
-          });
-        }
-      }
-
-      for (const task of this.data.tasks) {
-        // A finished or cancelled task is not a reminder source.
-        if (!isTaskOpen(task) || !task.dueDate) continue;
-        const reminders = task.reminders?.length
-          ? task.reminders
-          : (task.reminderMinutes != null ? [{ minutesBefore: task.reminderMinutes }] : []);
-        if (!reminders.length) continue;
-        const time = task.dueTime || '09:00';
-        let instant;
-        try {
-          instant = wallTimeToInstant(task.dueDate, time, this.prefs.timeZoneId).instant;
-        } catch { continue; }
-        for (const reminder of reminders) {
-          const key = reminderKey({ taskId: task.id, date: task.dueDate, time, minutesBefore: reminder.minutesBefore });
-          if (!key) continue;
-          await this.deliverReminder({
-            key,
-            baseFireAt: instant.getTime() - reminder.minutesBefore * 60000,
-            title: task.title,
-            body: `${time} ${task.title}`,
-            date: task.dueDate,
-            time,
-            kind: 'task',
-            recordId: task.id,
-            quietHours
-          });
-        }
-      }
-    };
+    const check = () => { this.runReminderCheck().catch(() => {}); };
     setTimeout(check, 4000);
-    setInterval(check, 60000);
+    this._reminderTimer = setInterval(check, 60000);
+  }
+
+  // Every reminder candidate the policy has to judge: event occurrences in the
+  // visible window plus open tasks with a due date. Collecting them is separate
+  // from delivering, so the same list also feeds the persisted plan.
+  collectReminderCandidates() {
+    const candidates = [];
+    const from = addDaysToISO(this.todayISO, -1);
+    const to = addDaysToISO(this.todayISO, 2);
+
+    for (const item of this.occurrencesInRange(from, to, { max: 2000 })) {
+      const date = item.occurrence.date;
+      const time = item.occurrence.allDay ? '09:00' : item.occurrence.time;
+      let instant;
+      try {
+        instant = wallTimeToInstant(date, time, item.event.start.tz || this.prefs.timeZoneId).instant;
+      } catch { continue; }
+      for (const reminder of item.event.reminders || []) {
+        const key = reminderKey({ eventId: item.event.id, date, time, minutesBefore: reminder.minutesBefore });
+        if (!key) continue;
+        candidates.push({
+          key,
+          baseFireAt: instant.getTime() - reminder.minutesBefore * 60000,
+          title: item.event.title,
+          body: `${time} ${item.event.title}`,
+          date,
+          time,
+          kind: 'event',
+          recordId: item.event.id,
+          occurrence: item.occurrence
+        });
+      }
+    }
+
+    for (const task of this.data.tasks) {
+      // A finished or cancelled task is not a reminder source.
+      if (!isTaskOpen(task) || !task.dueDate) continue;
+      const reminders = task.reminders?.length
+        ? task.reminders
+        : (task.reminderMinutes != null ? [{ minutesBefore: task.reminderMinutes }] : []);
+      if (!reminders.length) continue;
+      const time = task.dueTime || '09:00';
+      let instant;
+      try {
+        instant = wallTimeToInstant(task.dueDate, time, this.prefs.timeZoneId).instant;
+      } catch { continue; }
+      for (const reminder of reminders) {
+        const key = reminderKey({ taskId: task.id, date: task.dueDate, time, minutesBefore: reminder.minutesBefore });
+        if (!key) continue;
+        candidates.push({
+          key,
+          baseFireAt: instant.getTime() - reminder.minutesBefore * 60000,
+          title: task.title,
+          body: `${time} ${task.title}`,
+          date: task.dueDate,
+          time,
+          kind: 'task',
+          recordId: task.id
+        });
+      }
+    }
+    return candidates;
+  }
+
+  reminderPlanEnabled() {
+    return Boolean(this.prefs.remindersEnabled && this.prefs.notificationsEnabled);
+  }
+
+  buildPlan(candidates, now = Date.now()) {
+    return buildReminderPlan({
+      candidates,
+      now,
+      firedKeys: this._fired,
+      state: this._reminderState,
+      quietHours: this.prefs.reminderQuietHours,
+      timeZoneId: this.prefs.timeZoneId
+    });
+  }
+
+  // One check: judge the candidates, deliver what is due, then publish the plan
+  // the Windows tick reads. The plan is rebuilt after delivery so a delivered
+  // reminder leaves the sidecar immediately (P5-04 / AC-2).
+  async runReminderCheck() {
+    if (!this.reminderPlanEnabled()) {
+      this.publishReminderPlan({ entries: [], dueKeys: [], nextFireAt: null });
+      return { delivered: 0 };
+    }
+    const candidates = this.collectReminderCandidates();
+    const plan = this.buildPlan(candidates);
+    const byKey = new Map(candidates.map((candidate) => [candidate.key, candidate]));
+    let delivered = 0;
+    for (const key of plan.dueKeys) {
+      const candidate = byKey.get(key);
+      if (!candidate) continue;
+      if (await this.deliverReminder({ ...candidate, quietHours: this.prefs.reminderQuietHours })) delivered += 1;
+    }
+    this.publishReminderPlan(delivered ? this.buildPlan(candidates) : plan);
+    return { delivered };
+  }
+
+  // The host persists this beside the document and registers the wake-up task
+  // from `enabled`. An unchanged payload is not posted again, so a 60 s poll
+  // does not churn the file or the Task Scheduler.
+  publishReminderPlan(plan) {
+    if (!bridge.isHost) return;
+    const payload = serializeReminderPlan(plan, { enabled: this.reminderPlanEnabled() });
+    // `generatedAt` moves on every call, so the change test compares only what
+    // the host acts on: the flag and the deliveries.
+    const key = JSON.stringify({ enabled: payload.enabled, items: payload.items });
+    if (key === this._lastReminderPlanKey) return;
+    this._lastReminderPlanKey = key;
+    void bridge.setReminderPlan(payload).then((state) => {
+      if (state?.ok) this.applyReminderSchedulerState(state);
+    }).catch(() => {});
+  }
+
+  applyReminderSchedulerState(state) {
+    this._reminderSchedulerState = state || null;
+    if (state?.notifications) this._notificationCapability = state.notifications;
+    this.renderReminderSchedulerState();
+  }
+
+  async refreshReminderSchedulerState() {
+    if (!bridge.isHost) {
+      this.applyReminderSchedulerState({ ok: false, scheduler: 'unsupported', notifications: this._notificationCapability });
+      return null;
+    }
+    try {
+      const state = await bridge.reminderSchedulerState();
+      this.applyReminderSchedulerState(state);
+      return state;
+    } catch {
+      return null;
+    }
+  }
+
+  reminderSchedulerText() {
+    const state = this._reminderSchedulerState;
+    if (!state) return '';
+    const parts = [this.t(state.scheduler === 'task' ? 'reminderSchedulerTask' : 'reminderSchedulerInProcess')];
+    const notifications = state.notifications || this._notificationCapability;
+    if (notifications && notifications.available === false) parts.push(this.t('reminderNotificationsSystemOff'));
+    return parts.join(' ');
+  }
+
+  // The settings page renders a live line; the text is written through
+  // textContent by the shared helper, never as markup.
+  renderReminderSchedulerState() {
+    for (const id of ['reminderSchedulerState']) {
+      const el = byId(id);
+      if (el) el.textContent = this.reminderSchedulerText();
+    }
   }
 
   // One delivery: the policy says whether it is due, a quiet window defers it,
@@ -2276,8 +2394,21 @@ export class ShavinApp {
       recordId,
       occurrence
     });
-    const result = await bridge.notify(this.t('appName'), body, { date, eventId: kind === 'event' ? recordId : null });
-    if (!result.ok && result.error === 'permission') showToast(this.t('notificationBlocked'), 'error');
+    const result = await bridge.notify(this.t('appName'), body, {
+      date,
+      kind,
+      recordId,
+      eventId: kind === 'event' ? recordId : null
+    });
+    if (result?.capability) this._notificationCapability = result.capability;
+    // A disabled system notification state is explained once per session: the
+    // in-app card is still there, so the reminder itself is never lost.
+    if (result && result.ok === false && !this._notificationBlockedShown) {
+      if (result.error === 'permission' || result.error === 'system-disabled') {
+        this._notificationBlockedShown = true;
+        showToast(this.t(result.error === 'system-disabled' ? 'reminderNotificationsSystemOff' : 'notificationBlocked'), 'error');
+      }
+    }
     return true;
   }
 

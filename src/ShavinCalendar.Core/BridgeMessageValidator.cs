@@ -25,7 +25,8 @@ public static class BridgeMessageValidator
         "pickFile", "saveFile", "backup", "listBackups", "restoreBackup",
         "attachFile", "attachmentStatus", "openAttachment",
         "openDataFolder", "diagnostics", "notify", "setStartup", "startupState", "theme", "dataPath",
-        "dockSize", "dockSnap", "quickCapture", "hotkey", "hotkeyState"
+        "dockSize", "dockSnap", "quickCapture", "hotkey", "hotkeyState",
+        "reminderPlan", "reminderSchedulerState"
     };
 
     public static BridgeMessage Validate(string json)

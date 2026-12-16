@@ -160,6 +160,11 @@ if (HOST) {
     notificationClicked(payload) {
       notifyListeners('notification-click', payload);
     },
+    // The host's durable scheduler (a Windows task, a resume, a clock change or
+    // a session unlock) asks for an immediate reminder re-check.
+    reminderTick() {
+      notifyListeners('reminder-tick');
+    },
     prepareForShutdown() {
       notifyListeners('prepare-shutdown');
     },
@@ -347,14 +352,14 @@ export const bridge = {
   async startupState() {
     return HOST ? request('startupState', {}, 15000) : { ok: false, unsupported: true };
   },
-  async notify(title, body, { date = null, eventId = null } = {}) {
-    if (HOST) return request('notify', { title, body, date, eventId }, 15000);
+  async notify(title, body, { date = null, eventId = null, kind = null, recordId = null } = {}) {
+    if (HOST) return request('notify', { title, body, date, eventId, kind, recordId }, 15000);
     if (typeof Notification === 'undefined') return { ok: false, error: 'unsupported' };
     try {
       if (Notification.permission === 'default') await Notification.requestPermission();
       if (Notification.permission !== 'granted') return { ok: false, error: 'permission' };
       const notification = new Notification(title, { body });
-      notification.onclick = () => notifyListeners('notification-click', { date, eventId });
+      notification.onclick = () => notifyListeners('notification-click', { date, eventId, kind, recordId });
       return { ok: true };
     } catch (error) {
       return { ok: false, error: String(error?.message || error) };
@@ -373,5 +378,13 @@ export const bridge = {
   },
   async quickCapture() {
     return HOST ? request('quickCapture', {}, 15000) : { ok: false, unsupported: true };
+  },
+  // The UI owns the plan; the host persists it and registers the durable
+  // wake-up task from `enabled` (P5-04 / REM-03).
+  async setReminderPlan(plan) {
+    return HOST ? request('reminderPlan', { plan }, 15000) : { ok: false, unsupported: true };
+  },
+  async reminderSchedulerState() {
+    return HOST ? request('reminderSchedulerState', {}, 10000) : { ok: false, unsupported: true };
   }
 };

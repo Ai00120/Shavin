@@ -62,6 +62,17 @@ public partial class MainWindow : Window
     private bool _themeDark = true;
     private DateTimeOffset _lastSaveAt = DateTimeOffset.MinValue;
     private string? _lastNotificationDate;
+    // The exact record the last notification was about, so a click opens it
+    // instead of only the day it happened on (P5-04 / AC-3).
+    private string? _lastNotificationKind;
+    private string? _lastNotificationRecordId;
+    // Durable reminder scheduler (P5-04 / REM-03). The UI writes the plan; the
+    // host owns the Task Scheduler registration and the notification itself.
+    private readonly ReminderPlanStore _reminderPlans = new();
+    private ReminderTaskRegistration? _reminderTaskState;
+    private bool _reminderTaskEnabled;
+    private bool _reminderTaskReported;
+    private bool _pendingReminderTick;
     // Canonical dock position in device pixels. A DIP coordinate means a
     // different physical point on every monitor scale, so only device pixels are
     // portable across displays; DIPs are derived when the window is placed.
@@ -125,6 +136,8 @@ public partial class MainWindow : Window
         ApplyWindowRegion();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        SystemEvents.TimeChanged += OnSystemTimeChanged;
+        SystemEvents.SessionSwitch += OnSessionSwitch;
         SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
         AttachGlobalHotkey();
     }
@@ -161,6 +174,37 @@ public partial class MainWindow : Window
         {
             if (!_uiReady || _reallyExit) return;
             _ = ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.openQuickCapture();");
+        }), DispatcherPriority.Background);
+    }
+
+    /// <summary>
+    /// Asks the UI to re-evaluate its reminders now.  A scheduled tick, a
+    /// resume, a clock change or a session unlock all arrive here, and the UI
+    /// keeps ownership of delivery and de-duplication: the host never shows a
+    /// reminder on its own.
+    /// </summary>
+    public void RunReminderTick()
+    {
+        if (_reallyExit || _shutdownInProgress) return;
+        if (!_uiReady || WebView.CoreWebView2 is null)
+        {
+            // The tick started the application: remember it and run the check as
+            // soon as the document has been delivered.
+            _pendingReminderTick = true;
+            return;
+        }
+        _pendingReminderTick = false;
+        _ = ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.reminderTick();");
+    }
+
+    private void DeliverPendingReminderTick()
+    {
+        if (!_pendingReminderTick) return;
+        _pendingReminderTick = false;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!_uiReady || _reallyExit) return;
+            _ = ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.reminderTick();");
         }), DispatcherPriority.Background);
     }
 
@@ -240,6 +284,82 @@ public partial class MainWindow : Window
         _ = ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hotkeyStateChanged({json});");
     }
 
+    // ---------- durable reminder scheduler (P5-04 / REM-03) ----------
+
+    /// <summary>
+    /// Stores the UI-computed plan and keeps the wake-up task in sync with the
+    /// user's reminder preference.  The plan is validated by the same parser the
+    /// scheduled tick reads, so the file on disk is always readable by it.
+    /// </summary>
+    private async Task HandleReminderPlanAsync(BridgeMessage message, string? requestId)
+    {
+        ReminderPlanSnapshot? plan = null;
+        if (message.Data is { } data && data.ValueKind == JsonValueKind.Object)
+            plan = ReminderPlanParser.Parse(data.GetRawText());
+        if (plan is null)
+        {
+            AppLog.Warning("A reminder plan was rejected because it did not match the documented shape.");
+            await RespondAsync(requestId, new { ok = false, error = "invalid-plan" });
+            return;
+        }
+
+        var saved = await _reminderPlans.SaveAsync(plan);
+        if (!saved.Ok) AppLog.Warning($"The reminder plan was not stored. Error={saved.Error}");
+        SyncReminderTask(plan.Enabled);
+        await RespondAsync(requestId, ReminderSchedulerPayload());
+    }
+
+    private void SyncReminderTask(bool enabled)
+    {
+        // Registering is idempotent but not free, so it only runs when the
+        // requested state changes.
+        if (_reminderTaskState is not null && _reminderTaskEnabled == enabled) return;
+        _reminderTaskEnabled = enabled;
+        _ = Task.Run(() =>
+        {
+            var result = ReminderTaskService.Apply(enabled);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _reminderTaskState = result;
+                if (result is ReminderTaskRegistration.Denied
+                    or ReminderTaskRegistration.Failed
+                    or ReminderTaskRegistration.Unsupported)
+                {
+                    ReportReminderTaskFallback(result);
+                }
+            }));
+        });
+    }
+
+    private void ReportReminderTaskFallback(ReminderTaskRegistration result)
+    {
+        AppLog.Warning(
+            $"The durable reminder scheduler is unavailable. Result={result}; the in-process scheduler keeps running.");
+        // One balloon per episode, like the hotkey failure path: a settings page
+        // that re-reports the same state must not spam the tray.
+        if (_reminderTaskReported) return;
+        _reminderTaskReported = true;
+        ShowNotification("یادآورها", "زمان‌بند پایدار ویندوز ثبت نشد؛ یادآورها فقط وقتی برنامه در حال اجراست بررسی می‌شوند.");
+    }
+
+    private object ReminderSchedulerPayload()
+    {
+        var capability = NotificationProbe.Read();
+        return new
+        {
+            ok = true,
+            scheduler = _reminderTaskState switch
+            {
+                ReminderTaskRegistration.Registered => "task",
+                null => "unknown",
+                _ => "in-process"
+            },
+            reason = _reminderTaskState?.ToString() ?? "unknown",
+            intervalMinutes = ReminderTaskDefinition.DefaultIntervalMinutes,
+            notifications = new { available = capability.Available, reason = capability.Reason }
+        };
+    }
+
     // The hotkey is an explicit user request, so the popup is allowed to take
     // focus and the capture field is focused. Hover-open stays non-activating
     // (R-08) and is untouched by this path.
@@ -265,7 +385,20 @@ public partial class MainWindow : Window
     {
         // A resumed session can come back with a different display set than the
         // one the dock was placed on.
-        if (e.Mode == PowerModes.Resume) OnDisplayEnvironmentChanged();
+        if (e.Mode != PowerModes.Resume) return;
+        OnDisplayEnvironmentChanged();
+        // A reminder that came due while the machine slept is delivered now
+        // (P5-04 / AC-1) instead of waiting for the next in-process poll.
+        RunReminderTick();
+    }
+
+    // A clock change (including a time-zone change) can move every reminder
+    // instant, so the UI re-evaluates its plan immediately.
+    private void OnSystemTimeChanged(object? sender, EventArgs e) => RunReminderTick();
+
+    private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.SessionLogon) RunReminderTick();
     }
 
     private void OnSystemParametersChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -579,6 +712,7 @@ public partial class MainWindow : Window
                     _uiReady = true;
                     await PushInitialDataAsync(BridgeMessageValidator.ReadHandshakeId(message.Root));
                     DeliverPendingQuickCapture();
+                    DeliverPendingReminderTick();
                     break;
                 case "save":
                     await HandleSaveAsync(message, requestId);
@@ -645,10 +779,26 @@ public partial class MainWindow : Window
                     break;
                 case "notify":
                     _lastNotificationDate = GetString(message.Root, "date");
+                    _lastNotificationKind = GetString(message.Root, "kind");
+                    _lastNotificationRecordId = GetString(message.Root, "recordId");
                     ShowNotification(
                         GetString(message.Root, "title") ?? "Shavin Calendar",
                         GetString(message.Root, "body") ?? string.Empty);
-                    await RespondAsync(requestId, new { ok = true });
+                    var capability = NotificationProbe.Read();
+                    // The UI explains a disabled system instead of assuming the
+                    // delivery worked (P5-04 / AC-4).
+                    await RespondAsync(requestId, new
+                    {
+                        ok = capability.Available,
+                        error = capability.Available ? null : "system-disabled",
+                        capability = new { available = capability.Available, reason = capability.Reason }
+                    });
+                    break;
+                case "reminderPlan":
+                    await HandleReminderPlanAsync(message, requestId);
+                    break;
+                case "reminderSchedulerState":
+                    await RespondAsync(requestId, ReminderSchedulerPayload());
                     break;
                 case "setStartup":
                     var enabled = GetBool(message.Root, "enabled");
@@ -1331,6 +1481,8 @@ public partial class MainWindow : Window
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            SystemEvents.TimeChanged -= OnSystemTimeChanged;
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
             SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
         }
         catch { }
@@ -1373,8 +1525,18 @@ public partial class MainWindow : Window
         _trayIcon.DoubleClick += (_, _) => Dispatcher.BeginInvoke(new Action(() => SetMode("popup", force: true)));
         _trayIcon.BalloonTipClicked += (_, _) => Dispatcher.BeginInvoke(new Action(async () =>
         {
-            var date = _lastNotificationDate;
-            await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.notificationClicked({System.Text.Json.JsonSerializer.Serialize(new { date })});");
+            // The click carries the exact record, so the UI opens that event or
+            // task instead of only the day (P5-04 / AC-3).
+            var payload = new
+            {
+                date = _lastNotificationDate,
+                kind = _lastNotificationKind,
+                recordId = _lastNotificationRecordId,
+                eventId = string.Equals(_lastNotificationKind, "task", StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : _lastNotificationRecordId
+            };
+            await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.notificationClicked({JsonSerializer.Serialize(payload)});");
             SetMode("popup", force: true);
         }));
         AppLog.Info("Tray icon initialized.");

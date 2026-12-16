@@ -195,7 +195,7 @@ test('the host re-clamps on display, taskbar and resume changes', () => {
   assert.match(mainWindow, /SystemEvents\.DisplaySettingsChanged \+= OnDisplaySettingsChanged;/);
   assert.match(mainWindow, /SystemEvents\.PowerModeChanged \+= OnPowerModeChanged;/);
   assert.match(mainWindow, /SystemParameters\.StaticPropertyChanged \+= OnSystemParametersChanged;/);
-  assert.match(mainWindow, /if \(e\.Mode == PowerModes\.Resume\) OnDisplayEnvironmentChanged\(\);/);
+  assert.match(mainWindow, /if \(e\.Mode != PowerModes\.Resume\) return;\s*OnDisplayEnvironmentChanged\(\);/);
   assert.match(mainWindow, /e\.PropertyName is nameof\(SystemParameters\.WorkArea\)/);
   assert.match(mainWindow, /private void OnDisplayEnvironmentChanged\(\)[\s\S]*?ClampDockPosition\(\);\s*SetMode\(_mode, force: true\);/);
   assert.match(mainWindow, /SystemEvents\.PowerModeChanged -= OnPowerModeChanged;/);

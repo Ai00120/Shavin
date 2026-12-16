@@ -341,10 +341,29 @@ python3 scripts/make_manifest.py --final
   `preferences.reminderQuietHours` (`enabled`, `start`, `end`, default
   22:00–07:00 off) are additive keys normalised per key; a reminder that lands
   in the quiet window is deferred to its end, never dropped. Tasks carry the
-  same list and `reminderMinutes` is only a mirror of its first entry. The
-  stable native scheduler and native toast buttons remain P5-04. Guarded by
+  same list and `reminderMinutes` is only a mirror of its first entry. Guarded by
   `tests-js/reminders.test.js` and `tests-js/browser/reminders.mjs`; docs live
   in `docs/REMINDER_POLICY_FA.md`.
+- The durable reminder scheduler (P5-04 / REM-03, ADR-013) is a per-user Windows
+  Task Scheduler task that runs the app with `--remind-tick`; the tick only wakes
+  the app (or signals the running instance through
+  `Local\ShavinCalendar.ReminderTick.<SID>`), and delivery stays in the UI so
+  `meta.firedReminders`/`meta.reminderActions` remain the one dedupe ledger. The
+  UI publishes its plan to `ReminderPlanStore` (`reminders.plan.json`, outside the
+  document, `schemaVersion` stays 3) and `ReminderTick.Decide` wakes the app only
+  when an instant is due; `js/core/reminder-plan.js` is pure and mirrors the host
+  caps, so change both together. Resume, `SystemEvents.TimeChanged` and
+  `SessionSwitch(SessionUnlock/SessionLogon)` all call `RunReminderTick`, the
+  notification payload carries `kind`/`recordId` so a click opens the exact
+  record, and `NotificationProbe` reports a disabled system notification state
+  (`system-disabled`) instead of assuming delivery. A denied registration keeps
+  the in-process 60 s scheduler and is reported in settings, the log and one tray
+  balloon. Guarded by `tests-js/reminder-plan.test.js`,
+  `tests-js/reminder-scheduler-contract.test.js`,
+  `tests-js/browser/reminder-scheduler.mjs` and the Core
+  `ReminderSchedulerTests`; docs live in `docs/REMINDER_SCHEDULER_FA.md`.
+  Windows runtime evidence (shutdown/login/sleep/time-zone/permission-off/
+  offline) is still NOT RUN.
 - Holiday data is a set of versioned, licensed dataset files under
   `src/ShavinCalendar.App/Web/data/holidays` and the only source of holidays:
   each declares `country` + `region` (`*` = national/global), `sourceUrl`,
