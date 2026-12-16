@@ -8,6 +8,8 @@ import { addDaysToISO, compareISO } from '../core/civil.js';
 import { describeDistance, REASON_KEYS } from '../core/now-next.js';
 import { ACTIVITY_MARKER_KEYS, ACTIVITY_MAX_ENTRIES } from '../core/activity.js';
 import { buildDayTimeline, MIN_VISIBLE_GAP_MINUTES, PX_PER_HOUR } from '../core/day-timeline.js';
+import { buildDayCapacity } from '../core/day-capacity.js';
+import { dayCapacityPanel } from './capacity.js';
 import {
   INBOX_KINDS, INBOX_RAW_TEXT_MAX, INBOX_CONVERSION_TYPES, sortedInboxItems, inboxCounts,
   inboxEffectiveKind, isInboxItemConfirmed, inboxKindLabelKey, inboxStateLabelKey, inboxConversionLabelKey
@@ -236,6 +238,13 @@ export function renderDay(state) {
     date: iso,
     timeZoneId: state.prefs.timeZoneId
   });
+  const capacity = buildDayCapacity({
+    occurrences: info.events,
+    tasks: info.tasks,
+    date: iso,
+    timeZoneId: state.prefs.timeZoneId,
+    params: state.prefs.capacityParams
+  });
   const head = h('div', { class: 'day-head' }, [
     h('span', { class: 'col-head' }, ''),
     h('button', { type: 'button', class: `col-head${iso === state.todayISO ? ' today' : ''}`, onclick: () => state.select(iso), ondblclick: () => state.addEvent(iso) }, [
@@ -270,7 +279,7 @@ export function renderDay(state) {
   for (const block of model.blocks) col.append(dayEventBlock(state, block));
   for (const marker of model.tasks) col.append(dayTaskMarker(state, marker));
   grid.append(col);
-  return h('div', { class: 'day-view' }, [head, allDayRow, grid]);
+  return h('div', { class: 'day-view' }, [head, allDayRow, dayCapacityPanel(state, capacity), grid]);
 }
 
 export function renderYear(state) {

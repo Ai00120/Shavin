@@ -164,6 +164,18 @@ python3 scripts/make_manifest.py --final
   `PX_PER_HOUR` mirrors `--hour-h` in `style.css`, so change them together.
   Guarded by `tests-js/day-timeline.test.js` and
   `tests-js/browser/day-timeline.mjs`; docs live in `docs/DAY_TIMELINE_FA.md`.
+- The day capacity metric (P3-05 / CAL-09, BUF-01) is the pure
+  `buildDayCapacity` in `js/core/day-capacity.js` and the read-only panel
+  `js/ui/capacity.js` above the day timeline: `available = base window − break`
+  and `capacity = available − union of timed events inside the window − task
+  estimates − buffer per commitment`. All-day values consume no clock time, an
+  overlap is counted once, an unknown task estimate is never treated as zero
+  (`estimated`, `unknownTaskCount`), and a negative result stays negative and is
+  reported as overbooked instead of being clamped. The base is the additive
+  `preferences.capacityParams` (`windowStart`/`windowEnd`/`breakMinutes`/
+  `bufferMinutes`, default 08:00–18:00, 0, 0), normalised per key with no schema
+  change. Guarded by `tests-js/day-capacity.test.js` and
+  `tests-js/browser/day-capacity.mjs`; docs live in `docs/DAY_CAPACITY_FA.md`.
 - The task lifecycle is additive inside schema v3 (ADR-006): `status`
   (`todo`/`in_progress`/`done`/`cancelled`) with the explicit
   `TASK_STATUS_TRANSITIONS` table in `model.js`, `estimateMinutes`, `nextAction`
