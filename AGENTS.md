@@ -413,3 +413,20 @@ python3 scripts/make_manifest.py --final
   `meta.invalidFocusSessions`; a `focus` of the wrong type is a document error.
   Guarded by `tests-js/focus.test.js`, `tests-js/browser/focus.mjs` and the
   Core `DataShapeValidator` tests; docs live in `docs/FOCUS_MODE_FA.md`.
+- The daily/weekly review (P5-06) is a derived query, not a store:
+  `viewMode = 'review'` (tab `data-view="review"`) and the pure
+  `js/core/review.js` turn the persisted tasks, notes and focus sessions into
+  five sections (completed / overdue / waiting / notes / focus). `reviewRange`
+  uses `wallTimeToInstant` and the reference zone, so a day is 23/24/25 hours
+  and a week starts on `firstDayOfWeek`; completed items use the wall day of
+  `completedAt`, overdue is `dueDate < today`, and waiting is the derived
+  `blocked`/`waiting` state (current state, not the period). Every row carries
+  only `source: { kind, id }` and opens the record's own editor (ADR-002), a
+  section whose source was not supplied reports `available: false` instead of an
+  empty list, and the page never writes. The only write is a move: the "move"
+  button appears only on open tasks, `planTaskMove` returns the same task with a
+  new `dueDate` and a `dueHistory` entry, and `moveReviewTask` re-reads the task
+  and asks `openConfirm` first, so cancel/Escape writes nothing. The period and
+  anchor are session view state, never preferences, and `schemaVersion` stays 3.
+  Guarded by `tests-js/review.test.js` and `tests-js/browser/review.mjs`; docs
+  live in `docs/REVIEW_FA.md`.

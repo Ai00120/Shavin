@@ -17,6 +17,10 @@ import {
 } from '../core/inbox.js';
 import { attachmentsOf, formatAttachmentSize } from '../core/attachments.js';
 import { focusClockParts, FOCUS_TARGET_MINUTES_MIN, FOCUS_TARGET_MINUTES_MAX } from '../core/focus.js';
+import {
+  REVIEW_SECTIONS, REVIEW_SECTION_LABEL_KEYS, REVIEW_EMPTY_KEYS,
+  REVIEW_UNAVAILABLE_REASON_KEYS, REVIEW_LIMITATION_KEYS
+} from '../core/review.js';
 
 function dots(entries) {
   const wrap = h('span', { class: 'dots', 'aria-hidden': 'true' });
@@ -1093,5 +1097,210 @@ export function renderActivity(state) {
     ]),
     boundary,
     h('div', { id: 'activityResults', class: 'activity-results' }, renderActivityResults(state))
+  ]);
+}
+
+// ---------- Daily review and weekly planning (P5-06) ----------
+// The page is a query over the shared document.  Every row is a reference: the
+// click opens the stored record, and a move is offered only on an open task and
+// always goes through the controller's confirmation.  Nothing here writes, and
+// a section whose source was not supplied says so instead of drawing an empty
+// list that would look like a complete answer.
+
+function reviewCountBadge(state, count) {
+  return h('span', { class: 'review-count-badge' }, state.t('reviewCount', { n: state.localize(count) }));
+}
+
+function reviewRowMeta(state, parts) {
+  return parts.filter(Boolean).length
+    ? h('span', { class: 'review-row-meta muted' }, parts.filter(Boolean).join(' · '))
+    : null;
+}
+
+function reviewCompletedRow(state, item) {
+  const when = item.clock ? state.formatTime(item.clock) : '';
+  return h('li', { class: 'review-row', dataset: { sourceKind: 'task', sourceId: item.source.id } }, [
+    h('button', {
+      type: 'button',
+      class: 'review-row-open',
+      title: state.t('reviewOpenSource'),
+      'aria-label': `${item.title} — ${state.formatDate(item.day)} ${when}`.trim(),
+      onclick: () => state.openReviewSource(item)
+    }, [
+      h('strong', { class: 'review-row-title' }, item.title),
+      reviewRowMeta(state, [state.t('reviewCompletedAt', { when: `${state.formatDate(item.day)} ${when}`.trim() })])
+    ])
+  ]);
+}
+
+function reviewNoteRow(state, item) {
+  return h('li', { class: 'review-row', dataset: { sourceKind: 'note', sourceId: item.source.id } }, [
+    h('button', {
+      type: 'button',
+      class: 'review-row-open',
+      title: state.t('reviewOpenSource'),
+      'aria-label': `${state.formatDate(item.day)} — ${item.title}`,
+      onclick: () => state.openReviewSource(item)
+    }, [
+      h('strong', { class: 'review-row-title' }, item.title),
+      h('span', { class: 'review-row-preview' }, item.preview),
+      reviewRowMeta(state, [state.formatDate(item.day)])
+    ])
+  ]);
+}
+
+function reviewFocusRow(state, item) {
+  const meta = [state.formatTime(item.startClock), item.live ? state.t('reviewFocusLive') : null];
+  return h('li', { class: 'review-row review-focus-row', dataset: { sourceKind: 'focus', sourceId: item.source.id } }, [
+    h('button', {
+      type: 'button',
+      class: 'review-row-open',
+      title: state.t('reviewOpenSource'),
+      'aria-label': `${state.t('reviewFocusSession', { start: state.formatTime(item.startClock) })} — ${focusClockText(state, item.elapsedMs)}`,
+      onclick: () => state.openReviewSource(item)
+    }, [
+      h('span', { class: 'review-focus-duration', dir: 'ltr' }, focusClockText(state, item.elapsedMs)),
+      reviewRowMeta(state, meta)
+    ])
+  ]);
+}
+
+function reviewTaskRow(state, item, section) {
+  const meta = [];
+  if (item.dueDate) meta.push(state.t('reviewDueDate', { date: state.formatDate(item.dueDate) }));
+  if (item.daysOverdue) meta.push(state.t('reviewOverdueDays', { n: state.localize(item.daysOverdue) }));
+  if (section === 'waiting') {
+    if (item.state === 'blocked') meta.push(state.t('reviewWaitingBlocked', { n: state.localize(item.blockedBy.length) }));
+    if (item.waitingReason) meta.push(state.t('reviewWaitingReason', { reason: item.waitingReason }));
+  }
+  const actions = h('div', { class: 'review-row-actions' });
+  if (item.movable) {
+    actions.append(h('button', {
+      type: 'button',
+      class: 'text-btn review-move',
+      dataset: { moveTask: item.source.id },
+      title: state.t('reviewMovePickDate'),
+      'aria-label': `${state.t('reviewMove')}: ${item.title}`,
+      onclick: () => state.pickReviewMove(item.source.id)
+    }, state.t('reviewMove')));
+  }
+  return h('li', { class: 'review-row', dataset: { sourceKind: 'task', sourceId: item.source.id } }, [
+    h('button', {
+      type: 'button',
+      class: 'review-row-open',
+      title: state.t('reviewOpenSource'),
+      'aria-label': [item.title, ...meta].join(' — '),
+      onclick: () => state.openReviewSource(item)
+    }, [
+      h('strong', { class: 'review-row-title' }, item.title),
+      reviewRowMeta(state, meta)
+    ]),
+    actions
+  ]);
+}
+
+function reviewSection(state, model, name) {
+  const data = model.sections[name];
+  const body = h('div', { class: 'review-section-body' });
+  if (!data.available) {
+    body.append(h('p', { class: 'review-unavailable', role: 'status' },
+      state.t(REVIEW_UNAVAILABLE_REASON_KEYS[data.reason] || 'reviewUnavailableNoSource')));
+  } else if (!data.items.length) {
+    body.append(h('p', { class: 'review-empty muted' }, state.t(REVIEW_EMPTY_KEYS[name])));
+  } else {
+    const list = h('ul', { class: 'review-list' });
+    for (const item of data.items) {
+      if (name === 'completed') list.append(reviewCompletedRow(state, item));
+      else if (name === 'notes') list.append(reviewNoteRow(state, item));
+      else if (name === 'focus') list.append(reviewFocusRow(state, item));
+      else list.append(reviewTaskRow(state, item, name));
+    }
+    body.append(list);
+    if (name === 'focus' && data.totalMs) {
+      body.append(h('p', { class: 'review-focus-total' }, state.t('reviewFocusTotal', {
+        value: focusClockText(state, data.totalMs)
+      })));
+    }
+  }
+  const currentState = name === 'overdue' || name === 'waiting';
+  return h('section', {
+    class: 'review-section',
+    dataset: { section: name },
+    'aria-labelledby': `review-${name}-title`
+  }, [
+    h('header', { class: 'review-section-head' }, [
+      h('h3', { id: `review-${name}-title`, class: 'review-section-title' }, state.t(REVIEW_SECTION_LABEL_KEYS[name])),
+      data.available
+        ? reviewCountBadge(state, data.items.length)
+        : h('span', { class: 'review-section-unavailable' }, state.t('reviewSectionUnavailable')),
+      h('span', { class: 'review-scope muted' }, state.t(currentState ? 'reviewCurrentState' : 'reviewPeriodScope'))
+    ]),
+    body
+  ]);
+}
+
+export function reviewSummaryText(state, model = state.reviewModel()) {
+  const totals = model.totals;
+  return [
+    `${state.t('reviewSectionCompleted')}: ${state.localize(totals.completed)}`,
+    `${state.t('reviewSectionOverdue')}: ${state.localize(totals.overdue)}`,
+    `${state.t('reviewSectionWaiting')}: ${state.localize(totals.waiting)}`,
+    `${state.t('reviewSectionNotes')}: ${state.localize(totals.notes)}`,
+    `${state.t('reviewSectionFocus')}: ${state.localize(totals.focusSessions)}`
+  ].join(' · ');
+}
+
+export function renderReview(state) {
+  const model = state.reviewModel();
+  const periodButton = (period) => h('button', {
+    type: 'button',
+    class: `review-period-btn${model.period === period ? ' active' : ''}`,
+    'aria-pressed': String(model.period === period),
+    dataset: { period },
+    onclick: () => state.setReviewPeriod(period)
+  }, state.t(period === 'day' ? 'reviewPeriodDay' : 'reviewPeriodWeek'));
+
+  const controls = h('div', { class: 'review-controls' }, [
+    h('div', { class: 'review-period', role: 'group', 'aria-label': state.t('reviewPeriodLabel') }, [
+      periodButton('day'), periodButton('week')
+    ]),
+    h('button', {
+      type: 'button', class: 'icon-btn', id: 'reviewPrev',
+      title: state.t('reviewPrev'), 'aria-label': state.t('reviewPrev'),
+      onclick: () => state.navigateReview(-1)
+    }, '‹'),
+    h('span', { class: 'review-range', id: 'reviewRangeLabel' },
+      `${state.formatDate(model.range.from)} — ${state.formatDate(model.range.to)}`),
+    h('button', {
+      type: 'button', class: 'icon-btn', id: 'reviewNext',
+      title: state.t('reviewNext'), 'aria-label': state.t('reviewNext'),
+      onclick: () => state.navigateReview(1)
+    }, '›'),
+    h('button', {
+      type: 'button', class: 'subtle-btn', id: 'reviewToday',
+      onclick: () => state.reviewToday()
+    }, state.t('reviewToday'))
+  ]);
+
+  const body = h('div', { class: 'review-sections' },
+    REVIEW_SECTIONS.map((name) => reviewSection(state, model, name)));
+
+  // The stage is a polite live region; the page opts out and keeps its own
+  // small summary region so a re-render does not read the whole page aloud.
+  return h('div', { class: 'review-view', 'aria-live': 'off' }, [
+    h('div', { class: 'review-head' }, [
+      h('h2', { class: 'review-title-head' }, state.t('reviewTitle')),
+      h('p', { class: 'review-intro' }, state.t('reviewIntro'))
+    ]),
+    controls,
+    h('div', { class: 'review-summary', id: 'reviewSummary', role: 'status', 'aria-live': 'polite' },
+      reviewSummaryText(state, model)),
+    model.totals.unplacedCompleted
+      ? h('p', { class: 'review-note muted' },
+        state.t('reviewUnplaced', { n: state.localize(model.totals.unplacedCompleted) }))
+      : null,
+    h('ul', { class: 'review-limitations' },
+      model.limitations.map((code) => h('li', {}, state.t(REVIEW_LIMITATION_KEYS[code] || code)))),
+    body
   ]);
 }
