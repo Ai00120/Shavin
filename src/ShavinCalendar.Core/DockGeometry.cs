@@ -1,0 +1,178 @@
+namespace ShavinCalendar.Core;
+
+/// <summary>
+/// A monitor work area in canonical device pixels plus the scale factor that
+/// maps those pixels to the DIP space WPF uses on that monitor.
+/// </summary>
+public readonly record struct MonitorWorkArea(double Left, double Top, double Right, double Bottom, double Scale)
+{
+    public double Width => Right - Left;
+
+    public double Height => Bottom - Top;
+
+    /// <summary>The same rectangle expressed in this monitor's DIP space.</summary>
+    public MonitorWorkArea InDip()
+    {
+        var scale = DockGeometry.SafeScale(Scale);
+        return new MonitorWorkArea(Left / scale, Top / scale, Right / scale, Bottom / scale, 1);
+    }
+}
+
+/// <summary>
+/// A window box: the position is canonical device pixels and the size is DIPs.
+/// The position is applied with SetWindowPos so it never passes through WPF's
+/// per-monitor DIP conversion, while the size stays in DIPs to keep the popup
+/// readable on every scale.
+/// </summary>
+public readonly record struct WindowPlacement(double LeftPx, double TopPx, double WidthDip, double HeightDip);
+
+/// <summary>
+/// Placement policy for the dock and the windows it opens on multi-monitor and
+/// mixed-DPI desktops. Windows reports monitors in device pixels while WPF
+/// positions windows in DIPs of the monitor the window is on, so the same DIP
+/// coordinate points at a different physical spot on every display. Everything
+/// here therefore starts from canonical device pixels and converts with the
+/// destination monitor's scale only when a window is placed.
+/// </summary>
+public static class DockGeometry
+{
+    // 400% is the largest Windows scale factor. A scale outside this range is a
+    // damaged value, not something to multiply coordinates with.
+    public const double MinScale = 0.5;
+    public const double MaxScale = 4.0;
+
+    // Vertical gap between the dock and the popup it opens, and the inset used
+    // when the popup has to shrink to fit a small work area.
+    public const double PopupGap = 12;
+    public const double PopupShrink = 24;
+    // Total inset applied when the full window is sized against the work area.
+    public const double FullInset = 40;
+
+    public static double SafeScale(double scale) =>
+        double.IsFinite(scale) && scale >= MinScale && scale <= MaxScale ? scale : 1.0;
+
+    public static double ToPhysical(double dip, double scale) => dip * SafeScale(scale);
+
+    public static double ToDip(double physical, double scale) => physical / SafeScale(scale);
+
+    /// <summary>
+    /// Index of the monitor that owns a rectangle given in device pixels: the
+    /// one with the largest overlap, and when nothing overlaps (a display was
+    /// unplugged or the point sits in a gap) the nearest one, so a window can
+    /// never be stranded on a display that no longer exists. Returns -1 for an
+    /// empty list.
+    /// </summary>
+    public static int FindMonitorIndex(
+        IReadOnlyList<MonitorWorkArea> monitors, double left, double top, double width, double height)
+    {
+        if (monitors is null || monitors.Count == 0) return -1;
+
+        var best = -1;
+        var bestOverlap = 0.0;
+        for (var index = 0; index < monitors.Count; index++)
+        {
+            var overlap = Overlap(left, top, left + width, top + height, monitors[index]);
+            if (overlap > bestOverlap)
+            {
+                bestOverlap = overlap;
+                best = index;
+            }
+        }
+        if (best >= 0) return best;
+
+        var bestDistance = double.MaxValue;
+        for (var index = 0; index < monitors.Count; index++)
+        {
+            var area = monitors[index];
+            var dx = Math.Max(0, Math.Max(area.Left - (left + width), left - area.Right));
+            var dy = Math.Max(0, Math.Max(area.Top - (top + height), top - area.Bottom));
+            var distance = dx * dx + dy * dy;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = index;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// Keeps a device-pixel rectangle inside a monitor's work area. The margin
+    /// is also in device pixels so it stays a constant DIP gap on every scale.
+    /// </summary>
+    public static (double Left, double Top) ClampIntoWorkArea(
+        double left, double top, double width, double height, MonitorWorkArea area, double margin)
+    {
+        var safeMargin = double.IsFinite(margin) && margin > 0 ? margin : 0;
+        return (
+            Clamp(left, area.Left + safeMargin, area.Right - width - safeMargin),
+            Clamp(top, area.Top + safeMargin, area.Bottom - height - safeMargin));
+    }
+
+    /// <summary>
+    /// The dock window box. The canonical position is clamped first, so a stored
+    /// point from a display that is gone lands inside the monitor that now owns
+    /// it; the result is still in device pixels.
+    /// </summary>
+    public static WindowPlacement PlaceDock(
+        double leftPx, double topPx, double sizeDip, MonitorWorkArea area, double marginDip)
+    {
+        var scale = SafeScale(area.Scale);
+        var sizePx = sizeDip * scale;
+        var (left, top) = ClampIntoWorkArea(leftPx, topPx, sizePx, sizePx, area, marginDip * scale);
+        return new WindowPlacement(left, top, sizeDip, sizeDip);
+    }
+
+    /// <summary>
+    /// The popup box next to the dock: above it when there is room, otherwise
+    /// below it, always inside the work area of the dock monitor. The geometry is
+    /// computed in that monitor's DIP space, so gaps and margins stay constant in
+    /// DIPs, and only the final position is converted to device pixels.
+    /// </summary>
+    public static WindowPlacement PlacePopup(
+        double dockLeftPx, double dockTopPx, double dockSizeDip,
+        double widthDip, double heightDip, MonitorWorkArea area)
+    {
+        var scale = SafeScale(area.Scale);
+        var work = area.InDip();
+        var margin = DockSnap.EdgeMargin;
+        var width = Math.Max(1, Math.Min(widthDip, work.Width - PopupShrink));
+        var height = Math.Max(1, Math.Min(heightDip, work.Height - PopupShrink));
+        var dockLeft = ToDip(dockLeftPx, scale);
+        var dockTop = ToDip(dockTopPx, scale);
+        var left = Clamp(dockLeft + dockSizeDip - width, work.Left + margin, work.Right - width - margin);
+        var above = dockTop - height - PopupGap;
+        var below = dockTop + dockSizeDip + PopupGap;
+        var top = Clamp(
+            above >= work.Top + margin ? above : below,
+            work.Top + margin,
+            work.Bottom - height - margin);
+        return new WindowPlacement(ToPhysical(left, scale), ToPhysical(top, scale), width, height);
+    }
+
+    /// <summary>The full window box, centred on the dock monitor.</summary>
+    public static WindowPlacement PlaceFull(
+        double preferredWidthDip, double preferredHeightDip,
+        double minWidthDip, double minHeightDip, MonitorWorkArea area)
+    {
+        var scale = SafeScale(area.Scale);
+        var work = area.InDip();
+        var width = Math.Min(preferredWidthDip, Math.Max(minWidthDip, work.Width - FullInset));
+        var height = Math.Min(preferredHeightDip, Math.Max(minHeightDip, work.Height - FullInset));
+        return new WindowPlacement(
+            ToPhysical(work.Left + (work.Width - width) / 2, scale),
+            ToPhysical(work.Top + (work.Height - height) / 2, scale),
+            width,
+            height);
+    }
+
+    private static double Overlap(double left, double top, double right, double bottom, MonitorWorkArea area)
+    {
+        var width = Math.Min(right, area.Right) - Math.Max(left, area.Left);
+        var height = Math.Min(bottom, area.Bottom) - Math.Max(top, area.Top);
+        return width <= 0 || height <= 0 ? 0 : width * height;
+    }
+
+    private static double Clamp(double value, double min, double max) =>
+        max < min ? min : Math.Min(Math.Max(value, min), max);
+}

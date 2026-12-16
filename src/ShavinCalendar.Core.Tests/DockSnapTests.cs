@@ -123,4 +123,49 @@ public sealed class DockSnapTests
     {
         Assert.False(DockPosition.TryParse(left, top, out _, out _));
     }
+
+    [Fact]
+    public void Canonical_positions_round_trip_in_device_pixels()
+    {
+        var text = DockPosition.FormatCanonical(1512.5, 843.25);
+        Assert.Equal("px1|1512.5|843.25", text);
+        Assert.True(DockPosition.TryParseCanonical(text, out var left, out var top));
+        Assert.Equal(1512.5, left);
+        Assert.Equal(843.25, top);
+    }
+
+    [Fact]
+    public void Canonical_positions_keep_negative_and_fractional_values()
+    {
+        var text = DockPosition.FormatCanonical(-1920.5, -0.25);
+        Assert.True(DockPosition.TryParseCanonical(text, out var left, out var top));
+        Assert.Equal(-1920.5, left);
+        Assert.Equal(-0.25, top);
+        Assert.DoesNotContain(",", text);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("px1|1")]
+    [InlineData("px1|1|2|3")]
+    [InlineData("px2|1|2")]
+    [InlineData("1|2")]
+    [InlineData("px1|NaN|2")]
+    [InlineData("px1|1|Infinity")]
+    [InlineData("px1|left|2")]
+    [InlineData("px1||2")]
+    [InlineData("|1|2")]
+    public void A_damaged_canonical_position_is_rejected(string? text)
+    {
+        Assert.False(DockPosition.TryParseCanonical(text, out _, out _));
+    }
+
+    [Fact]
+    public void A_legacy_dip_pair_is_still_readable_for_migration()
+    {
+        Assert.True(DockPosition.TryParse("1234.5", "-42.25", out var left, out var top));
+        Assert.Equal(1234.5, left);
+        Assert.Equal(-42.25, top);
+    }
 }

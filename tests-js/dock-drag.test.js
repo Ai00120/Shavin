@@ -163,15 +163,43 @@ test('the host snaps only after a dock drag and persists the result', () => {
   assert.match(dragCase, /DragMove\(\)/);
   assert.match(dragCase, /finally \{ CompleteDockDrag\(\); \}/);
   assert.match(mainWindow, /private void CompleteDockDrag\(\)[\s\S]*?if \(_mode != "dock" \|\| !IsLoaded\) return;/);
-  assert.match(mainWindow, /DockSnap\.Snap\(_dockLeft, _dockTop, _dockSize, _dockSize,[\s\S]*?_dockSnapDistance\)/);
+  assert.match(mainWindow, /DockSnap\.Snap\(DockGeometry\.ToDip\(_dockLeftPx, scale\), DockGeometry\.ToDip\(_dockTopPx, scale\),[\s\S]*?_dockSnapDistance\)/);
   assert.match(mainWindow, /SnapDockPosition\(\);\s*_dockSaveTimer\?\.Stop\(\);\s*SaveDockPosition\(\);/);
 });
 
 test('the persisted position parser rejects non-finite coordinates', () => {
-  assert.match(mainWindow, /DockPosition\.TryParse\(left, top, out var l, out var t\)/);
-  assert.match(mainWindow, /DockPosition\.Format\(_dockLeft\)/);
+  assert.match(mainWindow, /DockPosition\.TryParseCanonical\(canonical, out var leftPx, out var topPx\)/);
+  assert.match(mainWindow, /DockPosition\.FormatCanonical\(_dockLeftPx, _dockTopPx\)/);
   assert.match(dockPositionCs, /double\.IsFinite\(parsedLeft\)/);
   assert.match(dockPositionCs, /double\.IsFinite\(parsedTop\)/);
+});
+
+test('the host stores device pixels and still reads a legacy DIP pair', () => {
+  // DCK-07: DIPs mean a different physical point on every monitor scale, so the
+  // canonical value is device pixels and the old pair is only migration input.
+  assert.match(dockPositionCs, /public const string CanonicalTag = "px";/);
+  assert.match(dockPositionCs, /public static string FormatCanonical\(double leftPx, double topPx\)/);
+  assert.match(dockPositionCs, /public static bool TryParseCanonical\(string\? text, out double leftPx, out double topPx\)/);
+  assert.match(mainWindow, /key\.SetValue\("DockPosition", DockPosition\.FormatCanonical\(_dockLeftPx, _dockTopPx\), RegistryValueKind\.String\)/);
+  assert.match(mainWindow, /key\.GetValue\("DockLeft"\) is string legacyLeft/);
+  assert.match(mainWindow, /DockPosition\.TryParse\(legacyLeft, legacyTop, out var leftDip, out var topDip\)/);
+  assert.doesNotMatch(mainWindow, /key\.SetValue\("DockLeft"/);
+  // The position is applied in device pixels, never through Window.Left/Top.
+  assert.match(mainWindow, /NativeMethods\.TrySetWindowPosition\(handle, leftPx, topPx\)/);
+  assert.match(mainWindow, /private static extern bool SetWindowPos\(/);
+  assert.match(mainWindow, /SwpNoSize \| SwpNoZOrder \| SwpNoActivate/);
+  assert.match(mainWindow, /internal static bool TryGetWindowRect\(IntPtr hWnd, out WindowRect rect\)/);
+});
+
+test('the host re-clamps on display, taskbar and resume changes', () => {
+  assert.match(mainWindow, /SystemEvents\.DisplaySettingsChanged \+= OnDisplaySettingsChanged;/);
+  assert.match(mainWindow, /SystemEvents\.PowerModeChanged \+= OnPowerModeChanged;/);
+  assert.match(mainWindow, /SystemParameters\.StaticPropertyChanged \+= OnSystemParametersChanged;/);
+  assert.match(mainWindow, /if \(e\.Mode == PowerModes\.Resume\) OnDisplayEnvironmentChanged\(\);/);
+  assert.match(mainWindow, /e\.PropertyName is nameof\(SystemParameters\.WorkArea\)/);
+  assert.match(mainWindow, /private void OnDisplayEnvironmentChanged\(\)[\s\S]*?ClampDockPosition\(\);\s*SetMode\(_mode, force: true\);/);
+  assert.match(mainWindow, /SystemEvents\.PowerModeChanged -= OnPowerModeChanged;/);
+  assert.match(mainWindow, /SystemParameters\.StaticPropertyChanged -= OnSystemParametersChanged;/);
 });
 
 test('the settings surface exposes the snap distance in both languages', () => {
