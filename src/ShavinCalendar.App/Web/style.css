@@ -486,6 +486,12 @@ body[data-theme="light"] .form-row input,body[data-theme="light"] .form-row sele
 .hint{font-size:10px;color:var(--muted);margin-top:4px}
 .warning-box{border:1px solid rgba(255,180,80,.4);background:rgba(255,180,80,.1);color:var(--orange);border-radius:10px;padding:8px 10px;font-size:11px;margin-top:8px}
 .report-box{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--surface);font-size:11px;max-height:180px;overflow:auto;white-space:pre-wrap}
+.dataset-list{display:flex;flex-direction:column;gap:6px;white-space:normal}
+.dataset-row{border-bottom:1px solid var(--line);padding-bottom:6px}
+.dataset-row:last-child{border-bottom:0;padding-bottom:0}
+.dataset-head{font-size:11px;font-weight:600;color:var(--text)}
+.dataset-meta{font-size:10px;color:var(--muted);word-break:break-word}
+.dataset-row[data-state="unavailable"] .dataset-head{color:var(--orange)}
 .settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 .settings-section{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
 .settings-section h4{margin:0 0 6px;font-size:12px;color:var(--accent)}

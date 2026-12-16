@@ -1,12 +1,14 @@
 {
   "id": "un-observances",
   "country": "*",
+  "region": "*",
   "nameFa": "روزهای جهانی سازمان ملل",
   "nameEn": "United Nations international days",
   "version": "2026.1",
   "provider": "United Nations",
   "sourceUrl": "https://www.un.org/en/observances",
-  "license": "Public information; see Docs/HOLIDAY_DATA_SOURCES_FA.md",
+  "license": "United Nations public information pages; no formal redistribution licence reviewed",
+  "licenseStatus": "unconfirmed",
   "retrievedAt": "2026-12-13",
   "effectiveYears": [1900, 2200],
   "notesFa": "این روزها مناسبت بین‌المللی هستند و تعطیل رسمی محسوب نمی‌شوند.",
@@ -19,5 +21,9 @@
     { "kind": "gregorian", "month": 9, "day": 21, "titleFa": "روز جهانی صلح", "titleEn": "International Day of Peace" },
     { "kind": "gregorian", "month": 10, "day": 10, "titleFa": "روز جهانی سلامت روان", "titleEn": "World Mental Health Day" },
     { "kind": "gregorian", "month": 12, "day": 10, "titleFa": "روز حقوق بشر", "titleEn": "Human Rights Day" }
-  ]
+  ],
+  "integrity": {
+    "algorithm": "sha256",
+    "value": "8d0717d0a5303152f14e54a6cb1e8885ca63a7f10c1d193e74af88273a60313c"
+  }
 }

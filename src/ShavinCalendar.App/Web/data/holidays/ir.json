@@ -1,12 +1,14 @@
 {
   "id": "ir-official",
   "country": "IR",
+  "region": "*",
   "nameFa": "تعطیلات ایران (فهرست غیررسمی)",
   "nameEn": "Iran holidays (unofficial compilation)",
   "version": "2026.1",
   "provider": "Unofficial compilation based on time.ir; not an official government dataset",
   "sourceUrl": "https://www.time.ir/",
   "license": "No explicit redistribution licence confirmed; verify with the source before redistribution",
+  "licenseStatus": "unconfirmed",
   "retrievedAt": "2026-12-13",
   "effectiveYears": [
     1403,
@@ -206,5 +208,8 @@
       "titleEn": "Eid al-Ghadir"
     }
   ],
-  "coverage": "unofficial-partial"
+  "integrity": {
+    "algorithm": "sha256",
+    "value": "d64265dabb92152318e85cd6a477d090881dd73adb5125b33526c3456932717d"
+  }
 }

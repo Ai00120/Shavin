@@ -117,6 +117,9 @@ export function defaultPreferences(overrides = {}) {
     weekendDays: [5],
     showHolidays: true,
     holidayCountry: 'IR',
+    // Empty means every region of the selected country; a dataset whose own
+    // region is '*' (national/global) always applies.
+    holidayRegion: '',
     holidayCategories: { official: true, observance: true, religious: true },
     // The unsubmitted text of the inbox composer.  It is a buffer, not an
     // inbox item: it keeps a half-typed capture alive across a reload or a
@@ -220,6 +223,8 @@ const PREFERENCE_RULES = Object.freeze({
   },
   showHolidays: isBoolean,
   holidayCountry: (value) => (typeof value === 'string' && /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : undefined),
+  holidayRegion: (value) => (typeof value === 'string' &&
+    (value === '' || /^(\*|[A-Za-z]{2}(-[A-Za-z0-9]{1,3})?)$/.test(value)) ? value.toUpperCase() : undefined),
   holidayCategories: (value) => {
     if (!isObject(value)) return undefined;
     const categories = { ...value };

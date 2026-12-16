@@ -1,0 +1,16 @@
+{
+  "id": "tq-missing-license",
+  "country": "TQ",
+  "region": "*",
+  "nameFa": "مجموعه آزمایشی بدون مجوز",
+  "nameEn": "Synthetic dataset without licence metadata",
+  "version": "2026.1",
+  "provider": "Shavin test fixture (synthetic, not a real calendar)",
+  "sourceUrl": "https://example.invalid/holidays/no-license",
+  "retrievedAt": "2026-12-13",
+  "effectiveYears": [2024, 2026],
+  "official": [
+    { "kind": "gregorian", "month": 1, "day": 6, "titleFa": "روز بدون مجوز آزمایشی", "titleEn": "Synthetic Unlicensed Day" }
+  ],
+  "integrity": { "algorithm": "sha256", "value": "a0f129828f5c5b46ab54c81992296395197bb4f07e7e5c94ee7cd9cb9e5f0acd" }
+}

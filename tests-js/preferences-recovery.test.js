@@ -136,6 +136,10 @@ test('normalizePreferences validates each key independently', () => {
   assert.equal(normalized.weekNumbers, defaults.weekNumbers);
   assert.deepEqual(normalized.weekendDays, [6, 3]);
   assert.deepEqual(normalized.holidayCategories, { official: false, observance: true, religious: true });
+  assert.equal(defaults.holidayRegion, '', 'the default region is every region');
+  assert.equal(normalizePreferences({ holidayRegion: 'ts-01' }).holidayRegion, 'TS-01');
+  assert.equal(normalizePreferences({ holidayRegion: 'not a region!' }).holidayRegion, '');
+  assert.equal(normalizePreferences({ holidayRegion: 42 }).holidayRegion, '');
   assert.deepEqual(normalizePreferences(undefined), defaults);
   assert.deepEqual(normalizePreferences('not an object'), defaults);
   assert.deepEqual(normalizePreferences([1, 2, 3]), defaults);
