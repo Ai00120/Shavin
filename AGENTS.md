@@ -178,6 +178,22 @@ python3 scripts/make_manifest.py --final
   `preferences.inboxDraftText`. Guarded by `tests-js/inbox.test.js`,
   `tests-js/browser/inbox.mjs`, `tests-js/fixtures/inbox/` and the Core
   `DataShapeValidator` tests; docs live in `docs/INBOX_FA.md`.
+- The global quick-capture shortcut is host-owned (`GlobalHotkeyService.cs`
+  around the pure `GlobalHotkeyController` in Core): the documented default is
+  `Ctrl+Alt+S` (`HotkeyGesture.DefaultText`, mirrored in `js/core/hotkey.js`
+  and kept in sync by `tests-js/hotkey.test.js`), a gesture is one key plus
+  Ctrl/Alt/Win (`Shift` alone is typing), the same gesture is never registered
+  twice (startup registration + the UI's `hotkey` sync is `Unchanged`), a
+  changed gesture releases the old one first, and a conflict (Win32 1409) or a
+  denied registration (5) is reported in the log, one tray balloon and the
+  settings status line while the calendar keeps running. Registration is
+  released on window close, so a relaunch starts clean. The shortcut opens the
+  popup capture panel (tray "ثبت سریع", popup button or `quickCapture`) which
+  writes only to the inbox through `captureInboxText`; the hotkey path may
+  activate and focus the panel, hover-open still may not (R-08). Guarded by the
+  Core `HotkeyGestureTests`/`GlobalHotkeyControllerTests`,
+  `tests-js/hotkey.test.js` and `tests-js/browser/quick-capture.mjs`; docs live
+  in `docs/HOTKEY_FA.md`.
 - `openConfirm` (`ui/dialogs.js`) settles its promise once: a button answers
   before `modal.close()` runs and `openModal`'s `onClose` only settles a dialog
   nobody answered, so cancel, Escape and outside-click still resolve `false`

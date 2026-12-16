@@ -71,6 +71,17 @@ public partial class MainWindow : Window
     // Persisted by the UI (preferences.dockSnapDistance) and sent on load and on
     // every settings change; 0 disables edge snapping.
     private int _dockSnapDistance = DockSnap.DefaultDistance;
+    // Global quick-capture shortcut. The default is registered as soon as the
+    // window handle exists so the shortcut works before the UI has reported its
+    // stored preference; a later sync with the same gesture is a no-op.
+    private GlobalHotkeyService? _hotkeys;
+    private bool _hotkeyEnabled = true;
+    private string _hotkeyGesture = HotkeyGesture.DefaultText;
+    private HotkeyRegistrationStatus _hotkeyStatus = HotkeyRegistrationStatus.Disabled;
+    private HotkeyFailureReason _hotkeyReason = HotkeyFailureReason.None;
+    private int _hotkeyErrorCode;
+    private bool _hotkeyFailureReported;
+    private bool _pendingQuickCapture;
 
     public MainWindow()
     {
@@ -112,6 +123,137 @@ public partial class MainWindow : Window
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
+        AttachGlobalHotkey();
+    }
+
+    // Registering the documented default here (instead of waiting for the UI)
+    // means the shortcut is live from the first frame; the UI's stored
+    // preference replaces it through the `hotkey` bridge action.
+    private void AttachGlobalHotkey()
+    {
+        if (_hotkeys is not null) return;
+        try
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            _hotkeys = new GlobalHotkeyService();
+            _hotkeys.Pressed += OnQuickCaptureHotkey;
+            _hotkeys.Attach(handle);
+            ApplyHotkey(enabled: true, gesture: HotkeyGesture.DefaultText, notifyUi: false);
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("AttachGlobalHotkey", error);
+        }
+    }
+
+    private void OnQuickCaptureHotkey(object? sender, EventArgs e) => OpenQuickCapture();
+
+    private void DeliverPendingQuickCapture()
+    {
+        if (!_pendingQuickCapture) return;
+        _pendingQuickCapture = false;
+        // Queued at background priority so the UI's own init continuation (which
+        // runs right after the handshake) has already rendered the popup.
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!_uiReady || _reallyExit) return;
+            _ = ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.openQuickCapture();");
+        }), DispatcherPriority.Background);
+    }
+
+    private void ApplyHotkey(bool enabled, string? gesture, bool notifyUi)
+    {
+        _hotkeyEnabled = enabled;
+        if (!string.IsNullOrWhiteSpace(gesture)) _hotkeyGesture = gesture.Trim();
+        if (_hotkeys is null)
+        {
+            // No window handle yet (or the hook could not be created): keep the
+            // requested state so the later attach can honour it.
+            _hotkeyStatus = HotkeyRegistrationStatus.Disabled;
+            _hotkeyReason = HotkeyFailureReason.None;
+            return;
+        }
+
+        var result = _hotkeys.Apply(enabled, _hotkeyGesture);
+        _hotkeyStatus = result.Status;
+        _hotkeyReason = result.Reason;
+        _hotkeyErrorCode = result.ErrorCode;
+        var requested = HotkeyGesture.TryParse(_hotkeyGesture, out var parsed, out _) ? parsed.ToString() : "invalid";
+        AppLog.Info(
+            $"Quick capture hotkey. Status={result.Status}; Reason={result.Reason}; Error={result.ErrorCode}; " +
+            $"Gesture={requested}");
+
+        if (!result.Succeeded)
+        {
+            // A conflict or a denied registration must be visible without
+            // stopping the application: the shortcut is optional, the calendar
+            // is not.
+            ReportHotkeyFailure(result);
+        }
+        else
+        {
+            _hotkeyFailureReported = false;
+        }
+
+        if (notifyUi) NotifyHotkeyState();
+    }
+
+    private void ReportHotkeyFailure(HotkeyRegistrationResult result)
+    {
+        var message = result.Reason switch
+        {
+            HotkeyFailureReason.AlreadyRegistered =>
+                "میانبر سراسری ثبت سریع در حال حاضر توسط برنامه دیگری استفاده می‌شود. تقویم بدون میانبر کار می‌کند؛ از تنظیمات میانبر دیگری انتخاب کنید.",
+            HotkeyFailureReason.AccessDenied =>
+                "دسترسی به ثبت میانبر سراسری داده نشد. تقویم بدون میانبر کار می‌کند؛ از تنظیمات میانبر دیگری انتخاب کنید.",
+            HotkeyFailureReason.InvalidGesture =>
+                "میانبر سراسری ثبت سریع معتبر نیست. تقویم بدون میانبر کار می‌کند؛ از تنظیمات یک میانبر معتبر انتخاب کنید.",
+            _ =>
+                "ثبت میانبر سراسری ثبت سریع ناموفق بود. تقویم بدون میانبر کار می‌کند."
+        };
+        AppLog.Warning($"Quick capture hotkey is unavailable. Reason={result.Reason}; Error={result.ErrorCode}");
+        // One balloon per failure episode: a settings dialog that re-applies the
+        // same failing gesture must not spam the tray.
+        if (_hotkeyFailureReported) return;
+        _hotkeyFailureReported = true;
+        ShowNotification("میانبر ثبت سریع", message);
+    }
+
+    private object HotkeyStatePayload() => new
+    {
+        ok = true,
+        enabled = _hotkeyEnabled,
+        registered = _hotkeys?.IsRegistered == true,
+        gesture = _hotkeys?.RegisteredGesture?.ToString() ?? _hotkeyGesture,
+        requestedGesture = _hotkeyGesture,
+        status = _hotkeyStatus.ToString(),
+        reason = _hotkeyReason.ToString(),
+        errorCode = _hotkeyErrorCode
+    };
+
+    private void NotifyHotkeyState()
+    {
+        var json = JsonSerializer.Serialize(HotkeyStatePayload());
+        _ = ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hotkeyStateChanged({json});");
+    }
+
+    // The hotkey is an explicit user request, so the popup is allowed to take
+    // focus and the capture field is focused. Hover-open stays non-activating
+    // (R-08) and is untouched by this path.
+    private void OpenQuickCapture()
+    {
+        if (_reallyExit || _shutdownInProgress) return;
+        if (!_uiReady || WebView.CoreWebView2 is null)
+        {
+            // Pressed before the UI handshake finished: remember it and deliver
+            // the request once the document is ready.
+            _pendingQuickCapture = true;
+            SetMode("popup", force: true, activate: true);
+            return;
+        }
+        SetMode("popup", force: true, activate: true);
+        _ = ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.openQuickCapture();");
+        AppLog.Info("Quick capture opened from the global hotkey.");
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e) => OnDisplayEnvironmentChanged();
@@ -433,6 +575,7 @@ public partial class MainWindow : Window
                 case "ready":
                     _uiReady = true;
                     await PushInitialDataAsync(BridgeMessageValidator.ReadHandshakeId(message.Root));
+                    DeliverPendingQuickCapture();
                     break;
                 case "save":
                     await HandleSaveAsync(message, requestId);
@@ -512,6 +655,17 @@ public partial class MainWindow : Window
                     break;
                 case "dockSnap":
                     ApplyDockSnapDistance(GetInt(message.Root, "distance"));
+                    break;
+                case "quickCapture":
+                    OpenQuickCapture();
+                    await RespondAsync(requestId, HotkeyStatePayload());
+                    break;
+                case "hotkey":
+                    ApplyHotkey(GetBool(message.Root, "enabled", true), GetString(message.Root, "gesture"), notifyUi: true);
+                    await RespondAsync(requestId, HotkeyStatePayload());
+                    break;
+                case "hotkeyState":
+                    await RespondAsync(requestId, HotkeyStatePayload());
                     break;
                 case "dataPath":
                     await RespondAsync(requestId, new { ok = true, path = AppPaths.DataPath });
@@ -1046,6 +1200,10 @@ public partial class MainWindow : Window
         }
         catch { }
         _dockSaveTimer?.Stop();
+        // The global shortcut is released with the window that owns it, so a
+        // relaunch starts from a clean registration.
+        try { _hotkeys?.Dispose(); } catch (Exception error) { AppLog.Exception("DisposeGlobalHotkey", error); }
+        _hotkeys = null;
         _trayIcon?.Dispose();
         _trayMenu?.Dispose();
         WebView.Dispose();
@@ -1059,6 +1217,7 @@ public partial class MainWindow : Window
         _trayMenu = new Forms.ContextMenuStrip();
         _trayMenu.Items.Add("باز کردن تقویم", null, (_, _) => Dispatcher.BeginInvoke(new Action(() => SetMode("full", force: true))));
         _trayMenu.Items.Add("نمای سریع", null, (_, _) => Dispatcher.BeginInvoke(new Action(() => SetMode("popup", force: true))));
+        _trayMenu.Items.Add("ثبت سریع", null, (_, _) => Dispatcher.BeginInvoke(new Action(OpenQuickCapture)));
         _trayMenu.Items.Add("پشتیبان‌گیری اکنون", null, async (_, _) =>
         {
             var path = await _store.CreateTimestampedBackupAsync();

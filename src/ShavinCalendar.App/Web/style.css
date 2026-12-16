@@ -445,3 +445,24 @@ input[type="checkbox"]:focus-visible{outline:2px solid var(--accent);outline-off
 @media (max-height:680px){.full{gap:8px;padding:12px 14px 8px}.month-view .day{min-height:44px}.time-axis span,.hour-line{height:38px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 body.reduced-motion *{transition:none!important;animation:none!important}
+
+/* Quick capture panel (P4-02). It covers the popup surface while open so the
+   global shortcut lands on one text field and nothing behind it can be clicked
+   by accident; Escape or the close button returns to the calendar. */
+/* The popup content stays in the DOM but leaves the tab order and the
+   accessibility tree while the capture panel covers it. */
+body[data-capture-open="true"] .popup>:not(#capturePanel){visibility:hidden}
+.capture-panel{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:22px;background:var(--glass-strong);border:1px solid var(--line-strong);box-shadow:var(--shadow);backdrop-filter:var(--blur);overflow-y:auto}
+.capture-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.capture-head h2{margin:0;font-size:14px;font-weight:600;color:var(--accent)}
+.capture-hint{margin:0;font-size:11px;color:var(--muted);line-height:1.7}
+.capture-input{flex:1;min-height:120px;resize:none;border-radius:12px;background:rgba(0,0,0,.18);border:1px solid var(--line);padding:9px 11px;line-height:1.8;font-family:inherit;font-size:13px;color:var(--text);user-select:text}
+body[data-theme="light"] .capture-input{background:#fff}
+.capture-input:focus-visible{outline:none;border-color:var(--accent);box-shadow:var(--focus)}
+.capture-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.capture-foot .primary-btn{padding:8px 12px;font-size:12px}
+.hotkey-row{display:flex;flex-direction:column;gap:4px;min-width:0}
+.hotkey-input{border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.18);padding:5px 7px;min-width:0;font-family:inherit;color:var(--text);direction:ltr;text-align:left}
+body[data-theme="light"] .hotkey-input{background:#fff}
+.hotkey-input:disabled{opacity:.5}
+.hotkey-state{color:var(--muted)}

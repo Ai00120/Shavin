@@ -162,6 +162,14 @@ if (HOST) {
     },
     prepareForShutdown() {
       notifyListeners('prepare-shutdown');
+    },
+    // The global shortcut (or the tray entry) asked for the capture panel. The
+    // host has already switched the window to popup mode.
+    openQuickCapture() {
+      notifyListeners('quick-capture');
+    },
+    hotkeyStateChanged(state) {
+      notifyListeners('hotkey-state', state);
     }
   };
   // Signal readiness as soon as the bridge is installed.
@@ -332,5 +340,16 @@ export const bridge = {
   },
   async dataPath() {
     return HOST ? request('dataPath', {}, 15000) : { ok: true, path: 'localStorage (browser fallback)' };
+  },
+  // The host owns registration; the UI only sends the persisted preference and
+  // shows what the host reported back (registered, conflict, permission, ...).
+  async setHotkey(enabled, gesture) {
+    return HOST ? request('hotkey', { enabled, gesture }, 15000) : { ok: false, unsupported: true };
+  },
+  async hotkeyState() {
+    return HOST ? request('hotkeyState', {}, 15000) : { ok: false, unsupported: true };
+  },
+  async quickCapture() {
+    return HOST ? request('quickCapture', {}, 15000) : { ok: false, unsupported: true };
   }
 };

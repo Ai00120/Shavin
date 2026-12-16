@@ -28,6 +28,7 @@ import {
 } from '../core/inbox.js';
 import { expandOccurrences, eventDurationMinutes } from '../core/recurrence.js';
 import { selectNowNext, NOW_NEXT_HORIZON_DAYS } from '../core/now-next.js';
+import { HOTKEY_DEFAULT_GESTURE, hotkeyStatusMessageKey, hotkeyStatusOk } from '../core/hotkey.js';
 import { isoToJalali, jalaliDateKey } from '../core/jalali.js';
 import { addDaysToISO, compareISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetweenISO } from '../core/civil.js';
 import { createHolidayService } from '../core/holidays.js';
@@ -89,6 +90,10 @@ export class ShavinApp {
     this._quickMenuIso = this.selectedISO;
     this._quickMenuReturnFocus = null;
     this._wheelMonth = createWheelMonthStepper();
+    // Quick capture (P4-02): the panel is a transient view inside the popup and
+    // writes only to the inbox through the same validated path as the composer.
+    this._captureOpen = false;
+    this._hotkeyState = null;
   }
 
   async init() {
@@ -124,6 +129,9 @@ export class ShavinApp {
     this.startReminders();
     const startup = await bridge.startupState();
     if (startup.ok) this.data.preferences.startupEnabled = Boolean(startup.enabled);
+    // Reported to the host without blocking the startup save: a host that is
+    // still busy must not delay the first write of the document.
+    void this.syncHotkeyToHost();
     this.announceRecoveredState();
     this.persist({ silent: true });
     if (bridge.isHost) {
@@ -551,6 +559,10 @@ export class ShavinApp {
       this.openPopup();
     } else if (type === 'open-settings') {
       openSettings(this);
+    } else if (type === 'quick-capture') {
+      this.openQuickCapture();
+    } else if (type === 'hotkey-state') {
+      this.applyHotkeyState(payload);
     } else if (type === 'mode') {
       this._hoverOpen.cancel();
       this.render(payload);
@@ -836,6 +848,9 @@ export class ShavinApp {
     this.renderPopup();
     this.renderFull();
     this.updateNotes();
+    this.syncCaptureLabels();
+    this.applyCaptureVisibility();
+    this.renderHotkeyState();
   }
 
   applyMode(mode) {
@@ -848,6 +863,7 @@ export class ShavinApp {
       if (el) el.classList.toggle('hidden', name !== next);
     }
     if (next !== 'dock') this._hoverOpen.cancel();
+    if (next !== 'popup' && this._captureOpen) this.closeQuickCapture();
     if (next === 'popup' && previous !== 'popup') this.openPopupSession();
     else if (next !== 'popup' && previous === 'popup') this.closePopupSession();
     byId('dockBtn')?.setAttribute('aria-expanded', String(next !== 'dock'));
@@ -1208,11 +1224,20 @@ export class ShavinApp {
   }
 
   addInboxItem() {
+    const item = this.captureInboxText(this._inboxDraft.text, this._inboxDraft.kind);
+    if (item) showToast(this.t('inboxSaved'), 'success');
+    return item;
+  }
+
+  // Shared, validated capture path for the inbox composer and the quick capture
+  // panel (P4-02): one place decides about read-only documents, the text bound
+  // and the item cap, so both surfaces behave identically.
+  captureInboxText(rawText, kind = INBOX_DEFAULT_KIND) {
     if (this._readOnlyReason) {
       showToast(this.t('inboxReadOnly'), 'error');
       return null;
     }
-    const text = String(this._inboxDraft.text ?? '').trim();
+    const text = String(rawText ?? '').trim();
     if (!text) {
       showToast(this.t('inboxEmptyText'), 'error');
       return null;
@@ -1227,7 +1252,7 @@ export class ShavinApp {
     }
     let item;
     try {
-      item = createInboxItem({ rawText: text, kind: this._inboxDraft.kind });
+      item = createInboxItem({ rawText: text, kind });
     } catch (error) {
       showToast(String(error?.message || error), 'error');
       return null;
@@ -1237,7 +1262,6 @@ export class ShavinApp {
     this.prefs.inboxDraftText = '';
     this.scheduleSave();
     this.refresh();
-    showToast(this.t('inboxSaved'), 'success');
     return item;
   }
 
@@ -1268,6 +1292,126 @@ export class ShavinApp {
     });
     if (!ok) return false;
     return Boolean(this.deleteInboxItem(id));
+  }
+
+  // ---------- quick capture (P4-02) ----------
+  // The panel is opened by the global shortcut, the tray entry or the popup's
+  // own button. It writes only to the inbox, through the same validated path as
+  // the composer: no parsing, no event/task/note creation and no schema change.
+  get captureOpen() {
+    return this._captureOpen;
+  }
+
+  get hotkeyState() {
+    return this._hotkeyState;
+  }
+
+  openQuickCapture() {
+    if (this._readOnlyReason) {
+      showToast(this.t('quickCaptureReadOnly'), 'error');
+      return false;
+    }
+    if ((document.body.dataset.mode || 'dock') !== 'popup') this.openPopup();
+    this._captureOpen = true;
+    this.applyCaptureVisibility();
+    const input = byId('captureText');
+    if (input) {
+      // The composer buffer is shared, so a half-typed capture from an earlier
+      // session is still there when the shortcut opens the panel.
+      if (!input.value && this._inboxDraft.text) input.value = this._inboxDraft.text;
+      input.focus();
+      const end = input.value.length;
+      try { input.setSelectionRange(end, end); } catch { /* selection is a nicety */ }
+    }
+    return true;
+  }
+
+  closeQuickCapture() {
+    if (!this._captureOpen) return false;
+    this._captureOpen = false;
+    this.applyCaptureVisibility();
+    return true;
+  }
+
+  applyCaptureVisibility() {
+    const panel = byId('capturePanel');
+    if (!panel) return;
+    panel.classList.toggle('hidden', !this._captureOpen);
+    panel.setAttribute('aria-hidden', String(!this._captureOpen));
+    // The covered popup content is hidden in CSS through this flag, which also
+    // takes it out of the tab order and the accessibility tree without touching
+    // the grid element that the popup re-creates on every render.
+    document.body.dataset.captureOpen = this._captureOpen ? 'true' : 'false';
+  }
+
+  syncCaptureLabels() {
+    for (const [id, text] of Object.entries({
+      captureTitle: this.t('quickCaptureTitle'),
+      captureHint: this.t('quickCaptureHint'),
+      captureSave: this.t('quickCaptureSave'),
+      popupCapture: this.t('quickCapture')
+    })) {
+      const el = byId(id);
+      if (el) el.textContent = text;
+    }
+    const input = byId('captureText');
+    if (input) input.placeholder = this.t('quickCapturePlaceholder');
+    for (const id of ['captureClose', 'popupCapture']) {
+      const el = byId(id);
+      if (!el) continue;
+      el.title = id === 'captureClose' ? this.t('close') : this.t('quickCapture');
+      el.setAttribute('aria-label', el.title);
+    }
+  }
+
+  submitQuickCapture() {
+    const input = byId('captureText');
+    const item = this.captureInboxText(input?.value ?? '');
+    if (!item) return null;
+    if (input) input.value = '';
+    this.closeQuickCapture();
+    showToast(this.t('quickCaptureSaved'), 'success');
+    return item;
+  }
+
+  // The host owns registration; the UI persists the preference and shows the
+  // state the host actually applied (registered, conflict, permission, ...).
+  async syncHotkeyToHost() {
+    let result;
+    try {
+      result = await bridge.setHotkey(this.prefs.quickCaptureEnabled !== false,
+        this.prefs.quickCaptureHotkey || HOTKEY_DEFAULT_GESTURE);
+    } catch {
+      // An unanswered request must not break the UI; the status line stays empty.
+      return null;
+    }
+    if (result?.unsupported) return null;
+    if (result?.ok) this.applyHotkeyState(result);
+    else this.applyHotkeyState({ ...(result || {}), ok: false, enabled: true });
+    return this._hotkeyState;
+  }
+
+  applyHotkeyState(state) {
+    this._hotkeyState = state || null;
+    this.renderHotkeyState();
+    if (this._hotkeyState && this._hotkeyState.enabled !== false && !hotkeyStatusOk(this._hotkeyState)) {
+      showToast(this.t(hotkeyStatusMessageKey(this._hotkeyState)), 'warning');
+    }
+  }
+
+  hotkeyStateText() {
+    if (!this._hotkeyState) return '';
+    return this.t(hotkeyStatusMessageKey(this._hotkeyState));
+  }
+
+  renderHotkeyState() {
+    const el = byId('hotkeyState');
+    if (el) el.textContent = this.hotkeyStateText();
+  }
+
+  setQuickCaptureEnabled(enabled) {
+    this.updatePrefs({ quickCaptureEnabled: Boolean(enabled) });
+    return this.syncHotkeyToHost();
   }
 
   renderPopupSummaryOnly() {
@@ -1647,6 +1791,27 @@ export class ShavinApp {
     click('popupFull', () => bridge.mode('full'));
     click('popupAdd', () => this.addEvent());
     click('popupSettings', () => openSettings(this));
+    click('popupCapture', () => this.openQuickCapture());
+    click('captureClose', () => this.closeQuickCapture());
+    click('captureSave', () => this.submitQuickCapture());
+    const captureText = byId('captureText');
+    if (captureText) {
+      captureText.addEventListener('input', () => this.setInboxDraftText(captureText.value));
+      captureText.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          this.closeQuickCapture();
+          return;
+        }
+        // Ctrl+Enter saves without leaving the keyboard; plain Enter stays a
+        // newline so a multi-line capture is never cut short.
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          this.submitQuickCapture();
+        }
+      });
+    }
     click('popupClearNote', () => { byId('popupNote').value = ''; this.setNote(this.selectedISO, ''); this.renderPopupSummaryOnly(); });
     click('fullClose', () => bridge.close());
     click('fullPopup', () => this.openPopup());

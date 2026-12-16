@@ -6,6 +6,7 @@ import { bridge } from './bridge.js';
 import { CALENDAR_IDS, HIJRI_PROVIDERS, weekdayName, weekdayOrder } from '../core/calendar-system.js';
 import { COMMON_TIME_ZONES, resolveTimeZoneId } from '../core/timezone.js';
 import { HOLIDAY_CATEGORIES } from '../core/holidays.js';
+import { HOTKEY_DEFAULT_GESTURE, HOTKEY_MAX_LENGTH, normalizeHotkeyGesture } from '../core/hotkey.js';
 
 export function openSettings(state) {
   const t = state.t;
@@ -127,6 +128,49 @@ export function openSettings(state) {
       showToast(result.error || t('error'), 'error');
     }
   } });
+
+  // Global quick capture (P4-02). The UI owns the stored gesture, the host owns
+  // registration: a conflict or a denied registration is shown here instead of
+  // being hidden, and the calendar keeps working without the shortcut.
+  const hotkeyStateLine = h('div', { class: 'hint hotkey-state', id: 'hotkeyState', role: 'status', 'aria-live': 'polite' }, state.hotkeyStateText());
+  const hotkeyInput = h('input', {
+    type: 'text',
+    class: 'hotkey-input',
+    id: 'hotkeyGesture',
+    value: prefs.quickCaptureHotkey || HOTKEY_DEFAULT_GESTURE,
+    maxlength: String(HOTKEY_MAX_LENGTH),
+    spellcheck: 'false',
+    autocomplete: 'off',
+    'aria-label': t('quickCaptureHotkey'),
+    placeholder: HOTKEY_DEFAULT_GESTURE
+  });
+  hotkeyInput.disabled = prefs.quickCaptureEnabled === false;
+  const commitHotkey = async () => {
+    const gesture = normalizeHotkeyGesture(hotkeyInput.value);
+    if (!gesture) {
+      // An unusable text must not replace the stored, working gesture.
+      hotkeyInput.value = state.prefs.quickCaptureHotkey;
+      hotkeyStateLine.textContent = t('hotkeyInvalid');
+      showToast(t('hotkeyInvalid'), 'error');
+      return;
+    }
+    hotkeyInput.value = gesture;
+    state.updatePrefs({ quickCaptureHotkey: gesture });
+    await state.syncHotkeyToHost();
+    hotkeyStateLine.textContent = state.hotkeyStateText();
+  };
+  hotkeyInput.addEventListener('change', commitHotkey);
+
+  const hotkeyEnabled = h('input', {
+    type: 'checkbox',
+    id: 'hotkeyEnabled',
+    checked: prefs.quickCaptureEnabled !== false,
+    onchange: async (event) => {
+      hotkeyInput.disabled = !event.target.checked;
+      await state.setQuickCaptureEnabled(event.target.checked);
+      hotkeyStateLine.textContent = state.hotkeyStateText();
+    }
+  });
 
   const timezoneSelect = select([...new Set([prefs.timeZoneId, ...COMMON_TIME_ZONES])].map((zone) => ({ value: zone, label: zone })), prefs.timeZoneId, {
     onchange: (event) => apply({ timeZoneId: event.target.value })
@@ -444,7 +488,13 @@ export function openSettings(state) {
       h('div', { class: 'settings-grid' }, [
         formRow(t('remindersEnabled'), h('label', { class: 'check-row' }, [remindersEnabled, h('span', {}, t('remindersEnabled'))])),
         formRow(t('notifications'), h('label', { class: 'check-row' }, [notificationsEnabled, h('span', {}, t('notifications'))])),
-        formRow(t('startup'), h('label', { class: 'check-row' }, [startupEnabled, h('span', {}, t('startup'))]))
+        formRow(t('startup'), h('label', { class: 'check-row' }, [startupEnabled, h('span', {}, t('startup'))])),
+        formRow(t('quickCaptureHotkeyEnabled'), h('label', { class: 'check-row' }, [hotkeyEnabled, h('span', {}, t('quickCaptureHotkeyEnabled'))])),
+        formRow(t('quickCaptureHotkey'), h('div', { class: 'hotkey-row' }, [
+          hotkeyInput,
+          h('div', { class: 'hint' }, t('quickCaptureHotkeyHint', { gesture: HOTKEY_DEFAULT_GESTURE })),
+          hotkeyStateLine
+        ]))
       ])
     ]),
     h('div', { class: 'settings-section' }, [
