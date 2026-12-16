@@ -1,12 +1,18 @@
 import { ShavinApp } from './ui/app.js';
 import { bridge } from './ui/bridge.js';
 import { normalizeEvent, normalizeTask } from './core/model.js';
+import {
+  normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted, inboxCounts
+} from './core/inbox.js';
 
 document.body.classList.add(bridge.isHost ? 'host' : 'web');
 const app = new ShavinApp();
 window.ShavinApp = app;
 window.ShavinBridge = bridge;
-window.ShavinCore = { normalizeEvent, normalizeTask };
+window.ShavinCore = {
+  normalizeEvent, normalizeTask,
+  normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted, inboxCounts
+};
 
 app.init().catch((error) => {
   console.error(error);

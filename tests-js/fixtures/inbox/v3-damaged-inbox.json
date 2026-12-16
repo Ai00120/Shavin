@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 3,
+  "appVersion": "4.0.0-preview.1",
+  "preferences": { "uiLocale": "fa", "timeZoneId": "Asia/Tehran" },
+  "notes": { "2026-12-13": "یادداشت نمونه" },
+  "events": [
+    {
+      "id": "evt-fixture-1",
+      "uid": "fixture-1@shavin.test",
+      "title": "رویداد یک",
+      "allDay": false,
+      "start": { "date": "2026-12-13", "time": "10:00", "tz": "Asia/Tehran" },
+      "durationMinutes": 60,
+      "reminders": [],
+      "recurrence": null,
+      "exdates": [],
+      "rdates": [],
+      "overrides": [],
+      "category": null,
+      "priority": "normal",
+      "status": "confirmed",
+      "description": "",
+      "location": "",
+      "url": ""
+    }
+  ],
+  "tasks": [],
+  "inbox": [
+    {
+      "id": "inbox-fixture-1",
+      "rawText": "ایده: بازطراحی صندوق ورودی",
+      "suggestedKind": "idea",
+      "kind": null,
+      "state": "draft",
+      "createdAt": "2026-12-14T08:00:00.000Z",
+      "updatedAt": "2026-12-14T08:00:00.000Z",
+      "convertedTo": null,
+      "deletedAt": null
+    },
+    {
+      "id": "inbox-fixture-2",
+      "rawText": "خرید نان\u200cو\u200cپنیر 🥖",
+      "suggestedKind": "task",
+      "kind": "task",
+      "state": "open",
+      "createdAt": "2026-12-14T09:30:00.000Z",
+      "updatedAt": "2026-12-14T09:30:00.000Z"
+    },
+    "فقط یک رشته، نه یک آیتم",
+    {
+      "id": "inbox-fixture-1",
+      "rawText": "مورد دوم با شناسه تکراری",
+      "suggestedKind": "note",
+      "state": "draft",
+      "createdAt": "2026-12-14T10:00:00.000Z"
+    },
+    {
+      "id": "inbox-fixture-converted-lost",
+      "rawText": "تبدیل‌شده بدون مقصد",
+      "suggestedKind": "event",
+      "kind": "event",
+      "state": "converted",
+      "createdAt": "2026-12-14T11:00:00.000Z"
+    },
+    {
+      "id": "inbox-fixture-deleted",
+      "rawText": "مورد حذف‌شده",
+      "suggestedKind": "note",
+      "state": "deleted",
+      "createdAt": "2026-12-14T12:00:00.000Z",
+      "deletedAt": "2026-12-14T12:30:00.000Z"
+    },
+    {
+      "id": "inbox-fixture-unknown-state",
+      "rawText": "وضعیت ناشناخته",
+      "suggestedKind": "nonsense",
+      "state": "weird",
+      "createdAt": "2026-12-14T13:00:00.000Z"
+    },
+    {
+      "id": "inbox-fixture-bad-target",
+      "rawText": "مقصد نامعتبر",
+      "suggestedKind": "task",
+      "state": "converted",
+      "createdAt": "2026-12-14T14:00:00.000Z",
+      "convertedTo": { "type": "memo", "id": "x" }
+    }
+  ],
+  "meta": { "createdAt": "2026-12-01T00:00:00.000Z", "updatedAt": "2026-12-13T00:00:00.000Z" }
+}

@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 3,
+  "appVersion": "4.0.0-preview.1",
+  "preferences": {
+    "uiLocale": "fa",
+    "primaryCalendar": "jalali",
+    "timeZoneId": "Asia/Tehran"
+  },
+  "calendars": [
+    {
+      "id": "personal",
+      "nameFa": "تقویم من",
+      "nameEn": "My calendar",
+      "color": "#5b8cff",
+      "visible": true,
+      "readonly": false
+    }
+  ],
+  "notes": {
+    "2026-12-13": "یادداشت نمونه"
+  },
+  "events": [
+    {
+      "id": "evt-fixture-1",
+      "uid": "fixture-1@shavin.test",
+      "title": "رویداد یک",
+      "allDay": false,
+      "start": { "date": "2026-12-13", "time": "10:00", "tz": "Asia/Tehran" },
+      "durationMinutes": 60,
+      "reminders": [],
+      "recurrence": null,
+      "exdates": [],
+      "rdates": [],
+      "overrides": [],
+      "category": null,
+      "priority": "normal",
+      "status": "confirmed",
+      "description": "",
+      "location": "",
+      "url": ""
+    },
+    {
+      "id": "evt-fixture-2",
+      "uid": "fixture-2@shavin.test",
+      "title": "رویداد دو",
+      "allDay": false,
+      "start": { "date": "2026-12-14", "time": "08:30", "tz": "Asia/Tehran" },
+      "durationMinutes": 30,
+      "reminders": [],
+      "recurrence": null,
+      "exdates": [],
+      "rdates": [],
+      "overrides": [],
+      "category": null,
+      "priority": "normal",
+      "status": "confirmed",
+      "description": "",
+      "location": "",
+      "url": ""
+    }
+  ],
+  "tasks": [
+    {
+      "id": "task-fixture-1",
+      "title": "وظیفه نمونه",
+      "notes": "",
+      "dueDate": "2026-12-13",
+      "dueTime": null,
+      "done": false,
+      "completedAt": null,
+      "priority": "normal",
+      "category": null,
+      "reminderMinutes": null,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "updatedAt": "2026-12-01T00:00:00.000Z"
+    }
+  ],
+  "meta": {
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-13T00:00:00.000Z"
+  }
+}

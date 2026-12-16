@@ -164,3 +164,21 @@ python3 scripts/make_manifest.py --final
   `PX_PER_HOUR` mirrors `--hour-h` in `style.css`, so change them together.
   Guarded by `tests-js/day-timeline.test.js` and
   `tests-js/browser/day-timeline.mjs`; docs live in `docs/DAY_TIMELINE_FA.md`.
+- The inbox (`viewMode = 'inbox'`, tab `data-view="inbox"`) keeps raw captures
+  in the shared document as an additive, optional `inbox` array:
+  `schemaVersion` stays 3 and no migration runs, and a document without the key
+  loads with `[]`. Each item keeps a stable `inbox_<uuid>` id, `rawText`
+  (1–2000 chars, never rewritten), `suggestedKind`, `kind` (`null` until the
+  user confirms it, ADR-007), `state` (`draft → open → converted|deleted`),
+  `createdAt`/`updatedAt`, `convertedTo` (a reference to the created record,
+  never a copy, ADR-002) and `deletedAt` for the soft delete. Transitions live
+  in `js/core/inbox.js`, a terminal item refuses further edits, damaged or
+  surplus entries are quarantined in `meta.invalidInboxItems` (300-item cap)
+  instead of blocking startup, and the composer buffer is the validated
+  `preferences.inboxDraftText`. Guarded by `tests-js/inbox.test.js`,
+  `tests-js/browser/inbox.mjs`, `tests-js/fixtures/inbox/` and the Core
+  `DataShapeValidator` tests; docs live in `docs/INBOX_FA.md`.
+- `openConfirm` (`ui/dialogs.js`) settles its promise once: a button answers
+  before `modal.close()` runs and `openModal`'s `onClose` only settles a dialog
+  nobody answered, so cancel, Escape and outside-click still resolve `false`
+  while a confirmed action is not discarded.

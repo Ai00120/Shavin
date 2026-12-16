@@ -5,6 +5,10 @@ import { monthGrid, weekdayOrder, weekdayName } from '../core/calendar-system.js
 import { addDaysToISO, compareISO } from '../core/civil.js';
 import { describeDistance, REASON_KEYS } from '../core/now-next.js';
 import { buildDayTimeline, MIN_VISIBLE_GAP_MINUTES, PX_PER_HOUR } from '../core/day-timeline.js';
+import {
+  INBOX_KINDS, INBOX_RAW_TEXT_MAX, sortedInboxItems, inboxCounts,
+  inboxEffectiveKind, isInboxItemConfirmed, inboxKindLabelKey, inboxStateLabelKey, inboxConversionLabelKey
+} from '../core/inbox.js';
 
 function dots(entries) {
   const wrap = h('span', { class: 'dots', 'aria-hidden': 'true' });
@@ -465,5 +469,145 @@ export function renderNowNext(state) {
 
   cards.append(nowCard, eventCard, taskCard);
   root.append(cards);
+  return root;
+}
+
+// ---------- Inbox (P4-01) ----------
+// The view only draws the stored items; every change goes through the
+// controller, which calls the pure transitions in js/core/inbox.js and saves
+// the shared document.  Raw text is rendered with textContent only.
+
+function inboxStamp(state, instant) {
+  const at = new Date(instant);
+  if (Number.isNaN(at.getTime())) return '';
+  const pad = (value) => String(value).padStart(2, '0');
+  const iso = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  return `${state.formatDate(iso)} · ${state.formatTime(`${pad(at.getHours())}:${pad(at.getMinutes())}`)}`;
+}
+
+function inboxKindBadge(state, item) {
+  const confirmed = isInboxItemConfirmed(item);
+  return h('span', {
+    class: `inbox-kind ${confirmed ? 'confirmed' : 'suggested'}`,
+    title: confirmed ? state.t('inboxKindConfirmed') : state.t('inboxUnconfirmedHint')
+  }, [
+    h('span', { class: 'inbox-kind-value' }, state.t(inboxKindLabelKey(inboxEffectiveKind(item)))),
+    h('span', { class: 'inbox-kind-origin' }, state.t(confirmed ? 'inboxKindConfirmed' : 'inboxKindSuggested'))
+  ]);
+}
+
+function inboxRow(state, item) {
+  const trace = [];
+  if (item.convertedTo) {
+    trace.push(state.t('inboxConvertedTo', { type: state.t(inboxConversionLabelKey(item.convertedTo.type)) }));
+  }
+  if (item.state === 'deleted' && item.deletedAt) {
+    trace.push(state.t('inboxDeletedAt', { when: inboxStamp(state, item.deletedAt) }));
+  }
+  const excerpt = String(item.rawText || '').slice(0, 40);
+  return h('li', { class: `inbox-item state-${item.state}`, dataset: { inboxId: item.id, state: item.state } }, [
+    h('div', { class: 'inbox-item-head' }, [
+      inboxKindBadge(state, item),
+      h('span', { class: `inbox-state state-${item.state}` }, state.t(inboxStateLabelKey(item.state))),
+      h('time', { class: 'inbox-time', datetime: item.createdAt || '' }, inboxStamp(state, item.createdAt))
+    ]),
+    h('p', { class: 'inbox-text' }, item.rawText ? item.rawText : state.t('inboxNoText')),
+    trace.length ? h('p', { class: 'inbox-trace' }, trace.join(' · ')) : null,
+    item.state === 'deleted'
+      ? null
+      : h('div', { class: 'inbox-item-actions' }, [
+        h('button', {
+          type: 'button',
+          class: 'text-btn danger',
+          title: state.t('delete'),
+          'aria-label': `${state.t('delete')}: ${excerpt}`,
+          onclick: () => state.confirmDeleteInboxItem(item.id)
+        }, state.t('delete'))
+      ])
+  ]);
+}
+
+function inboxComposer(state) {
+  const draft = state.inboxDraft();
+  const textarea = h('textarea', {
+    id: 'inboxRawText',
+    class: 'inbox-input',
+    rows: '3',
+    maxlength: String(INBOX_RAW_TEXT_MAX),
+    placeholder: state.t('inboxPlaceholder'),
+    'aria-label': state.t('inboxTitle'),
+    oninput: (event) => state.setInboxDraftText(event.target.value),
+    onkeydown: (event) => {
+      // Enter captures; Shift+Enter keeps a newline for a longer thought.
+      if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.isComposing) {
+        event.preventDefault();
+        state.addInboxItem();
+      }
+    }
+  }, draft.text);
+
+  const chips = h('div', { class: 'inbox-kinds', role: 'group', 'aria-label': state.t('inboxKindLabel') });
+  for (const kind of INBOX_KINDS) {
+    const chip = h('button', {
+      type: 'button',
+      class: `inbox-kind-chip${draft.kind === kind ? ' on' : ''}`,
+      'aria-pressed': String(draft.kind === kind),
+      dataset: { kind },
+      onclick: () => {
+        state.setInboxDraftKind(kind);
+        for (const other of chips.children) {
+          const active = other.dataset.kind === kind;
+          other.classList.toggle('on', active);
+          other.setAttribute('aria-pressed', String(active));
+        }
+      }
+    }, state.t(inboxKindLabelKey(kind)));
+    chips.append(chip);
+  }
+
+  return h('section', { class: 'inbox-composer', 'aria-labelledby': 'inboxComposerTitle' }, [
+    h('h3', { id: 'inboxComposerTitle', class: 'inbox-composer-title' }, state.t('inboxTitle')),
+    h('p', { class: 'inbox-intro' }, state.t('inboxIntro')),
+    textarea,
+    h('div', { class: 'inbox-composer-foot' }, [
+      chips,
+      h('button', { type: 'button', class: 'primary-btn', onclick: () => state.addInboxItem() }, state.t('inboxAdd'))
+    ]),
+    h('p', { class: 'inbox-hint' }, state.t('inboxCaptureHint'))
+  ]);
+}
+
+export function renderInbox(state) {
+  const counts = inboxCounts(state.data.inbox);
+  const includeDeleted = Boolean(state.inboxShowDeleted);
+  const items = sortedInboxItems(state.data.inbox, { includeDeleted });
+  const root = h('div', { class: 'inbox-view' }, [inboxComposer(state)]);
+
+  root.append(h('div', { class: 'inbox-toolbar' }, [
+    h('span', { class: 'inbox-count' }, state.t('inboxCountSummary', { n: state.localize(counts.active) })),
+    h('span', { class: 'inbox-count-detail' }, [
+      `${state.t('inboxStateDraft')}: ${state.localize(counts.draft)}`,
+      `${state.t('inboxStateConverted')}: ${state.localize(counts.converted)}`,
+      `${state.t('inboxStateDeleted')}: ${state.localize(counts.deleted)}`
+    ].join(' · ')),
+    h('button', {
+      type: 'button',
+      class: 'text-btn',
+      'aria-pressed': String(includeDeleted),
+      onclick: () => state.toggleInboxDeleted()
+    }, state.t(includeDeleted ? 'inboxHideDeleted' : 'inboxShowDeleted'))
+  ]));
+
+  if (!items.length) {
+    root.append(h('div', { class: 'inbox-empty empty-state' }, [
+      h('strong', {}, state.t(includeDeleted ? 'inboxNoDeleted' : 'inboxEmptyTitle')),
+      h('span', {}, state.t(includeDeleted ? 'inboxNoDeleted' : 'inboxEmptyBody'))
+    ]));
+    return root;
+  }
+
+  const list = h('ul', { class: 'inbox-list', 'aria-label': state.t('inboxTitle') });
+  for (const item of items) list.append(inboxRow(state, item));
+  root.append(list);
   return root;
 }

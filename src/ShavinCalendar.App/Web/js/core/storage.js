@@ -6,6 +6,7 @@ import { isValidTimeZone, systemTimeZone, resolveTimeZoneId, isValidSessionTime 
 import { jalaliToISO, parseJalaliDateKey } from './jalali.js';
 import { normalizeEvent, normalizeTask, generateId } from './model.js';
 import { DEFAULT_CATEGORIES } from './model.js';
+import { normalizeInboxItem, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX } from './inbox.js';
 import { CALENDAR_IDS, WEEK_START_INDEX } from './calendar-system.js';
 import { HIJRI_PROVIDERS } from './hijri.js';
 import { HOLIDAY_CATEGORIES } from './holidays.js';
@@ -111,6 +112,10 @@ export function defaultPreferences(overrides = {}) {
     showHolidays: true,
     holidayCountry: 'IR',
     holidayCategories: { official: true, observance: true, religious: true },
+    // The unsubmitted text of the inbox composer.  It is a buffer, not an
+    // inbox item: it keeps a half-typed capture alive across a reload or a
+    // window close without turning every keystroke into a document record.
+    inboxDraftText: '',
     remindersEnabled: true,
     startupEnabled: false,
     notificationsEnabled: true,
@@ -212,6 +217,7 @@ const PREFERENCE_RULES = Object.freeze({
     }
     return categories;
   },
+  inboxDraftText: (value) => (typeof value === 'string' && value.length <= INBOX_RAW_TEXT_MAX ? value : undefined),
   remindersEnabled: isBoolean,
   startupEnabled: isBoolean,
   notificationsEnabled: isBoolean,
@@ -275,6 +281,10 @@ export function createDefaultData(overrides = {}) {
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
     events: [],
     tasks: [],
+    // Additive, optional section of the v3 document (see docs/INBOX_FA.md):
+    // a document without it normalises to an empty list, so no migration and
+    // no schema version bump is needed.
+    inbox: [],
     notes: {},
     holidays: { userOverrides: {}, disabledDatasets: [] },
     meta: { createdAt: now, updatedAt: now }
@@ -421,9 +431,32 @@ function normalizeV3(input, context = {}) {
   data.tasks = Array.isArray(input.tasks)
     ? input.tasks.map((t) => normalizeTask(t)).filter((t) => t.title)
     : [];
+  // Inbox items are validated one by one, like events: a damaged item is moved
+  // to `meta.invalidInboxItems` with its raw record instead of being deleted,
+  // and the cap keeps the document inside its size budget.
+  data.inbox = [];
+  const invalidInbox = [];
+  if (Array.isArray(input.inbox)) {
+    const ids = new Set();
+    for (const raw of input.inbox) {
+      if (data.inbox.length >= INBOX_MAX_ITEMS) {
+        invalidInbox.push({ raw, reason: 'inbox-over-limit' });
+        continue;
+      }
+      try {
+        const item = normalizeInboxItem(raw);
+        if (ids.has(item.id)) item.id = generateId('inbox');
+        ids.add(item.id);
+        data.inbox.push(item);
+      } catch (error) {
+        invalidInbox.push({ raw, reason: String(error?.message || error) });
+      }
+    }
+  }
   data.holidays = isObject(input.holidays) ? { ...input.holidays } : { userOverrides: {}, disabledDatasets: [] };
   data.meta = { ...createDefaultData().meta, ...(isObject(input.meta) ? input.meta : {}), updatedAt: new Date().toISOString() };
   if (invalidEvents.length) data.meta.invalidEvents = invalidEvents;
+  if (invalidInbox.length) data.meta.invalidInboxItems = invalidInbox;
   const issues = describePreferenceIssues(input.preferences);
   if (issues.invalid.length || issues.unknown.length) data.meta.preferenceIssues = issues;
   return data;
@@ -452,6 +485,7 @@ export function validateData(data) {
   }
   if (!Array.isArray(data.events)) errors.push('events');
   if (!Array.isArray(data.tasks)) errors.push('tasks');
+  if (!Array.isArray(data.inbox)) errors.push('inbox');
   if (!isObject(data.notes)) errors.push('notes');
   if (Array.isArray(data.events)) {
     const ids = new Set();
@@ -533,6 +567,30 @@ export function mergeEvents(target, incoming, strategy = 'skip') {
   }
   for (const [key, value] of Object.entries(incoming.notes || {})) {
     if (!(key in candidate.notes)) candidate.notes[key] = value;
+  }
+  // Inbox items are merged by their stable id, so importing the same export
+  // twice cannot duplicate a capture, and an existing item is never rewritten.
+  if (!Array.isArray(candidate.inbox)) candidate.inbox = [];
+  const rejectedInbox = [];
+  for (const raw of incoming.inbox || []) {
+    if (candidate.inbox.length >= INBOX_MAX_ITEMS) {
+      rejectedInbox.push({ raw, reason: 'inbox-over-limit' });
+      continue;
+    }
+    let item;
+    try {
+      item = normalizeInboxItem(raw);
+    } catch (error) {
+      rejectedInbox.push({ raw, reason: String(error?.message || error) });
+      continue;
+    }
+    if (!candidate.inbox.some((existing) => existing.id === item.id)) candidate.inbox.push(item);
+  }
+  if (rejectedInbox.length) {
+    candidate.meta = {
+      ...(candidate.meta || {}),
+      invalidInboxItems: [...(candidate.meta?.invalidInboxItems || []), ...rejectedInbox]
+    };
   }
   candidate.meta = { ...(candidate.meta || {}), updatedAt: new Date().toISOString() };
   const validation = validateData(candidate);
