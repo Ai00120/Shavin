@@ -461,6 +461,16 @@ body[data-theme="light"] .capture-input{background:#fff}
 .capture-input:focus-visible{outline:none;border-color:var(--accent);box-shadow:var(--focus)}
 .capture-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .capture-foot .primary-btn{padding:8px 12px;font-size:12px}
+.capture-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.capture-actions .primary-btn{padding:8px 12px;font-size:12px}
+.capture-actions .subtle-btn{padding:8px 12px;font-size:12px}
+.capture-raw{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,.18);border:1px solid var(--line);font-size:12px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow:auto}
+body[data-theme="light"] .capture-raw{background:rgba(30,60,110,.05)}
+.capture-candidates{margin:0;padding:8px 10px;border:1px dashed var(--line-strong);border-radius:10px;display:flex;flex-direction:column;gap:2px}
+.capture-candidates legend{padding:0 4px;font-size:11px;color:var(--muted)}
+.capture-candidates.full{grid-column:1/-1}
+.capture-errors{margin:10px 0 0;padding:8px 10px;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:11px;line-height:1.7;color:var(--red);border:1px solid rgba(255,127,146,.4);border-radius:10px;background:rgba(255,127,146,.08)}
+.capture-errors:empty{display:none;margin:0;padding:0;border:0}
 .hotkey-row{display:flex;flex-direction:column;gap:4px;min-width:0}
 .hotkey-input{border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.18);padding:5px 7px;min-width:0;font-family:inherit;color:var(--text);direction:ltr;text-align:left}
 body[data-theme="light"] .hotkey-input{background:#fff}

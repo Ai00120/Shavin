@@ -208,6 +208,22 @@ python3 scripts/make_manifest.py --final
   the 2000-character inbox limit and rejected rather than truncated. Guarded by
   `tests-js/natural-time.test.js` and `tests-js/fixtures/natural-time/`; docs
   live in `docs/NATURAL_TIME_FA.md`.
+- A parsed capture becomes a record only through the confirmation UI
+  (`ui/capture-review.js` around the pure `core/capture-review.js`): the review
+  shows title, kind, date, time, zone and reminder, every field is editable, and
+  `buildCaptureReview` leaves an ambiguous date/time **empty** with its readings
+  offered, so `validateCaptureReview` refuses to build a payload until the user
+  chooses one (`date-unresolved`/`time-unresolved`) — "no specific time" is an
+  explicit choice, not a silent default. `captureReviewEventInput`/
+  `captureReviewTaskInput` re-validate and throw on an unconfirmed review, the
+  dialog returns a decision and the caller performs the single write
+  (`saveEvent`/`saveTask`), so no path creates a timed event without an explicit
+  confirm. Cancel/Escape write nothing and leave the raw text in the capture
+  field and in `preferences.inboxDraftText`; "inbox only" reuses
+  `captureInboxText`, and a failed parse opens the review with `parse-failed`
+  and empty fields instead of inventing values. Guarded by
+  `tests-js/capture-review.test.js` and `tests-js/browser/capture-review.mjs`;
+  docs live in `docs/CAPTURE_REVIEW_FA.md`.
 - `openConfirm` (`ui/dialogs.js`) settles its promise once: a button answers
   before `modal.close()` runs and `openModal`'s `onClose` only settles a dialog
   nobody answered, so cancel, Escape and outside-click still resolve `false`

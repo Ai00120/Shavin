@@ -11,6 +11,7 @@ import {
 } from './quick-menu.js';
 import { renderMonth, renderWeek, renderDay, renderYear, renderAgenda, renderNowNext, renderInbox } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
+import { openCaptureReview } from './capture-review.js';
 import { openSettings } from './settings.js';
 import {
   getCalendarSystem, CALENDAR_IDS, weekdayName, localizeDigits, toWesternDigits
@@ -34,6 +35,10 @@ import { addDaysToISO, compareISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetwe
 import { createHolidayService } from '../core/holidays.js';
 import { wallTimeToInstant, wallParts, systemTimeZone, companionClocks, sessionStateAt, nextSessionTransition } from '../core/timezone.js';
 import { parseICS, serializeICS } from '../core/ics.js';
+import { parsePersianText } from '../core/natural-time.js';
+import {
+  captureReviewEventInput, captureReviewTaskInput
+} from '../core/capture-review.js';
 
 export class ShavinApp {
   constructor(data) {
@@ -1349,6 +1354,7 @@ export class ShavinApp {
       captureTitle: this.t('quickCaptureTitle'),
       captureHint: this.t('quickCaptureHint'),
       captureSave: this.t('quickCaptureSave'),
+      captureReview: this.t('captureReview'),
       popupCapture: this.t('quickCapture')
     })) {
       const el = byId(id);
@@ -1372,6 +1378,61 @@ export class ShavinApp {
     this.closeQuickCapture();
     showToast(this.t('quickCaptureSaved'), 'success');
     return item;
+  }
+
+  // ---------- capture review (P4-04) ----------
+  // The parser only proposes (ADR-007) and this is the single path from a
+  // capture to a timed event or a task: the dialog shows every field it will
+  // write, and nothing is created until the user confirms.  Cancelling writes
+  // nothing and leaves the raw text in the field and in the draft preference.
+  async reviewQuickCapture() {
+    if (this._readOnlyReason) {
+      showToast(this.t('inboxReadOnly'), 'error');
+      return null;
+    }
+    const input = byId('captureText');
+    const rawText = String(input?.value ?? this._inboxDraft.text ?? '').trim();
+    if (!rawText) {
+      showToast(this.t('inboxEmptyText'), 'error');
+      return null;
+    }
+    let parsed = null;
+    let parseFailed = false;
+    try {
+      parsed = parsePersianText(rawText, { now: new Date(), timeZone: this.prefs.timeZoneId });
+    } catch {
+      // A parse failure is shown as an issue, never as a silent empty review.
+      parseFailed = true;
+    }
+    const decision = await openCaptureReview(this, { rawText, parsed, parseFailed });
+    const action = decision?.action;
+    if (action === 'cancelled' || !action) {
+      input?.focus();
+      return null;
+    }
+    if (action === 'inbox') {
+      const item = this.captureInboxText(rawText);
+      if (!item) return null;
+      if (input) input.value = '';
+      this.closeQuickCapture();
+      showToast(this.t('quickCaptureSaved'), 'success');
+      return item;
+    }
+    let record;
+    try {
+      record = action === 'event'
+        ? normalizeEvent(captureReviewEventInput(decision.review))
+        : normalizeTask(captureReviewTaskInput(decision.review));
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+      return null;
+    }
+    if (action === 'event') this.saveEvent(record);
+    else this.saveTask(record);
+    if (input) input.value = '';
+    this.setInboxDraftText('');
+    this.closeQuickCapture();
+    return record;
   }
 
   // The host owns registration; the UI persists the preference and shows the
@@ -1794,6 +1855,7 @@ export class ShavinApp {
     click('popupCapture', () => this.openQuickCapture());
     click('captureClose', () => this.closeQuickCapture());
     click('captureSave', () => this.submitQuickCapture());
+    click('captureReview', () => this.reviewQuickCapture());
     const captureText = byId('captureText');
     if (captureText) {
       captureText.addEventListener('input', () => this.setInboxDraftText(captureText.value));

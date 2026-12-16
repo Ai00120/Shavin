@@ -4,7 +4,7 @@ import { COMMON_TIME_ZONES } from '../core/timezone.js';
 import { PRIORITIES, STATUSES, normalizeEvent, normalizeTask, eventEditInitial, buildEventEditPayload } from '../core/model.js';
 import { WEEKDAY_TOKENS } from '../core/recurrence.js';
 
-const REMINDER_OPTIONS = (t) => [
+export const REMINDER_OPTIONS = (t) => [
   { value: '', label: t('reminderNone') },
   { value: '0', label: t('reminderAtTime') },
   { value: '5', label: t('reminder5') },
