@@ -271,11 +271,18 @@ export function isValidSessionTime(value) {
  * next local date.  Both boundaries go through wallTimeToInstant, which keeps
  * the wall clock fixed across DST and reports gap/fold status instead of
  * hiding it.
+ *
+ * A non-trading date in `session.exceptions` closes the window that starts on
+ * that local date (so an overnight session loses its whole after-midnight
+ * part).  The check stays here, next to the window shape, so sessionStateAt,
+ * nextSessionTransition and the timeline projection all honour it.
  */
 export function sessionWindowsForDate(session, dateISO) {
   if (!session || !isValidSessionTime(session.start) || !isValidSessionTime(session.end)) return [];
   const timeZoneId = resolveTimeZoneId(session.timeZoneId);
   if (!timeZoneId) return [];
+  const exceptions = Array.isArray(session.exceptions) ? session.exceptions : [];
+  if (exceptions.includes(dateISO)) return [];
   const weekdays = Array.isArray(session.weekdays) ? session.weekdays : [];
   if (!weekdays.includes(weekdayIndexForISO(dateISO))) return [];
   if (session.end === session.start) return [];

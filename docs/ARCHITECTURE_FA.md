@@ -139,7 +139,10 @@
 - جلسات معاملاتی: `sessionWindowsForDate` / `sessionStateAt` /
   `nextSessionTransition` با ساعت محلی، روزهای کاری و مرز نیمه‌شب (پایان روی
   تاریخ محلی بعدی حل می‌شود). gap/fold هر مرز در `startStatus`/`endStatus`
-  گزارش می‌شود.
+  گزارش می‌شود. تاریخ‌های تعطیل جلسه (`exceptions`) پنجره‌ای را می‌بندند که در
+  همان تاریخ محلی شروع می‌شود؛ `js/core/trading-sessions.js` این پنجره‌ها را روی
+  روز مرجع می‌برد و `sessionBands` خط زمانی را می‌سازد
+  (`docs/TRADING_SESSIONS_FA.md`).
 - نگاشت `WINDOWS_TIME_ZONES` برای تبدیل شناسه‌های Windows به IANA؛
   `resolveTimeZoneId` فقط IANA معتبر برمی‌گرداند و نام ناشناخته را رد می‌کند.
 

@@ -3,6 +3,7 @@
 // creating a verified backup before the migrated document is written.
 import { isValidISO } from './civil.js';
 import { isValidTimeZone, systemTimeZone, resolveTimeZoneId, isValidSessionTime } from './timezone.js';
+import { SESSION_EXCEPTIONS_MAX, isValidSessionDate } from './trading-sessions.js';
 import { jalaliToISO, parseJalaliDateKey } from './jalali.js';
 import { normalizeEvent, normalizeTask, generateId } from './model.js';
 import { DEFAULT_CATEGORIES, TASK_STATUSES, taskStatus } from './model.js';
@@ -199,7 +200,25 @@ function normalizeTradingSessions(value) {
     let id = typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : `session_${sessions.length + 1}`;
     if (seen.has(id)) id = `${id}_${sessions.length + 1}`;
     seen.add(id);
-    sessions.push({ id, label: cleanLabel(item.label), timeZoneId, weekdays, start: item.start, end: item.end, enabled: typeof item.enabled === 'boolean' ? item.enabled : true });
+    // Non-trading dates are an optional, additive part of the existing session
+    // shape: invalid values are dropped, duplicates collapse and the list is
+    // capped, so a damaged entry never blocks the whole preference block.  An
+    // empty list is omitted, so a session with no exceptions keeps the exact
+    // shape it had before this key existed.
+    const exceptions = Array.isArray(item.exceptions)
+      ? [...new Set(item.exceptions.filter(isValidSessionDate))].sort().slice(0, SESSION_EXCEPTIONS_MAX)
+      : [];
+    const session = {
+      id,
+      label: cleanLabel(item.label),
+      timeZoneId,
+      weekdays,
+      start: item.start,
+      end: item.end,
+      enabled: typeof item.enabled === 'boolean' ? item.enabled : true
+    };
+    if (exceptions.length) session.exceptions = exceptions;
+    sessions.push(session);
     if (sessions.length >= TRADING_SESSIONS_MAX) break;
   }
   if (sessions.length || value.length === 0) return sessions;

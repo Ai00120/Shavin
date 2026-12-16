@@ -5,6 +5,7 @@ import { openConfirm } from './dialogs.js';
 import { bridge } from './bridge.js';
 import { CALENDAR_IDS, HIJRI_PROVIDERS, localizeDigits, weekdayName, weekdayOrder } from '../core/calendar-system.js';
 import { COMMON_TIME_ZONES, resolveTimeZoneId } from '../core/timezone.js';
+import { SESSION_EXCEPTIONS_MAX, isValidSessionDate } from '../core/trading-sessions.js';
 import { HOLIDAY_CATEGORIES } from '../core/holidays.js';
 import { HOTKEY_DEFAULT_GESTURE, HOTKEY_MAX_LENGTH, normalizeHotkeyGesture } from '../core/hotkey.js';
 import {
@@ -386,6 +387,47 @@ export function openSettings(state) {
         update({ enabled: enabled.checked });
         renderSessionList();
       });
+      // Non-trading dates are explicit user choices; no market holiday feed is
+      // applied, so a session never closes on a date the user did not name.
+      const exceptions = Array.isArray(session.exceptions) ? session.exceptions : [];
+      const exceptionDate = h('input', {
+        type: 'date',
+        'aria-label': t('sessionExceptionDate'),
+        dataset: { sessionExceptionInput: session.id }
+      });
+      const addException = button(t('addException'), 'subtle-btn', () => {
+        const value = exceptionDate.value;
+        if (!isValidSessionDate(value)) { showToast(t('invalidSessionDate'), 'error'); return; }
+        if (exceptions.includes(value)) { showToast(t('sessionExceptionExists'), 'warning'); return; }
+        if (exceptions.length >= SESSION_EXCEPTIONS_MAX) { showToast(t('sessionExceptionsFull'), 'warning'); return; }
+        update({ exceptions: [...exceptions, value].sort() });
+        renderSessionList();
+      });
+      addException.dataset.sessionExceptionAdd = session.id;
+      const exceptionBlock = h('div', { class: 'session-exceptions' }, [
+        h('span', { class: 'session-exceptions-title' }, t('sessionExceptions')),
+        exceptions.length
+          ? h('div', { class: 'session-exception-list' }, exceptions.map((date) => h('span', {
+            class: 'session-exception-chip',
+            dataset: { sessionException: date },
+            title: date
+          }, [
+            h('span', {}, state.formatDate(date)),
+            h('button', {
+              type: 'button',
+              class: 'icon-btn',
+              title: t('delete'),
+              'aria-label': `${t('delete')} ${date}`,
+              dataset: { sessionExceptionRemove: date },
+              onclick: () => {
+                update({ exceptions: exceptions.filter((item) => item !== date) });
+                renderSessionList();
+              }
+            }, '×')
+          ])))
+          : h('span', { class: 'muted' }, t('noExceptions')),
+        h('div', { class: 'session-exception-add' }, [exceptionDate, addException])
+      ]);
       const remove = h('button', {
         type: 'button',
         class: 'icon-btn',
@@ -403,7 +445,8 @@ export function openSettings(state) {
           formRow(t('sessionStart'), start),
           formRow(t('sessionEnd'), end)
         ]),
-        days
+        days,
+        exceptionBlock
       ]);
     }));
   };
@@ -419,6 +462,7 @@ export function openSettings(state) {
         weekdays: [1, 2, 3, 4, 5],
         start: '09:00',
         end: '17:00',
+        exceptions: [],
         enabled: true
       }]
     });

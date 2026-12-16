@@ -52,6 +52,7 @@ import { isoToJalali, jalaliDateKey, parseJalaliDateKey, jalaliToISO } from '../
 import { addDaysToISO, compareISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetweenISO } from '../core/civil.js';
 import { createHolidayService } from '../core/holidays.js';
 import { wallTimeToInstant, wallParts, systemTimeZone, companionClocks, sessionStateAt, nextSessionTransition } from '../core/timezone.js';
+import { isSessionException } from '../core/trading-sessions.js';
 import { parseICS, serializeICS } from '../core/ics.js';
 import { parsePersianText } from '../core/natural-time.js';
 import {
@@ -2535,12 +2536,15 @@ export class ShavinApp {
       const days = session.weekdays.map((day) => weekdayName(day, this.locale, true)).join(separator);
       const hours = `${this.formatTime(session.start)}–${this.formatTime(session.end)}`;
       const nextLabel = next ? this.t(next.type === 'open' ? 'sessionOpensAt' : 'sessionClosesAt', { time: this.formatTime(next.time) }) : '';
-      return h('div', { class: `session-item ${state.open ? 'open' : 'closed'}`, dataset: { session: session.id, state: state.open ? 'open' : 'closed' } }, [
+      const localDate = wallParts(now, session.timeZoneId).date;
+      const closedToday = isSessionException(session, localDate);
+      return h('div', { class: `session-item ${state.open ? 'open' : 'closed'}${closedToday ? ' exception' : ''}`, dataset: { session: session.id, state: state.open ? 'open' : 'closed' } }, [
         h('div', { class: 'session-head' }, [
           h('span', { class: 'session-label' }, session.label || hours),
           h('span', { class: 'session-state' }, state.open ? this.t('sessionOpen') : this.t('sessionClosed'))
         ]),
         h('div', { class: 'session-meta' }, `${hours} · ${days} · ${session.timeZoneId}`),
+        closedToday ? h('div', { class: 'session-exception' }, this.t('sessionExceptionToday')) : null,
         nextLabel ? h('div', { class: 'session-next' }, nextLabel) : null
       ]);
     }) : [h('div', { class: 'muted' }, this.t('noSessions'))]);
