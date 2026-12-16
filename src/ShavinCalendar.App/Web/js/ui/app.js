@@ -11,7 +11,8 @@ import {
 } from './quick-menu.js';
 import {
   renderMonth, renderWeek, renderDay, renderYear, renderAgenda, renderNowNext, renderInbox,
-  renderActivity, renderActivityResults, activitySummaryText, renderFocus, focusClockText
+  renderActivity, renderActivityResults, activitySummaryText, renderFocus, focusClockText,
+  renderReview
 } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
 import { openInboxAttachmentsDialog } from './attachments.js';
@@ -45,6 +46,7 @@ import {
 import { expandOccurrences, eventDurationMinutes } from '../core/recurrence.js';
 import { selectNowNext, NOW_NEXT_HORIZON_DAYS } from '../core/now-next.js';
 import { buildActivityMemory, activityRangeFor, ACTIVITY_DEFAULT_DAYS, ACTIVITY_MAX_DAYS } from '../core/activity.js';
+import { buildReview, planTaskMove, REVIEW_PERIODS } from '../core/review.js';
 import { HOTKEY_DEFAULT_GESTURE, hotkeyStatusMessageKey, hotkeyStatusOk } from '../core/hotkey.js';
 import { isoToJalali, jalaliDateKey, parseJalaliDateKey, jalaliToISO } from '../core/jalali.js';
 import { addDaysToISO, compareISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetweenISO } from '../core/civil.js';
@@ -139,6 +141,10 @@ export class ShavinApp {
     this._activityQuery = '';
     this._activityIncludeDeleted = false;
     this._activityCache = null;
+    // Daily review and weekly planning (P5-06): the period and anchor are view
+    // state, never a preference; the page is derived from the document.
+    this._reviewPeriod = 'day';
+    this._reviewAnchor = this.todayISO;
     this._quickMenuOpen = false;
     this._quickMenuIndex = -1;
     this._quickMenuIso = this.selectedISO;
@@ -405,7 +411,7 @@ export class ShavinApp {
   }
 
   setView(mode) {
-    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus'].includes(mode)) return;
+    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus', 'review'].includes(mode)) return;
     this.viewMode = mode;
     if (mode === 'week' || mode === 'day') this.syncViewToSelection();
     this.refresh();
@@ -414,6 +420,7 @@ export class ShavinApp {
   today() {
     this.todayISO = this.localTodayISO();
     this.selectedISO = this.todayISO;
+    this._reviewAnchor = this.todayISO;
     this.syncViewToSelection();
     this.refresh();
   }
@@ -423,6 +430,10 @@ export class ShavinApp {
     // flat list and the focus page is a session, so none of them has a period
     // to page through.
     if (this.viewMode === 'nownext' || this.viewMode === 'inbox' || this.viewMode === 'focus') return;
+    if (this.viewMode === 'review') {
+      this.navigateReview(delta);
+      return;
+    }
     if (this.viewMode === 'history') {
       // One step is one whole range, and the range never runs past today: the
       // future is not history.
@@ -2103,6 +2114,132 @@ export class ShavinApp {
     showToast(this.t('activityNoSource'), 'error');
   }
 
+  // ---------- daily review and weekly planning (P5-06) ----------
+  // The review is a query over the shared document.  The period and the anchor
+  // are session view state, never a preference or a stored record, and nothing
+  // here reschedules anything: a move is one confirmed write to the task that
+  // already exists.
+  get reviewPeriod() {
+    return this._reviewPeriod;
+  }
+
+  get reviewAnchor() {
+    return this._reviewAnchor;
+  }
+
+  reviewModel() {
+    return buildReview({
+      period: this._reviewPeriod,
+      anchorISO: this._reviewAnchor,
+      now: new Date(),
+      timeZoneId: this.prefs.timeZoneId,
+      weekStartsOn: { saturday: 6, sunday: 0, monday: 1 }[this.prefs.firstDayOfWeek] ?? 6,
+      tasks: this.data.tasks,
+      notes: this.data.notes,
+      focus: this.data.focus
+    });
+  }
+
+  setReviewPeriod(period) {
+    if (!REVIEW_PERIODS.includes(period) || period === this._reviewPeriod) return;
+    this._reviewPeriod = period;
+    this.refresh();
+    document.querySelector(`.review-period-btn[data-period="${period}"]`)?.focus();
+  }
+
+  navigateReview(delta) {
+    const step = this._reviewPeriod === 'week' ? 7 : 1;
+    this._reviewAnchor = addDaysToISO(this._reviewAnchor, delta * step);
+    this.refresh();
+  }
+
+  reviewToday() {
+    this._reviewAnchor = this.localTodayISO();
+    this.refresh();
+    byId('reviewToday')?.focus();
+  }
+
+  // A row is only a reference: opening it hands the stored record to the editor
+  // that already owns it. No write happens here.
+  openReviewSource(item) {
+    const kind = item?.source?.kind;
+    const id = item?.source?.id;
+    if (kind === 'task') {
+      const task = this.data.tasks.find((entry) => entry?.id === id);
+      if (task) {
+        this.openTask(task);
+        return;
+      }
+    } else if (kind === 'note') {
+      this.select(item.day);
+      const field = byId('fullNote');
+      if (field) {
+        field.focus();
+        field.scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    } else if (kind === 'focus') {
+      this.setView('focus');
+      return;
+    }
+    showToast(this.t('activityNoSource'), 'error');
+  }
+
+  // The move flow is explicit: pick a date, then confirm it.  Nothing changes
+  // until the confirmation resolves true.
+  pickReviewMove(taskId) {
+    const task = this.data.tasks.find((entry) => entry?.id === taskId);
+    if (!task) {
+      showToast(this.t('reviewMoveUnavailable'), 'error');
+      return;
+    }
+    if (!isTaskOpen(task)) {
+      showToast(this.t('reviewMoveClosed'), 'error');
+      return;
+    }
+    openDatePicker(this, task.dueDate || this.localTodayISO(), (picked) => {
+      this.moveReviewTask(taskId, picked);
+    });
+  }
+
+  async moveReviewTask(taskId, nextDueDate) {
+    if (this._readOnlyReason) {
+      showToast(this.t('reviewMoveReadOnly'), 'error');
+      return false;
+    }
+    const task = this.data.tasks.find((entry) => entry?.id === taskId);
+    if (!task) {
+      showToast(this.t('reviewMoveUnavailable'), 'error');
+      return false;
+    }
+    const plan = planTaskMove({ task, nextDueDate });
+    if (!plan.ok) {
+      const key = plan.reason === 'unchanged' ? 'reviewMoveUnchanged'
+        : plan.reason === 'closed-task' ? 'reviewMoveClosed' : 'reviewMoveUnavailable';
+      showToast(this.t(key), plan.reason === 'unchanged' ? '' : 'error');
+      return false;
+    }
+    const confirmed = await openConfirm(this, this.t('reviewMoveConfirm', {
+      title: task.title,
+      date: this.formatDate(nextDueDate)
+    }), { okLabel: this.t('reviewMoveConfirmOk'), title: this.t('reviewMove') });
+    if (!confirmed) return false;
+    // Re-read after the dialog: the task may have changed while it was open.
+    const live = this.data.tasks.find((entry) => entry?.id === taskId);
+    const fresh = live ? planTaskMove({ task: live, nextDueDate }) : { ok: false, reason: 'missing-task' };
+    if (!fresh.ok) {
+      showToast(this.t(fresh.reason === 'unchanged' ? 'reviewMoveUnchanged' : 'reviewMoveUnavailable'),
+        fresh.reason === 'unchanged' ? '' : 'error');
+      return false;
+    }
+    const index = this.data.tasks.findIndex((entry) => entry?.id === taskId);
+    this.data.tasks[index] = normalizeTask(fresh.task);
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t('reviewMoved'), 'success');
+    return true;
+  }
+
   // ---------- quick capture (P4-02) ----------
   // The panel is opened by the global shortcut, the tray entry or the popup's
   // own button. It writes only to the inbox, through the same validated path as
@@ -2333,6 +2470,7 @@ export class ShavinApp {
     else if (this.viewMode === 'inbox') content = renderInbox(this);
     else if (this.viewMode === 'history') content = renderActivity(this);
     else if (this.viewMode === 'focus') content = renderFocus(this);
+    else if (this.viewMode === 'review') content = renderReview(this);
     else content = renderAgenda(this);
     replace(stage, content);
 
@@ -2351,7 +2489,9 @@ export class ShavinApp {
                 ? this.t('history')
                 : this.viewMode === 'focus'
                   ? this.t('focus')
-                  : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
+                  : this.viewMode === 'review'
+                    ? this.t('review')
+                    : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
     byId('periodLabel').textContent = label;
     byId('todayBtn').textContent = this.t('today');
     byId('fullAddEvent').textContent = `+ ${this.t('addEvent')}`;

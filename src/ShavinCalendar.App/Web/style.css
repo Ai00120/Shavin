@@ -668,3 +668,37 @@ body[data-theme="light"] .focus-idea-input{background:#fff}
 .focus-history-meta{color:var(--muted);font-variant-numeric:tabular-nums}
 .focus-history-reason{margin-inline-start:auto;color:var(--orange);font-size:9.5px}
 .focus-empty{margin:0;font-size:11px}
+
+/* ---------- Daily review and weekly planning (P5-06) ---------- */
+.review-view{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow:auto;padding-inline-end:4px;scrollbar-gutter:stable}
+.review-head{display:flex;flex-direction:column;gap:2px}
+.review-title-head{margin:0;font-size:15px;font-weight:600}
+.review-intro{margin:0;font-size:10.5px;line-height:1.8;color:var(--muted)}
+.review-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.review-period{display:inline-flex;border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.review-period-btn{padding:6px 14px;font-size:11.5px;color:var(--muted);background:var(--surface)}
+.review-period-btn.active{background:var(--accent-soft);color:var(--text);font-weight:600}
+.review-range{font-size:11px;font-variant-numeric:tabular-nums}
+.review-summary{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.review-limitations{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:10px;color:var(--faint)}
+.review-sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;align-items:start}
+.review-section{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:14px;background:var(--glass-strong);padding:10px}
+body[data-theme="light"] .review-section{background:rgba(255,255,255,.72)}
+.review-section-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-block-end:5px}
+.review-section-title{margin:0;font-size:12px;font-weight:600}
+.review-count-badge{font-size:10px;color:var(--accent);font-variant-numeric:tabular-nums}
+.review-section-unavailable{font-size:9.5px;color:var(--orange)}
+.review-scope{margin-inline-start:auto;font-size:9px}
+.review-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.review-row{display:flex;align-items:flex-start;gap:6px}
+.review-row-open{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;text-align:start;padding:6px 9px;border-radius:10px;border:1px solid var(--line);background:var(--surface);cursor:pointer}
+.review-row-open:hover{background:var(--surface-hover)}
+.review-row-open:focus-visible{outline:none;box-shadow:var(--focus)}
+.review-row-title{font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.review-row-meta{font-size:9.5px;line-height:1.6}
+.review-row-preview{font-size:10px;color:var(--muted);line-height:1.7;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.review-row-actions{display:flex;align-items:center;gap:4px;flex:none}
+.review-focus-duration{font-variant-numeric:tabular-nums;font-weight:600;unicode-bidi:isolate;direction:ltr}
+.review-focus-total{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.review-empty,.review-unavailable,.review-note{margin:0;font-size:10.5px;line-height:1.7}
+.review-unavailable{color:var(--orange)}
