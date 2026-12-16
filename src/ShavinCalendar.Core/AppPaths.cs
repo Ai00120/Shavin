@@ -36,6 +36,14 @@ public static class AppPaths
     public static string DataPath => Path.Combine(RootPath, DataFileName);
     public static string BackupPath => DataPath + ".bak";
     public static string LogPath => Path.Combine(RootPath, LogFileName);
+
+    /// <summary>
+    /// Derived reminder delivery plan (P5-04).  It sits beside the document
+    /// instead of inside it: it is recomputed by the UI, so it never needs a
+    /// schema version and a damaged copy is simply "no plan".
+    /// </summary>
+    public static string ReminderPlanPath => Path.Combine(RootPath, "reminders.plan.json");
+
     public static string WebView2Folder => Path.Combine(RootPath, "WebView2");
 
     /// <summary>

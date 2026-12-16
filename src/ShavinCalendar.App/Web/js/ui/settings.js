@@ -15,6 +15,9 @@ import {
 export function openSettings(state) {
   const t = state.t;
   const prefs = state.prefs;
+  // The durable scheduler state belongs to the host; asking again when the page
+  // opens keeps the line truthful after a resume or a settings change.
+  void state.refreshReminderSchedulerState();
   const card = h('div', {});
   const closeBtn = h('button', { type: 'button', class: 'icon-btn modal-close', title: t('close'), 'aria-label': t('close'), onclick: () => modal.close() }, '×');
 
@@ -616,6 +619,12 @@ export function openSettings(state) {
       h('div', { class: 'settings-grid' }, [
         formRow(t('remindersEnabled'), h('label', { class: 'check-row' }, [remindersEnabled, h('span', {}, t('remindersEnabled'))])),
         formRow(t('notifications'), h('label', { class: 'check-row' }, [notificationsEnabled, h('span', {}, t('notifications'))])),
+        formRow(t('reminderScheduler'), h('div', {
+          class: 'hint reminder-scheduler-state',
+          id: 'reminderSchedulerState',
+          role: 'status',
+          'aria-live': 'polite'
+        }, state.reminderSchedulerText()), { full: true }),
         formRow(t('reminderRepeatMode'), repeatModeSelect),
         formRow(t('reminderRepeatIntervalMinutes'), repeatIntervalInput),
         formRow(t('reminderRepeatMax'), repeatMaxInput, { hint: t('reminderRepeatHint') }),

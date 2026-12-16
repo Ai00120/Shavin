@@ -1,10 +1,10 @@
   Determining projects to restore...
-  Restored /workspace/Shavin/src/ShavinCalendar.Core/ShavinCalendar.Core.csproj (in 83 ms).
-  1 of 2 projects are up-to-date for restore.
-  ShavinCalendar.Core -> /workspace/Shavin/src/ShavinCalendar.Core/bin/Debug/net10.0/ShavinCalendar.Core.dll
-  ShavinCalendar.Core.Tests -> /workspace/Shavin/src/ShavinCalendar.Core.Tests/bin/Debug/net10.0/ShavinCalendar.Core.Tests.dll
-Test run for /workspace/Shavin/src/ShavinCalendar.Core.Tests/bin/Debug/net10.0/ShavinCalendar.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+  All projects are up-to-date for restore.
+  ShavinCalendar.Core -> /workspace/project/Shavin/src/ShavinCalendar.Core/bin/Debug/net10.0/ShavinCalendar.Core.dll
+/workspace/project/Shavin/src/ShavinCalendar.Core.Tests/AttachmentStoreTests.cs(35,17): warning CA1416: This call site is reachable on all platforms. 'File.SetUnixFileMode(string, UnixFileMode)' is unsupported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [/workspace/project/Shavin/src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj]
+  ShavinCalendar.Core.Tests -> /workspace/project/Shavin/src/ShavinCalendar.Core.Tests/bin/Debug/net10.0/ShavinCalendar.Core.Tests.dll
+Test run for /workspace/project/Shavin/src/ShavinCalendar.Core.Tests/bin/Debug/net10.0/ShavinCalendar.Core.Tests.dll (.NETCoreApp,Version=v10.0)
 A total of 1 test files matched the specified pattern.
 
-Passed!  - Failed:     0, Passed:    23, Skipped:     0, Total:    23, Duration: 142 ms - ShavinCalendar.Core.Tests.dll (net10.0)
+Passed!  - Failed:     0, Passed:   224, Skipped:     0, Total:   224, Duration: 1 s - ShavinCalendar.Core.Tests.dll (net10.0)
 VSTEST_ARTIFACTS_DIRECTORY environment variable was not found, falling back to a user-private temporary directory. This is most likely caused by an outdated Microsoft.NET.Test.Sdk package reference in the test project.

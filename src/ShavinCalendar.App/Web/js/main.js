@@ -14,6 +14,7 @@ import {
   reminderKey, reminderFireState, reminderFireKey, reminderActionToken,
   applyReminderAction, normalizeReminderActionState
 } from './core/reminders.js';
+import { buildReminderPlan, serializeReminderPlan } from './core/reminder-plan.js';
 import {
   detachTaskDependencies, findTaskDependencyCycles, isRepeatedlyPostponed, taskPostponeStats,
   taskWorkState, validateTaskDependencyGraph, wouldCreateTaskDependencyCycle
@@ -32,7 +33,8 @@ window.ShavinCore = {
   detachTaskDependencies, findTaskDependencyCycles, isRepeatedlyPostponed, taskPostponeStats,
   taskWorkState, validateTaskDependencyGraph, wouldCreateTaskDependencyCycle,
   reminderKey, reminderFireState, reminderFireKey, reminderActionToken,
-  applyReminderAction, normalizeReminderActionState
+  applyReminderAction, normalizeReminderActionState,
+  buildReminderPlan, serializeReminderPlan
 };
 
 app.init().catch((error) => {
