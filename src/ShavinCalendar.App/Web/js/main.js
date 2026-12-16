@@ -4,6 +4,7 @@ import { normalizeEvent, normalizeTask } from './core/model.js';
 import {
   normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted, inboxCounts
 } from './core/inbox.js';
+import { buildActivityMemory, activityRangeFor } from './core/activity.js';
 
 document.body.classList.add(bridge.isHost ? 'host' : 'web');
 const app = new ShavinApp();
@@ -11,7 +12,8 @@ window.ShavinApp = app;
 window.ShavinBridge = bridge;
 window.ShavinCore = {
   normalizeEvent, normalizeTask,
-  normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted, inboxCounts
+  normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted, inboxCounts,
+  buildActivityMemory, activityRangeFor
 };
 
 app.init().catch((error) => {
