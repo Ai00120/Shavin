@@ -194,6 +194,20 @@ python3 scripts/make_manifest.py --final
   Core `HotkeyGestureTests`/`GlobalHotkeyControllerTests`,
   `tests-js/hotkey.test.js` and `tests-js/browser/quick-capture.mjs`; docs live
   in `docs/HOTKEY_FA.md`.
+- The Persian natural date/time parser (`js/core/natural-time.js`) is pure and
+  rule-based: `parsePersianText(text, { now, timeZone })` returns title, date,
+  time and reminder **candidates** plus `extractions`, `issues`, `start` and the
+  reference it used. It imports only `civil.js` and `timezone.js`, never writes,
+  never builds an event/task and never touches DOM or network (ADR-004/ADR-007).
+  Ambiguity is never resolved silently: a bare weekday yields an upcoming and a
+  past candidate, `هفته بعد` a seven-day window, and an hour without a meridiem
+  both 08:00 and 20:00, each with `value: null` and a reason code. Relative
+  dates resolve in the reference zone, and date+time goes through
+  `wallTimeToInstant`, so a DST gap is `status: 'nonexistent'` + `dst-gap` and
+  an overlap keeps both `instantCandidates` + `dst-overlap`. Input is capped at
+  the 2000-character inbox limit and rejected rather than truncated. Guarded by
+  `tests-js/natural-time.test.js` and `tests-js/fixtures/natural-time/`; docs
+  live in `docs/NATURAL_TIME_FA.md`.
 - `openConfirm` (`ui/dialogs.js`) settles its promise once: a button answers
   before `modal.close()` runs and `openModal`'s `onClose` only settles a dialog
   nobody answered, so cancel, Escape and outside-click still resolve `false`
