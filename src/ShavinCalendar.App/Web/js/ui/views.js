@@ -16,6 +16,7 @@ import {
   inboxEffectiveKind, isInboxItemConfirmed, inboxKindLabelKey, inboxStateLabelKey, inboxConversionLabelKey
 } from '../core/inbox.js';
 import { attachmentsOf, formatAttachmentSize } from '../core/attachments.js';
+import { focusClockParts, FOCUS_TARGET_MINUTES_MIN, FOCUS_TARGET_MINUTES_MAX } from '../core/focus.js';
 
 function dots(entries) {
   const wrap = h('span', { class: 'dots', 'aria-hidden': 'true' });
@@ -706,7 +707,216 @@ export function renderInbox(state) {
   return root;
 }
 
-// ---------- Activity memory (P3-04 / CAL-08) ----------
+// ---------- Focus session (P5-05 / FOC-01, FOC-02) ----------
+// The page owns no timer of its own: the controller ticks the clock element and
+// passes the injected instant into the pure focus model, so a test can drive
+// the whole session deterministically.
+export function focusClockText(state, ms) {
+  const parts = focusClockParts(ms);
+  return state.localize([
+    String(parts.hours).padStart(2, '0'),
+    String(parts.minutes).padStart(2, '0'),
+    String(parts.seconds).padStart(2, '0')
+  ].join(':'));
+}
+
+function focusHistorySection(state, history) {
+  const section = h('section', { id: 'focusHistory', class: 'focus-history', 'aria-labelledby': 'focusHistoryTitle' }, [
+    h('h3', { id: 'focusHistoryTitle', class: 'focus-section-title' }, state.t('focusHistoryTitle'))
+  ]);
+  if (!history.days.length) {
+    section.append(h('p', { class: 'focus-empty muted' }, state.t('focusHistoryEmpty')));
+    return section;
+  }
+  if (history.truncatedSessions) {
+    section.append(h('p', { class: 'focus-hint muted' }, state.t('focusHistoryTruncated', {
+      n: state.localize(history.truncatedSessions)
+    })));
+  }
+  for (const day of history.days) {
+    const rows = h('ul', { class: 'focus-history-list' });
+    for (const session of day.sessions) {
+      rows.append(h('li', {
+        class: 'focus-history-item',
+        dataset: { id: session.id, reason: session.endReason }
+      }, [
+        h('span', { class: 'focus-history-duration', dir: 'ltr' }, focusClockText(state, session.elapsedMs)),
+        h('span', { class: 'focus-history-meta' }, state.t('focusSessionRange', {
+          start: state.formatTime(session.startClock),
+          end: state.formatTime(session.endClock)
+        })),
+        session.endReason === 'stale'
+          ? h('span', { class: 'focus-history-reason' }, state.t('focusEndReasonStale'))
+          : null
+      ]));
+    }
+    section.append(h('div', { class: 'focus-history-day' }, [
+      h('header', { class: 'focus-history-head' }, [
+        h('strong', {}, state.formatDate(day.date)),
+        h('span', { class: 'muted' }, state.t('focusTodaySessions', { n: state.localize(day.sessions.length) })),
+        h('span', { class: 'focus-history-total', dir: 'ltr' }, focusClockText(state, day.totalMs))
+      ]),
+      rows
+    ]));
+  }
+  return section;
+}
+
+export function renderFocus(state) {
+  const session = state.focusActive;
+  const elapsed = state.focusElapsed();
+  const progress = state.focusDayProgress();
+  const running = session?.state === 'running';
+  const paused = session?.state === 'paused';
+  const stateLabel = running ? 'focusStateRunning' : paused ? 'focusStatePaused' : 'focusStateIdle';
+
+  const actions = h('div', { class: 'focus-actions', role: 'group', 'aria-label': state.t('focusTitle') });
+  if (!session) {
+    actions.append(h('button', {
+      type: 'button', class: 'primary-btn', id: 'focusStart', onclick: () => state.focusStart()
+    }, state.t('focusStart')));
+  } else {
+    if (running) {
+      actions.append(h('button', {
+        type: 'button', class: 'subtle-btn', id: 'focusPause', onclick: () => state.focusPause()
+      }, state.t('focusPause')));
+    } else {
+      actions.append(h('button', {
+        type: 'button', class: 'primary-btn', id: 'focusResume', onclick: () => state.focusResume()
+      }, state.t('focusResume')));
+    }
+    actions.append(h('button', {
+      type: 'button', class: 'subtle-btn', id: 'focusEnd', onclick: () => state.focusEnd()
+    }, state.t('focusEnd')));
+  }
+
+  const targetValue = state.focusTargetMinutes;
+  const targetInput = h('input', {
+    type: 'number',
+    id: 'focusTargetInput',
+    class: 'focus-target-input',
+    min: String(FOCUS_TARGET_MINUTES_MIN),
+    max: String(FOCUS_TARGET_MINUTES_MAX),
+    step: '5',
+    value: String(targetValue),
+    'aria-label': state.t('focusTargetLabel'),
+    onchange: (event) => state.setFocusTarget(Number(event.target.value))
+  });
+
+  // The clock is an LTR run inside an RTL page, so the digits and the colons
+  // never get reordered by the bidi algorithm.
+  const timer = h('div', {
+    id: 'focusTimer',
+    class: 'focus-timer',
+    role: 'timer',
+    'aria-live': 'off',
+    'aria-label': state.t('focusTimerLabel')
+  }, h('span', { class: 'focus-clock', dir: 'ltr' }, focusClockText(state, elapsed)));
+
+  const progressBar = h('div', {
+    id: 'focusProgressBar',
+    class: 'focus-progress-bar',
+    role: 'progressbar',
+    'aria-valuemin': '0',
+    'aria-valuemax': String(progress.targetMinutes),
+    'aria-valuenow': String(Math.min(progress.targetMinutes, Math.round(progress.totalMs / 60000))),
+    'aria-label': state.t('focusTargetLabel')
+  }, [h('span', {
+    class: `focus-progress-fill${progress.ratio >= 1 ? ' complete' : ''}`,
+    style: { width: `${Math.min(100, Math.max(0, progress.ratio * 100))}%` }
+  })]);
+
+  const ideaInput = h('textarea', {
+    id: 'focusIdeaText',
+    class: 'focus-idea-input',
+    rows: '2',
+    maxlength: '2000',
+    placeholder: state.t('focusIdeaHint'),
+    'aria-label': state.t('focusIdeaTitle'),
+    onkeydown: (event) => {
+      // Ctrl+Enter saves without leaving the field, so the session and the
+      // caret both stay where they are. Plain Enter keeps a newline.
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+        event.preventDefault();
+        state.captureFocusIdea(event.target.value);
+      }
+    }
+  });
+
+  const recovery = session?.recovered
+    ? h('p', { id: 'focusRecovery', class: 'focus-recovery', role: 'status' },
+      state.t(running || paused ? 'focusRecoveredPaused' : 'focusRecoveredRunning'))
+    : state.focusStaleNotice
+      ? h('p', { id: 'focusRecovery', class: 'focus-recovery', role: 'status' }, state.t('focusRecoveredStale'))
+      : null;
+
+  return h('div', { class: 'focus-view' }, [
+    h('header', { class: 'focus-head' }, [
+      h('h2', { class: 'focus-title' }, state.t('focusTitle')),
+      h('p', { class: 'focus-intro muted' }, state.t('focusIntro'))
+    ]),
+    recovery,
+    h('section', { class: 'focus-card', 'aria-labelledby': 'focusTimerLabel' }, [
+      h('div', { class: 'focus-card-head' }, [
+        h('span', { class: 'focus-kicker' }, state.t('focusTimerLabel')),
+        h('span', {
+          id: 'focusStateLabel',
+          class: `focus-state ${running ? 'running' : paused ? 'paused' : 'idle'}`,
+          dataset: { state: session?.state || 'idle' }
+        }, state.t(stateLabel))
+      ]),
+      timer,
+      actions,
+      h('p', {
+        id: 'focusDndState',
+        class: 'focus-dnd-state muted',
+        role: 'status'
+      }, state.focusDndStateText())
+    ]),
+    h('section', { class: 'focus-card', 'aria-labelledby': 'focusTargetTitle' }, [
+      h('div', { class: 'focus-card-head' }, [
+        h('h3', { id: 'focusTargetTitle', class: 'focus-section-title' }, state.t('focusTargetLabel')),
+        targetInput
+      ]),
+      progressBar,
+      h('p', { id: 'focusTargetText', class: 'focus-target-text' }, state.focusTargetText()),
+      h('p', { class: 'focus-hint muted' }, state.t('focusTargetHint', {
+        min: state.localize(FOCUS_TARGET_MINUTES_MIN),
+        max: state.localize(FOCUS_TARGET_MINUTES_MAX)
+      }))
+    ]),
+    h('section', { class: 'focus-card focus-dnd', 'aria-labelledby': 'focusDndLabel' }, [
+      h('label', { class: 'focus-dnd-label', for: 'focusDndToggle' }, [
+        h('input', {
+          type: 'checkbox',
+          id: 'focusDndToggle',
+          checked: state.focusDndEnabled,
+          onchange: (event) => state.setFocusDnd(event.target.checked)
+        }),
+        h('span', { id: 'focusDndLabel' }, state.t('focusDndLabel'))
+      ]),
+      h('p', { class: 'focus-hint muted' }, state.t('focusDndHint'))
+    ]),
+    h('section', { class: 'focus-card focus-idea', 'aria-labelledby': 'focusIdeaTitle' }, [
+      h('div', { class: 'focus-card-head' }, [
+        h('h3', { id: 'focusIdeaTitle', class: 'focus-section-title' }, state.t('focusIdeaTitle')),
+        h('span', { id: 'focusIdeaCount', class: 'focus-idea-count' }, state.focusIdeaCountText())
+      ]),
+      ideaInput,
+      h('div', { class: 'focus-idea-foot' }, [
+        h('span', { id: 'focusIdeaState', class: 'muted', role: 'status', 'aria-live': 'polite' }, ''),
+        h('button', {
+          type: 'button',
+          class: 'primary-btn',
+          id: 'focusIdeaSave',
+          onclick: () => state.captureFocusIdea(ideaInput.value)
+        }, state.t('focusIdeaSave'))
+      ])
+    ]),
+    focusHistorySection(state, state.focusHistory())
+  ]);
+}
+
 // A read-only page over what the document already holds.  Every row is derived
 // from an Event, Task, Note or Inbox record and carries only a reference to it,
 // so clicking the row opens that record's own editor.  Nothing is written, and

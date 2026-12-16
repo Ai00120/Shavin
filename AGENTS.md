@@ -383,3 +383,33 @@ python3 scripts/make_manifest.py --final
   rewrites with `--write`) the digests; guarded by `tests-js/holidays.test.js`,
   `tests-js/digest.test.js`, `tests-js/fixtures/holidays/` and
   `tests-js/browser/holidays.mjs`; docs live in `docs/HOLIDAY_DATA_SOURCES_FA.md`.
+- The focus session (P5-05 / FOC-01, FOC-02) is the additive `focus` section of
+  the shared document (`schemaVersion` stays 3, no migration, a document without
+  the key loads with `{ targetMinutes: 120, sessions: [], active: null }`) and
+  the page `viewMode = 'focus'` (tab `data-view="focus"`, popup `#popupFocus`,
+  digit shortcut `9`). `js/core/focus.js` is pure and takes `now` as a
+  parameter: `elapsed = accumulatedMs + max(0, now − lastResumedAt)`, a pause
+  never counts, pause/pause and resume/resume are idempotent, and a clock that
+  moved backwards cannot subtract time. The UI's one clock seam is
+  `focusNow()`, so tests drive whole sessions without waiting. Recovery policy
+  (documented in `docs/FOCUS_MODE_FA.md`, previously undefined): the running
+  session writes a 30 s heartbeat (`lastSeenAt`), a restart/import/restore
+  brings it back **paused** at that heartbeat with `recovered: true`, a paused
+  session stays paused, and a session idle past `FOCUS_RECOVERY_MAX_IDLE_MS`
+  (12 h) is closed with `endReason: 'stale'` instead of resuming. The daily
+  target is `focus.targetMinutes` (5–720, default 120) and counts the closed
+  sessions of the reference-zone day plus the live session, never clamped below
+  zero and never truncated above the target. History is capped at 500 sessions
+  with `truncatedSessions` reported. Idea capture (`captureFocusIdea` →
+  `createInboxEntry`) writes the same validated inbox item as the composer
+  (`suggestedKind: 'idea'`, `kind` still `null` per ADR-007), clears the field
+  and keeps the focus, never re-renders the page, never opens a modal and never
+  touches `preferences.inboxDraftText`. DND is the additive
+  `preferences.focusDndEnabled` (default `true`) and
+  `shouldMuteNotification` mutes **only** the reminder delivery (in-app card +
+  Windows notification) while a session is open; the reminder is deferred, not
+  dropped, so `meta.firedReminders` is untouched and the same reminder is
+  delivered after the session ends. Damaged sessions are quarantined in
+  `meta.invalidFocusSessions`; a `focus` of the wrong type is a document error.
+  Guarded by `tests-js/focus.test.js`, `tests-js/browser/focus.mjs` and the
+  Core `DataShapeValidator` tests; docs live in `docs/FOCUS_MODE_FA.md`.

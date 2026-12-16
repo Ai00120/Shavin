@@ -112,6 +112,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "reminder policy integration test failed" }
             node tests-js/browser/holidays.mjs
             if ($LASTEXITCODE -ne 0) { throw "holiday dataset integration test failed" }
+            node tests-js/browser/focus.mjs
+            if ($LASTEXITCODE -ne 0) { throw "focus session integration test failed" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

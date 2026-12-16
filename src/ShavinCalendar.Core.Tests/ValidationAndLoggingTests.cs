@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ShavinCalendar.Core;
 using Xunit;
 
@@ -199,6 +200,29 @@ public sealed class ValidationAndLoggingTests
         foreach (var inbox in new[] { "\"nope\"", "{}", "7", "false" })
         {
             var json = $$"""{"schemaVersion":3,"notes":{},"events":[],"tasks":[],"inbox":{{inbox}}}""";
+            Assert.Throws<InvalidDataException>(() => DataShapeValidator.Parse(json));
+        }
+    }
+
+    [Fact]
+    public void Shape_validator_treats_focus_as_an_optional_additive_object()
+    {
+        // A v3 document written before focus sessions existed still loads.
+        var withoutFocus = DataShapeValidator.Parse("""{"schemaVersion":3,"notes":{},"events":[],"tasks":[]}""");
+        Assert.False(withoutFocus.TryGetProperty("focus", out _));
+
+        var withFocus = DataShapeValidator.Parse("""
+            {"schemaVersion":3,"notes":{},"events":[],"tasks":[],
+             "focus":{"targetMinutes":120,"sessions":[],"active":null,"truncatedSessions":0}}
+            """);
+        Assert.Equal(120, withFocus.GetProperty("focus").GetProperty("targetMinutes").GetInt32());
+        Assert.Equal(JsonValueKind.Null, withFocus.GetProperty("focus").GetProperty("active").ValueKind);
+
+        // Only the container type is structural.  A damaged session is
+        // quarantined by the UI, but a non-object focus section is malformed.
+        foreach (var focus in new[] { "\"nope\"", "[]", "7", "false" })
+        {
+            var json = $$"""{"schemaVersion":3,"notes":{},"events":[],"tasks":[],"focus":{{focus}}}""";
             Assert.Throws<InvalidDataException>(() => DataShapeValidator.Parse(json));
         }
     }

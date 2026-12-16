@@ -323,7 +323,8 @@ test('the page is reachable, read-only, and never uses the diagnostic log', () =
   assert.match(indexHtml, /<button class="tab" data-view="history" role="tab"/);
   assert.match(appJs, /'history'[^\]]*\]\.includes\(mode\)/, 'setView accepts the mode');
   assert.match(appJs, /this\.viewMode === 'history'\) content = renderActivity\(this\)/);
-  assert.match(appJs, /else if \(\/\^\[1-8\]\$\/\.test\(event\.key\)\)/);
+  // The digit shortcut now covers nine views: history is eighth and focus ninth.
+  assert.match(appJs, /else if \(\/\^\[1-9\]\$\/\.test\(event\.key\)\)/);
   assert.match(viewsJs, /export function renderActivity\(state\)/);
   assert.match(viewsJs, /export function renderActivityResults\(state\)/);
   assert.match(packageJson, /"test:browser:activity": "node tests-js\/browser\/activity\.mjs"/);

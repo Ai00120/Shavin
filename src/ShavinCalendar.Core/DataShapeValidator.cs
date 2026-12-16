@@ -44,6 +44,12 @@ public static class DataShapeValidator
         // startup, so only the container type is checked here.
         if (data.TryGetProperty("inbox", out var inbox) && inbox.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Calendar inbox must be an array.");
+
+        // Focus sessions (P5-05) are the same kind of additive, optional
+        // section: the UI normalises a damaged one entry by entry, so only the
+        // container type is structural here.
+        if (data.TryGetProperty("focus", out var focus) && focus.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Calendar focus must be an object.");
     }
 
     public static JsonElement Parse(string json)
