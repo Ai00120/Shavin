@@ -145,3 +145,27 @@ test('an older document gains the defaults without losing unknown keys', () => {
   assert.deepEqual(upgraded.preferences.tradingSessions, []);
   assert.deepEqual(upgraded.meta.preferenceIssues, { invalid: [], unknown: ['futureToggle'] });
 });
+
+test('session non-trading dates survive save, reload and normalisation', () => {
+  const sessions = [session({
+    id: 'nyse', timeZoneId: 'America/New_York', weekdays: [1, 2, 3, 4, 5],
+    start: '09:30', end: '16:00',
+    exceptions: ['2024-12-25', '2024-07-04', '2024-12-25', 'not-a-date']
+  })];
+  const data = createDefaultData({ preferences: { tradingSessions: sessions } });
+  const saved = serializeData(data);
+  const reloaded = upgradeData(JSON.parse(saved));
+  assert.equal(reloaded.schemaVersion, SCHEMA_VERSION, 'non-trading dates need no schema bump');
+  assert.deepEqual(reloaded.preferences.tradingSessions[0].exceptions, ['2024-07-04', '2024-12-25']);
+  assert.equal(validateData(reloaded).ok, true);
+  assert.deepEqual(normalizePreferences(reloaded.preferences), reloaded.preferences, 'normalisation is idempotent');
+  assert.match(saved, /"exceptions"/);
+
+  const legacy = upgradeData({
+    schemaVersion: 3,
+    preferences: { tradingSessions: [{ ...session(), exceptions: undefined }] },
+    events: [], tasks: [], notes: {}
+  });
+  assert.deepEqual(legacy.preferences.tradingSessions[0].exceptions, undefined,
+    'a session written before the key existed keeps its exact shape');
+});

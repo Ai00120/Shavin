@@ -101,6 +101,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "day timeline integration test failed" }
             node tests-js/browser/companion-clocks.mjs
             if ($LASTEXITCODE -ne 0) { throw "companion clocks integration test failed" }
+            node tests-js/browser/trading-sessions.mjs
+            if ($LASTEXITCODE -ne 0) { throw "trading session integration test failed" }
             node tests-js/browser/inbox.mjs
             node tests-js/browser/inbox-convert.mjs
             if ($LASTEXITCODE -ne 0) { throw "inbox conversion integration test failed" }

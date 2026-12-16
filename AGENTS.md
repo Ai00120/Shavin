@@ -105,6 +105,24 @@ python3 scripts/make_manifest.py --final
   overnight session resolves its end on the next local date. Guarded by
   `tests-js/companion-clocks.test.js`, `tests-js/companion-preferences.test.js`
   and `tests-js/browser/companion-clocks.mjs`.
+- A trading session is a schedule, not market data (P6-01 / CAL-07, TRD-01): the
+  existing `tradingSessions` entry gains an optional `exceptions` list of
+  non-trading ISO dates (capped at `SESSION_EXCEPTIONS_MAX` 60, validated and
+  deduplicated, omitted when empty so older sessions keep their exact shape),
+  and an exception closes the window that *starts* on that local date, including
+  its after-midnight part. `js/core/trading-sessions.js` is pure and projects
+  each enabled session from its own IANA zone onto the reference-zone day
+  (`projectSessionBands`), clipping at midnight into `continuesBefore`/
+  `continuesAfter` bands; `buildDayTimeline` accepts the optional `sessions`
+  input and returns `sessionBands`, while `views.js` draws them as a
+  non-interactive overlay under the events plus one "sessions today" chip per
+  session. DST keeps the wall clock, so a 09:30–16:00 window stays 390 real
+  minutes and an overnight window is 7/9 hours on a transition night. No price,
+  signal or recommendation field exists anywhere (ADR-010), and the page never
+  writes. Guarded by `tests-js/trading-sessions.test.js`,
+  `tests-js/companion-preferences.test.js` and
+  `tests-js/browser/trading-sessions.mjs`; docs live in
+  `docs/TRADING_SESSIONS_FA.md`.
 - Damaged settings never block startup: `normalizePreferences` in `storage.js`
   validates and defaults every preference key on its own, unknown keys are kept,
   and a broken `preferences` block is not a document error (neither

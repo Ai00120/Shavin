@@ -234,13 +234,65 @@ function dayFreeGap(state, gap) {
   }, h('span', { class: 'free-gap-label' }, `${state.t('freeTime')} · ${unitText(state, gap.minutes)}`));
 }
 
+// A session band is a schedule overlay, not market data: it shows when the
+// user's own session is open in its own zone and never says what to trade.
+function daySessionBand(state, band) {
+  const notes = [];
+  if (band.continuesBefore) notes.push(state.t('continuesFromPreviousDay'));
+  if (band.continuesAfter) notes.push(state.t('continuesToNextDay'));
+  const hours = `${state.formatTime(band.start)}–${state.formatTime(band.end)}`;
+  const label = `${band.label} · ${hours} · ${band.timeZoneId}`;
+  return h('div', {
+    class: `timeline-session${band.continuesBefore ? ' continues-before' : ''}${band.continuesAfter ? ' continues-after' : ''}`,
+    style: {
+      top: `${pxOfMinutes(band.startMinute)}px`,
+      height: `${pxOfMinutes(band.endMinute - band.startMinute)}px`
+    },
+    dataset: { session: band.sessionId },
+    title: [label, ...notes].join(' · '),
+    'aria-label': [label, ...notes].join('، ')
+  }, h('span', { class: 'session-band-label' }, [
+    h('span', {}, band.label),
+    ' · ',
+    h('span', { dir: 'ltr' }, hours)
+  ]));
+}
+
+function daySessionLegend(state, bands) {
+  // One chip per session even when its window is clipped at midnight and drawn
+  // as two bands; the hours are the session's own local schedule.
+  const unique = [];
+  const seen = new Set();
+  for (const band of bands) {
+    if (seen.has(band.sessionId)) continue;
+    seen.add(band.sessionId);
+    unique.push(band);
+  }
+  return h('div', { class: 'day-session-legend', role: 'group', 'aria-label': state.t('sessionsToday') }, [
+    h('span', { class: 'col-head' }, state.t('sessionsToday')),
+    h('div', { class: 'session-band-list' }, unique.length
+      ? unique.map((band) => h('span', {
+        class: 'session-band-chip',
+        dataset: { session: band.sessionId },
+        title: `${band.timeZoneId} · ${band.startDate}${band.endDate === band.startDate ? '' : ` → ${band.endDate}`}`
+      }, [
+        h('span', { class: 'session-band-name' }, band.label),
+        h('span', { class: 'session-band-hours', dir: 'ltr' }, `${state.formatTime(band.start)}–${state.formatTime(band.end)}`),
+        h('span', { class: 'session-band-zone', dir: 'ltr' }, band.timeZoneId)
+      ]))
+      : [h('span', { class: 'muted' }, state.t('noSessionToday'))])
+  ]);
+}
+
 export function renderDay(state) {
   const iso = state.selectedISO;
   const parts = state.dateParts(iso);
   const info = state.dayInfo(iso);
+  const sessions = (state.prefs.tradingSessions || []).filter((session) => session.enabled !== false);
   const model = buildDayTimeline({
     occurrences: info.events,
     tasks: info.tasks,
+    sessions,
     date: iso,
     timeZoneId: state.prefs.timeZoneId
   });
@@ -279,13 +331,20 @@ export function renderDay(state) {
   for (const mark of model.hourMarks.filter((item) => item.exists)) {
     col.append(h('div', { class: 'hour-line', style: { top: `${pxOfMinutes(mark.offsetMinutes)}px` } }));
   }
+  for (const band of model.sessionBands) col.append(daySessionBand(state, band));
   for (const gap of model.gaps) {
     if (gap.minutes >= MIN_VISIBLE_GAP_MINUTES) col.append(dayFreeGap(state, gap));
   }
   for (const block of model.blocks) col.append(dayEventBlock(state, block));
   for (const marker of model.tasks) col.append(dayTaskMarker(state, marker));
   grid.append(col);
-  return h('div', { class: 'day-view' }, [head, allDayRow, dayCapacityPanel(state, capacity), grid]);
+  return h('div', { class: 'day-view' }, [
+    head,
+    allDayRow,
+    sessions.length ? daySessionLegend(state, model.sessionBands) : null,
+    dayCapacityPanel(state, capacity),
+    grid
+  ].filter(Boolean));
 }
 
 export function renderYear(state) {

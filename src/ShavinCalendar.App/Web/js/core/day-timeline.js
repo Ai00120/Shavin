@@ -10,6 +10,7 @@ import { addDaysToISO, isValidISO } from './civil.js';
 import { isValidTimeZone, wallTimeToInstant } from './timezone.js';
 import { eventDurationMinutes } from './recurrence.js';
 import { isTaskOpen } from './model.js';
+import { projectSessionBands } from './trading-sessions.js';
 
 export const MINUTES_PER_DAY = 1440;
 // Mirrored by --hour-h in style.css; tests-js/day-timeline.test.js compares both
@@ -136,7 +137,7 @@ function eventWindows(occurrences, referenceTimeZone, dayStartMs, dayEndMs, dayM
   return blocks;
 }
 
-export function buildDayTimeline({ occurrences = [], tasks = [], date, timeZoneId = 'UTC' } = {}) {
+export function buildDayTimeline({ occurrences = [], tasks = [], sessions = [], date, timeZoneId = 'UTC' } = {}) {
   if (!isValidISO(date)) throw new RangeError(`Invalid date: ${date}`);
   if (!isValidTimeZone(timeZoneId)) throw new RangeError(`Invalid time zone: ${timeZoneId}`);
 
@@ -193,6 +194,11 @@ export function buildDayTimeline({ occurrences = [], tasks = [], date, timeZoneI
     hourMarks,
     blocks,
     tasks: markers,
+    // Session bands are a read-only background layer: they are derived from the
+    // stored schedule and carry no price or signal.
+    sessionBands: projectSessionBands({
+      sessions, date, timeZoneId, dayStartMs, dayEndMs, dayMinutes
+    }),
     gaps: freeGaps(intervals, dayMinutes),
     overlapCount: blocks.filter((block) => block.concurrent > 0).length,
     untimedTaskCount

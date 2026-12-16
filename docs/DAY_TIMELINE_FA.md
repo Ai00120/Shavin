@@ -17,12 +17,14 @@
 همه‌ی هندسه در `js/core/day-timeline.js` و در توابع خالص است؛ لایه‌ی `views.js` فقط رسم می‌کند.
 
 ```js
-buildDayTimeline({ occurrences, tasks, date, timeZoneId })
-// → { dayMinutes, hourMarks, blocks, tasks, gaps, overlapCount, untimedTaskCount }
+buildDayTimeline({ occurrences, tasks, sessions, date, timeZoneId })
+// → { dayMinutes, hourMarks, blocks, tasks, sessionBands, gaps, overlapCount, untimedTaskCount }
 ```
 
 - `layoutColumns(intervals)` — ستون‌بندی تداخل با خوشه‌بندی گذرا (transitive) و اولین ستون آزاد.
 - `freeGaps(intervals, totalMinutes)` — متمم بازه‌های اشغال‌شده.
+- `sessionBands` — لایه‌ی خواندنی تقویم جلسات معاملاتی (P6-01)؛ ورودی `sessions` اختیاری
+  است و بدون آن آرایه‌ی خالی برمی‌گردد. جزئیات در `docs/TRADING_SESSIONS_FA.md`.
 
 ## قواعد دقیق
 
