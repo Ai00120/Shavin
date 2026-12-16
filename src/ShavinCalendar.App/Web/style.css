@@ -353,6 +353,36 @@ body[data-theme="light"] .form-row input,body[data-theme="light"] .form-row sele
 .settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 .settings-section{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
 .settings-section h4{margin:0 0 6px;font-size:12px;color:var(--accent)}
+.companion-clocks,.session-list{display:flex;flex-direction:column;gap:4px;padding-top:4px}
+.companion-clock{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:5px 7px;border-radius:8px;background:var(--surface);border:1px solid var(--line)}
+.companion-label{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.companion-time{font-size:13px;font-variant-numeric:tabular-nums;justify-self:end}
+.companion-meta{grid-column:1/-1;font-size:9.5px;color:var(--muted)}
+.session-item{display:flex;flex-direction:column;gap:2px;padding:5px 7px;border-radius:8px;border:1px solid var(--line);background:var(--surface)}
+.session-item.open{border-color:rgba(87,214,141,.5)}
+.session-head{display:flex;justify-content:space-between;gap:6px;align-items:center}
+.session-label{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session-state{font-size:9.5px;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,.08);color:var(--muted);white-space:nowrap}
+.session-item.open .session-state{color:#05230f;background:var(--green)}
+.session-meta,.session-next{font-size:9.5px;color:var(--muted)}
+.companion-clocks .muted,.session-list .muted{padding:4px 0}
+.zone-list,.settings-sessions{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.zone-row{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:6px;padding:5px 6px;border-radius:8px;border:1px solid var(--line);background:var(--surface)}
+.zone-row.off{opacity:.55}
+.zone-row input[type="checkbox"],.session-editor-head input[type="checkbox"]{width:16px;height:16px;accent-color:var(--accent)}
+.zone-label,.zone-custom,.session-label{border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.18);padding:5px 7px;min-width:0}
+body[data-theme="light"] .zone-label,body[data-theme="light"] .zone-custom,body[data-theme="light"] .session-label{background:#fff}
+.zone-id{font-size:9.5px;color:var(--muted);white-space:nowrap}
+.zone-add{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.zone-add select,.zone-add input{flex:1 1 140px;min-width:0}
+.session-editor{border:1px solid var(--line);border-radius:9px;padding:7px;background:var(--surface);display:flex;flex-direction:column;gap:6px}
+.session-editor.off{opacity:.55}
+.session-editor-head{display:flex;align-items:center;gap:6px}
+.session-editor-head .session-label{flex:1}
+.session-editor-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.weekday-toggles{display:flex;gap:4px;flex-wrap:wrap}
+.weekday-toggle{width:26px;height:24px;border-radius:7px;border:1px solid var(--line);background:var(--surface);font-size:10px}
+.weekday-toggle.on{background:var(--accent);color:#fff;border-color:transparent}
 .segmented{display:flex;gap:4px;flex-wrap:wrap}
 .segmented button{padding:5px 9px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-size:11px}
 .segmented button.on{background:var(--accent);color:#fff;border-color:transparent}

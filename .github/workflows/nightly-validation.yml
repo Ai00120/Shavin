@@ -99,6 +99,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "now and next integration test failed" }
             node tests-js/browser/day-timeline.mjs
             if ($LASTEXITCODE -ne 0) { throw "day timeline integration test failed" }
+            node tests-js/browser/companion-clocks.mjs
+            if ($LASTEXITCODE -ne 0) { throw "companion clocks integration test failed" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

@@ -116,6 +116,14 @@
 - تبدیل زمان دیواری به instant با `Intl.DateTimeFormat` و منطقه IANA.
 - تشخیص gap (بهار) و overlap (پاییز) و گزارش به‌جای حدس.
 - پشتیبانی از منطقه‌های نیم‌ساعته/DST غیرمعمول.
+- ساعت‌های همراه: `companionClocks(instant, zones)` برای هر zone روشن، ساعت دیواری،
+  تاریخ، روز هفته و offset را از `Intl` می‌خواند؛ offset ثابت ذخیره نمی‌شود.
+- جلسات معاملاتی: `sessionWindowsForDate` / `sessionStateAt` /
+  `nextSessionTransition` با ساعت محلی، روزهای کاری و مرز نیمه‌شب (پایان روی
+  تاریخ محلی بعدی حل می‌شود). gap/fold هر مرز در `startStatus`/`endStatus`
+  گزارش می‌شود.
+- نگاشت `WINDOWS_TIME_ZONES` برای تبدیل شناسه‌های Windows به IANA؛
+  `resolveTimeZoneId` فقط IANA معتبر برمی‌گرداند و نام ناشناخته را رد می‌کند.
 
 ### `recurrence.js`
 
