@@ -192,6 +192,21 @@ python3 scripts/make_manifest.py --final
   `preferences.inboxDraftText`. Guarded by `tests-js/inbox.test.js`,
   `tests-js/browser/inbox.mjs`, `tests-js/fixtures/inbox/` and the Core
   `DataShapeValidator` tests; docs live in `docs/INBOX_FA.md`.
+- Inbox conversion (P4-05 / CAP-05) lives in the pure
+  `js/core/inbox-convert.js`: `applyInboxConversion` builds the whole plan
+  first, so a refused conversion writes nothing (atomicity), and the target id
+  is derived from the source id (`evt_inbox_<uuid>` / `task_inbox_<uuid>`, the
+  Jalali day key for a note), so a converted item can never produce a second
+  record. An event or task still goes through the P4-04 confirmation dialog
+  (`openCaptureReview` with `convert: true`, which hides the "to inbox"
+  choice), a note is appended to that day's note as its own paragraph, the
+  conversion confirms `kind` (ADR-007), and the raw text stays in the item with
+  `convertedTo` as the only reference (ADR-002). `reopenInboxItem` in
+  `inbox.js` backs the "undo conversion" action: an event/task is removed after
+  an explicit confirm, a note loses only the block this conversion appended
+  (`target-modified` refuses instead of rewriting). No schema change, no new
+  record field. Guarded by `tests-js/inbox-convert.test.js` and
+  `tests-js/browser/inbox-convert.mjs`; docs live in `docs/INBOX_CONVERT_FA.md`.
 - The global quick-capture shortcut is host-owned (`GlobalHotkeyService.cs`
   around the pure `GlobalHotkeyController` in Core): the documented default is
   `Ctrl+Alt+S` (`HotkeyGesture.DefaultText`, mirrored in `js/core/hotkey.js`

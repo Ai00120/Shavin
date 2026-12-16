@@ -413,8 +413,12 @@ body[data-theme="light"] .inbox-input{background:#fff}
 .inbox-trace{margin:0;font-size:10px;color:var(--muted)}
 .inbox-item.state-deleted{opacity:.72;border-style:dashed}
 .inbox-item.state-deleted .inbox-text{text-decoration:line-through;text-decoration-color:var(--faint)}
-.inbox-item-actions{display:flex;justify-content:flex-end;gap:6px}
+.inbox-item-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
 .inbox-item-actions .text-btn.danger{color:var(--red)}
+.inbox-convert{display:flex;gap:4px;flex-wrap:wrap;margin-inline-end:auto}
+.inbox-convert-btn{padding:3px 10px;border-radius:999px;font-size:10.5px;color:var(--muted);border:1px solid var(--line);background:var(--surface)}
+.inbox-convert-btn:hover{background:var(--surface-hover);color:var(--text)}
+.inbox-convert-btn:focus-visible{outline:none;box-shadow:var(--focus)}
 .inbox-empty{display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;padding:34px 18px;border-radius:16px;border:1px dashed var(--line-strong);color:var(--muted)}
 .inbox-empty strong{font-size:13px;color:var(--text)}
 .inbox-empty span{font-size:11.5px;text-align:center;max-width:46ch}

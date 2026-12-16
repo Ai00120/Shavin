@@ -32,15 +32,19 @@ function safeFormat(format, value) {
  * Opens the confirmation UI for one capture.
  *
  * @param {object} state application controller (`t`, `formatDate`, `prefs`)
- * @param {{ rawText?: string, parsed?: object|null, parseFailed?: boolean }} [input]
+ * @param {{ rawText?: string, parsed?: object|null, parseFailed?: boolean,
+ *   kind?: string, convert?: boolean }} [input] `kind` preselects the target and
+ *   `convert` hides the "to inbox" choice, because an inbox item being converted
+ *   already lives in the inbox and a second capture would duplicate it.
  * @returns {Promise<{ action: 'event'|'task'|'inbox'|'cancelled', review: object }>}
  *   resolves once; the dialog itself never writes to the document.
  */
-export function openCaptureReview(state, { rawText, parsed = null, parseFailed = false } = {}) {
+export function openCaptureReview(state, { rawText, parsed = null, parseFailed = false, kind = '', convert = false } = {}) {
   const t = state.t;
   const review = buildCaptureReview(parsed, {
     rawText,
     timeZoneId: state.prefs.timeZoneId,
+    kind,
     parseFailed
   });
   const sourceText = review.rawText;
@@ -166,8 +170,8 @@ export function openCaptureReview(state, { rawText, parsed = null, parseFailed =
   }
 
   const card = h('div', { id: 'captureReviewDialog' }, [
-    h('h3', {}, t('captureReviewTitle')),
-    h('p', { class: 'muted' }, t('captureReviewHint')),
+    h('h3', {}, t(convert ? 'captureReviewConvertTitle' : 'captureReviewTitle')),
+    h('p', { class: 'muted' }, t(convert ? 'captureReviewConvertHint' : 'captureReviewHint')),
     h('blockquote', {
       class: 'capture-raw', id: 'captureReviewRaw', title: t('captureReviewRaw'), 'aria-label': t('captureReviewRaw')
     }, sourceText),
@@ -185,7 +189,9 @@ export function openCaptureReview(state, { rawText, parsed = null, parseFailed =
     ]),
     errorList,
     h('div', { class: 'modal-actions' }, [
-      button(t('captureToInbox'), 'subtle-btn left', () => settle({ action: 'inbox', review: currentReview() }), { id: 'captureReviewToInbox' }),
+      convert
+        ? null
+        : button(t('captureToInbox'), 'subtle-btn left', () => settle({ action: 'inbox', review: currentReview() }), { id: 'captureReviewToInbox' }),
       button(t('cancel'), 'subtle-btn', () => settle({ action: 'cancelled', review: currentReview() }), { id: 'captureReviewCancel' }),
       confirmButton
     ])

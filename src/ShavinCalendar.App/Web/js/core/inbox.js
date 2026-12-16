@@ -173,6 +173,23 @@ export function markInboxConverted(item, target = {}, context = {}) {
 }
 
 /**
+ * Undoes a conversion trace: the item returns to an editable state and keeps its
+ * raw text, so a conversion can be taken back without losing what the user
+ * typed.  Only a converted item can be reopened; a deleted item stays deleted.
+ */
+export function reopenInboxItem(item, context = {}) {
+  if (!isObject(item)) throw new TypeError('Inbox item must be an object');
+  if (item.state !== 'converted') throw new Error(`Inbox item is not converted (state "${item.state}")`);
+  const now = context.now || new Date().toISOString();
+  return normalizeInboxItem({
+    ...item,
+    state: normalizeInboxKind(item.kind) ? 'open' : 'draft',
+    convertedTo: null,
+    updatedAt: now
+  }, { ...context, now });
+}
+
+/**
  * Soft delete: the record stays in the document with a state and a timestamp,
  * so a removal is traceable instead of a silent disappearance.  A conversion
  * trace is preserved when it exists.

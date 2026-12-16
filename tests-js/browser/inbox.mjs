@@ -134,7 +134,7 @@ assert.equal(
 
 // ---------- deletion is a traceable soft delete ----------
 const targetId = await page.evaluate(() => window.ShavinApp.data.inbox.find((item) => item.rawText === 'ایده‌ی خام: بازطراحی صندوق ورودی 🥖').id);
-await page.locator(`.inbox-item[data-inbox-id="${targetId}"] .inbox-item-actions button`).click();
+await page.locator(`.inbox-item[data-inbox-id="${targetId}"] .inbox-item-actions .text-btn.danger`).click();
 await page.waitForTimeout(200);
 assert.equal(await page.locator('#modalRoot .modal-card h3').textContent(), 'حذف مورد صندوق ورودی؟');
 await page.locator('#modalRoot .modal-card .danger-btn').click();
@@ -156,13 +156,13 @@ assert.equal(await page.locator('.inbox-item').count(), 3, 'the deleted item can
 const deletedRow = page.locator(`.inbox-item[data-inbox-id="${targetId}"]`);
 assert.equal(await deletedRow.locator('.inbox-state').textContent(), 'حذف‌شده');
 assert.match(await deletedRow.locator('.inbox-trace').textContent(), /حذف‌شده در/);
-assert.equal(await deletedRow.locator('.inbox-item-actions button').count(), 0, 'a deleted item cannot be deleted again');
+assert.equal(await deletedRow.locator('.inbox-item-actions button').count(), 0, 'a deleted item has no actions');
 await page.locator('.inbox-toolbar .text-btn').click();
 await page.waitForTimeout(200);
 
 // Cancelling the dialog must not delete: the confirm settles false exactly once.
 const keepId = await page.evaluate(() => window.ShavinApp.data.inbox.find((item) => item.rawText === 'فقط یک یادداشت ناقص').id);
-await page.locator(`.inbox-item[data-inbox-id="${keepId}"] .inbox-item-actions button`).click();
+await page.locator(`.inbox-item[data-inbox-id="${keepId}"] .inbox-item-actions .text-btn.danger`).click();
 await page.waitForTimeout(200);
 await page.locator('#modalRoot .modal-card .subtle-btn').click();
 await page.waitForTimeout(300);

@@ -9,7 +9,7 @@ import { describeDistance, REASON_KEYS } from '../core/now-next.js';
 import { ACTIVITY_MARKER_KEYS, ACTIVITY_MAX_ENTRIES } from '../core/activity.js';
 import { buildDayTimeline, MIN_VISIBLE_GAP_MINUTES, PX_PER_HOUR } from '../core/day-timeline.js';
 import {
-  INBOX_KINDS, INBOX_RAW_TEXT_MAX, sortedInboxItems, inboxCounts,
+  INBOX_KINDS, INBOX_RAW_TEXT_MAX, INBOX_CONVERSION_TYPES, sortedInboxItems, inboxCounts,
   inboxEffectiveKind, isInboxItemConfirmed, inboxKindLabelKey, inboxStateLabelKey, inboxConversionLabelKey
 } from '../core/inbox.js';
 
@@ -511,6 +511,26 @@ function inboxKindBadge(state, item) {
   ]);
 }
 
+function inboxConvertActions(state, item, excerpt) {
+  const group = h('div', {
+    class: 'inbox-convert',
+    role: 'group',
+    'aria-label': state.t('inboxConvertTitle')
+  });
+  for (const type of INBOX_CONVERSION_TYPES) {
+    const label = state.t(inboxConversionLabelKey(type));
+    group.append(h('button', {
+      type: 'button',
+      class: 'inbox-convert-btn',
+      dataset: { convert: type },
+      title: state.t('inboxConvertTo', { type: label }),
+      'aria-label': `${state.t('inboxConvertTo', { type: label })}: ${excerpt}`,
+      onclick: () => state.convertInboxItem(item.id, type)
+    }, label));
+  }
+  return group;
+}
+
 function inboxRow(state, item) {
   const trace = [];
   if (item.convertedTo) {
@@ -520,6 +540,27 @@ function inboxRow(state, item) {
     trace.push(state.t('inboxDeletedAt', { when: inboxStamp(state, item.deletedAt) }));
   }
   const excerpt = String(item.rawText || '').slice(0, 40);
+  // A converted item is terminal for conversion, but the undo stays reachable so
+  // the conversion is not a one-way door; a deleted item has no actions.
+  const deleteButton = h('button', {
+    type: 'button',
+    class: 'text-btn danger',
+    title: state.t('delete'),
+    'aria-label': `${state.t('delete')}: ${excerpt}`,
+    onclick: () => state.confirmDeleteInboxItem(item.id)
+  }, state.t('delete'));
+  const undoButton = h('button', {
+    type: 'button',
+    class: 'text-btn',
+    dataset: { undo: item.convertedTo?.type || '' },
+    title: state.t('inboxConvertUndo'),
+    'aria-label': `${state.t('inboxConvertUndo')}: ${excerpt}`,
+    onclick: () => state.confirmRevertInboxItem(item.id)
+  }, state.t('inboxConvertUndo'));
+  const actions = item.state === 'deleted'
+    ? null
+    : h('div', { class: 'inbox-item-actions' },
+      item.convertedTo ? [undoButton] : [inboxConvertActions(state, item, excerpt), deleteButton]);
   return h('li', { class: `inbox-item state-${item.state}`, dataset: { inboxId: item.id, state: item.state } }, [
     h('div', { class: 'inbox-item-head' }, [
       inboxKindBadge(state, item),
@@ -528,17 +569,7 @@ function inboxRow(state, item) {
     ]),
     h('p', { class: 'inbox-text' }, item.rawText ? item.rawText : state.t('inboxNoText')),
     trace.length ? h('p', { class: 'inbox-trace' }, trace.join(' · ')) : null,
-    item.state === 'deleted'
-      ? null
-      : h('div', { class: 'inbox-item-actions' }, [
-        h('button', {
-          type: 'button',
-          class: 'text-btn danger',
-          title: state.t('delete'),
-          'aria-label': `${state.t('delete')}: ${excerpt}`,
-          onclick: () => state.confirmDeleteInboxItem(item.id)
-        }, state.t('delete'))
-      ])
+    actions
   ]);
 }
 
