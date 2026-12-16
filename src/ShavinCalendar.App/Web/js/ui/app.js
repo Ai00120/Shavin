@@ -55,6 +55,11 @@ import { parsePersianText } from '../core/natural-time.js';
 import {
   captureReviewEventInput, captureReviewTaskInput
 } from '../core/capture-review.js';
+import {
+  reminderKey, reminderFireState, reminderFireKey, reminderActionToken,
+  applyReminderAction, normalizeReminderActionState
+} from '../core/reminders.js';
+import { createReminderTray } from './reminder-actions.js';
 
 export class ShavinApp {
   constructor(data) {
@@ -79,6 +84,13 @@ export class ShavinApp {
     this._visibleIndex = null;
     this._visibleRange = null;
     this._fired = new Set(this.data.meta?.firedReminders || []);
+    // Reminder action state (P5-03): done/later/snooze/reschedule/cancel per
+    // reminder instance, kept in `meta` so an action never rewrites the record.
+    this._reminderState = normalizeReminderActionState(this.data.meta?.reminderActions);
+    this._reminderTray = createReminderTray({
+      t: (key, params) => this.t(key, params),
+      onAction: (payload) => this.applyReminderAction(payload)
+    });
     this._migrationPending = Boolean(this.data.meta?.migratedFrom && !this.data.meta?.migrationBackedUp);
     this._saveDebounced = debounce(() => this.persist(), 350);
     this._noteDebounced = debounce((iso, text) => this.setNote(iso, text), 500);
@@ -149,6 +161,7 @@ export class ShavinApp {
     this.locale = this.i18n.locale;
     this.applyDocumentPreferences();
     this._fired = new Set(this.data.meta?.firedReminders || []);
+    this._reminderState = normalizeReminderActionState(this.data.meta?.reminderActions);
     this._migrationPending = Boolean(this.data.meta?.migratedFrom && !this.data.meta?.migrationBackedUp);
     this._readOnlyReason = this.data.meta?.readOnlyReason || null;
     this.syncInboxDraftFromDocument();
@@ -535,6 +548,9 @@ export class ShavinApp {
       return { ok: false, error: this._readOnlyReason };
     }
     this.data.meta = { ...(this.data.meta || {}), updatedAt: new Date().toISOString(), firedReminders: [...this._fired].slice(-500) };
+    // The action map only exists once the user acted on a reminder; a document
+    // whose reminders were never touched keeps the key out of its meta block.
+    if (this._reminderState && Object.keys(this._reminderState).length) this.data.meta.reminderActions = this._reminderState;
     this._dirty = true;
     // A save only clears the dirty flag when no edit happened while it was in
     // flight; otherwise the newer change would be reported as persisted.
@@ -2164,53 +2180,162 @@ export class ShavinApp {
     setInterval(tick, 15000);
   }
 
+  // The polling scheduler only asks the pure policy whether a delivery is due;
+  // the repeat policy, the quiet window and the action state decide the answer.
+  // A stable native scheduler is P5-04 and is deliberately not part of this.
   startReminders() {
     const check = async () => {
       if (!this.prefs.remindersEnabled || !this.prefs.notificationsEnabled) return;
-      const now = Date.now();
+      const quietHours = this.prefs.reminderQuietHours;
       const from = addDaysToISO(this.todayISO, -1);
       const to = addDaysToISO(this.todayISO, 2);
-      const fire = async (key, title, body, date, eventId) => {
-        if (this._fired.has(key)) return;
-        this._fired.add(key);
-        this.persist();
-        const result = await bridge.notify(this.t('appName'), body, { date, eventId });
-        if (!result.ok && result.error === 'permission') showToast(this.t('notificationBlocked'), 'error');
-      };
 
       for (const item of this.occurrencesInRange(from, to, { max: 2000 })) {
         const date = item.occurrence.date;
         const time = item.occurrence.allDay ? '09:00' : item.occurrence.time;
+        let instant;
+        try {
+          instant = wallTimeToInstant(date, time, item.event.start.tz || this.prefs.timeZoneId).instant;
+        } catch { continue; }
         for (const reminder of item.event.reminders || []) {
-          let instant;
-          try {
-            instant = wallTimeToInstant(date, time, item.event.start.tz || this.prefs.timeZoneId).instant;
-          } catch { continue; }
-          const fireAt = instant.getTime() - reminder.minutesBefore * 60000;
-          const key = `${item.event.id}|${date}|${time}|${reminder.minutesBefore}`;
-          if (now >= fireAt && now - fireAt <= 24 * 3600000) {
-            await fire(key, this.t('appName'), `${time} ${item.event.title}`, date, item.event.id);
-          }
+          const key = reminderKey({ eventId: item.event.id, date, time, minutesBefore: reminder.minutesBefore });
+          if (!key) continue;
+          await this.deliverReminder({
+            key,
+            baseFireAt: instant.getTime() - reminder.minutesBefore * 60000,
+            title: item.event.title,
+            body: `${time} ${item.event.title}`,
+            date,
+            time,
+            kind: 'event',
+            recordId: item.event.id,
+            occurrence: item.occurrence,
+            quietHours
+          });
         }
       }
 
       for (const task of this.data.tasks) {
         // A finished or cancelled task is not a reminder source.
-        if (!isTaskOpen(task) || !task.dueDate || task.reminderMinutes == null) continue;
+        if (!isTaskOpen(task) || !task.dueDate) continue;
+        const reminders = task.reminders?.length
+          ? task.reminders
+          : (task.reminderMinutes != null ? [{ minutesBefore: task.reminderMinutes }] : []);
+        if (!reminders.length) continue;
         const time = task.dueTime || '09:00';
         let instant;
         try {
           instant = wallTimeToInstant(task.dueDate, time, this.prefs.timeZoneId).instant;
         } catch { continue; }
-        const fireAt = instant.getTime() - task.reminderMinutes * 60000;
-        const key = `task|${task.id}|${task.dueDate}|${time}|${task.reminderMinutes}`;
-        if (now >= fireAt && now - fireAt <= 24 * 3600000) {
-          await fire(key, this.t('appName'), `${time} ${task.title}`, task.dueDate, null);
+        for (const reminder of reminders) {
+          const key = reminderKey({ taskId: task.id, date: task.dueDate, time, minutesBefore: reminder.minutesBefore });
+          if (!key) continue;
+          await this.deliverReminder({
+            key,
+            baseFireAt: instant.getTime() - reminder.minutesBefore * 60000,
+            title: task.title,
+            body: `${time} ${task.title}`,
+            date: task.dueDate,
+            time,
+            kind: 'task',
+            recordId: task.id,
+            quietHours
+          });
         }
       }
     };
     setTimeout(check, 4000);
     setInterval(check, 60000);
+  }
+
+  // One delivery: the policy says whether it is due, a quiet window defers it,
+  // and a re-armed delivery (snooze / interval) has its own fire key so it can
+  // fire again without repeating the delivery it replaced.
+  async deliverReminder({ key, baseFireAt, title, body, date, time, kind, recordId, occurrence = null, quietHours, now = Date.now() }) {
+    const entry = this._reminderState[key] || null;
+    const fireState = reminderFireState({
+      fireAt: baseFireAt,
+      entry,
+      now,
+      quietHours,
+      timeZoneId: this.prefs.timeZoneId
+    });
+    if (!fireState.due) return false;
+    const fireKey = reminderFireKey(key, entry);
+    if (this._fired.has(fireKey)) return false;
+    this._fired.add(fireKey);
+    this.persist();
+    this._reminderTray.show({
+      key,
+      title,
+      time,
+      meta: `${this.t(kind === 'task' ? 'reminderKindTask' : 'reminderKindEvent')} · ${this.formatDate(date)}`,
+      fireAt: fireState.fireAt,
+      date,
+      kind,
+      recordId,
+      occurrence
+    });
+    const result = await bridge.notify(this.t('appName'), body, { date, eventId: kind === 'event' ? recordId : null });
+    if (!result.ok && result.error === 'permission') showToast(this.t('notificationBlocked'), 'error');
+    return true;
+  }
+
+  // The five actions are idempotent: the token is derived from the delivery and
+  // the action, so a second click (or a retried call) is a no-op, and a closed
+  // reminder refuses every later action.
+  applyReminderAction({ key, action, minutes = null, item = null }) {
+    if (!key) return { changed: false, reason: 'missing-key' };
+    const actionId = reminderActionToken(key, action, item?.fireAt || null);
+    const result = applyReminderAction(this._reminderState, {
+      key,
+      action,
+      actionId,
+      now: new Date().toISOString(),
+      minutes,
+      policy: this.prefs.reminderRepeatPolicy,
+      quietHours: this.prefs.reminderQuietHours,
+      timeZoneId: this.prefs.timeZoneId
+    });
+    if (!result.changed) {
+      if (result.reason === 'policy-stop') showToast(this.t('reminderPolicyStop'), 'error');
+      else if (result.reason === 'terminal' || result.reason === 'duplicate') showToast(this.t('reminderClosed'));
+      else showToast(this.t('warning'), 'error');
+      this._reminderTray.remove(key);
+      return result;
+    }
+    this._reminderState = result.state;
+    this.persistReminderState();
+    this._reminderTray.remove(key);
+    if (action === 'done') showToast(this.t('reminderDoneToast'), 'success');
+    else if (action === 'cancel') showToast(this.t('reminderCancelledToast'));
+    else if (action === 'later') {
+      showToast(result.nextFireAt ? this.t('reminderLaterToast') : this.t('reminderLaterStoppedToast'));
+    } else if (action === 'snooze') {
+      const until = result.entry?.snoozeUntil ? new Date(result.entry.snoozeUntil) : null;
+      const clock = until ? wallParts(until, this.prefs.timeZoneId) : null;
+      showToast(this.t('reminderSnoozedToast', { time: clock ? this.formatTime(clock.time) : '' }), 'success');
+    } else if (action === 'reschedule') {
+      // The instance is closed here; the user moves the record and its new
+      // start produces a fresh reminder instance with its own key.
+      showToast(this.t('reminderRescheduleToast'));
+      const record = item?.kind === 'task'
+        ? this.data.tasks.find((task) => task.id === item.recordId)
+        : this.data.events.find((event) => event.id === item.recordId);
+      if (record) {
+        if (item?.kind === 'task') this.openTask(record);
+        else this.openEvent(record, item?.occurrence || null);
+      }
+    }
+    return result;
+  }
+
+  persistReminderState() {
+    const meta = { ...(this.data.meta || {}) };
+    if (Object.keys(this._reminderState).length) meta.reminderActions = this._reminderState;
+    else delete meta.reminderActions;
+    this.data.meta = meta;
+    this.scheduleSave();
   }
 
   // ---------- wiring ----------

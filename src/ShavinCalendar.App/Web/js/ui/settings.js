@@ -7,6 +7,10 @@ import { CALENDAR_IDS, HIJRI_PROVIDERS, localizeDigits, weekdayName, weekdayOrde
 import { COMMON_TIME_ZONES, resolveTimeZoneId } from '../core/timezone.js';
 import { HOLIDAY_CATEGORIES } from '../core/holidays.js';
 import { HOTKEY_DEFAULT_GESTURE, HOTKEY_MAX_LENGTH, normalizeHotkeyGesture } from '../core/hotkey.js';
+import {
+  REMINDER_REPEAT_INTERVAL_MIN_MINUTES, REMINDER_REPEAT_INTERVAL_MAX_MINUTES,
+  REMINDER_REPEAT_MAX_REPEATS_MIN, REMINDER_REPEAT_MAX_REPEATS_MAX
+} from '../core/reminders.js';
 
 export function openSettings(state) {
   const t = state.t;
@@ -118,6 +122,60 @@ export function openSettings(state) {
   const showHolidays = h('input', { type: 'checkbox', checked: prefs.showHolidays, onchange: (event) => apply({ showHolidays: event.target.checked }) });
   const remindersEnabled = h('input', { type: 'checkbox', checked: prefs.remindersEnabled, onchange: (event) => apply({ remindersEnabled: event.target.checked }) });
   const notificationsEnabled = h('input', { type: 'checkbox', checked: prefs.notificationsEnabled, onchange: (event) => apply({ notificationsEnabled: event.target.checked }) });
+
+  // Reminder policy (P5-03): the repeat stop policy and the quiet window.  Both
+  // are additive preference keys; nothing about the stored reminders changes.
+  const repeatPolicy = prefs.reminderRepeatPolicy;
+  const quietHours = prefs.reminderQuietHours;
+  const repeatModeSelect = select([
+    { value: 'none', label: t('reminderRepeatNone') },
+    { value: 'interval', label: t('reminderRepeatInterval') }
+  ], repeatPolicy.mode, {
+    id: 'reminderRepeatMode',
+    onchange: (event) => apply({ reminderRepeatPolicy: { ...state.prefs.reminderRepeatPolicy, mode: event.target.value } })
+  });
+  const repeatIntervalInput = field('number', {
+    id: 'reminderRepeatInterval',
+    value: repeatPolicy.intervalMinutes,
+    min: String(REMINDER_REPEAT_INTERVAL_MIN_MINUTES),
+    max: String(REMINDER_REPEAT_INTERVAL_MAX_MINUTES),
+    step: '5',
+    onchange: (event) => apply({
+      reminderRepeatPolicy: { ...state.prefs.reminderRepeatPolicy, intervalMinutes: Number(event.target.value) }
+    })
+  });
+  const repeatMaxInput = field('number', {
+    id: 'reminderRepeatMax',
+    value: repeatPolicy.maxRepeats,
+    min: String(REMINDER_REPEAT_MAX_REPEATS_MIN),
+    max: String(REMINDER_REPEAT_MAX_REPEATS_MAX),
+    step: '1',
+    onchange: (event) => apply({
+      reminderRepeatPolicy: { ...state.prefs.reminderRepeatPolicy, maxRepeats: Number(event.target.value) }
+    })
+  });
+  const quietEnabled = h('input', {
+    type: 'checkbox',
+    id: 'reminderQuietEnabled',
+    checked: quietHours.enabled,
+    onchange: (event) => {
+      quietStart.disabled = !event.target.checked;
+      quietEnd.disabled = !event.target.checked;
+      apply({ reminderQuietHours: { ...state.prefs.reminderQuietHours, enabled: event.target.checked } });
+    }
+  });
+  const quietStart = field('time', {
+    id: 'reminderQuietStart',
+    value: quietHours.start,
+    disabled: !quietHours.enabled,
+    onchange: (event) => apply({ reminderQuietHours: { ...state.prefs.reminderQuietHours, start: event.target.value } })
+  });
+  const quietEnd = field('time', {
+    id: 'reminderQuietEnd',
+    value: quietHours.end,
+    disabled: !quietHours.enabled,
+    onchange: (event) => apply({ reminderQuietHours: { ...state.prefs.reminderQuietHours, end: event.target.value } })
+  });
   const startupEnabled = h('input', { type: 'checkbox', checked: prefs.startupEnabled, onchange: async (event) => {
     const result = await bridge.setStartup(event.target.checked);
     if (result.ok || result.unsupported) {
@@ -558,6 +616,12 @@ export function openSettings(state) {
       h('div', { class: 'settings-grid' }, [
         formRow(t('remindersEnabled'), h('label', { class: 'check-row' }, [remindersEnabled, h('span', {}, t('remindersEnabled'))])),
         formRow(t('notifications'), h('label', { class: 'check-row' }, [notificationsEnabled, h('span', {}, t('notifications'))])),
+        formRow(t('reminderRepeatMode'), repeatModeSelect),
+        formRow(t('reminderRepeatIntervalMinutes'), repeatIntervalInput),
+        formRow(t('reminderRepeatMax'), repeatMaxInput, { hint: t('reminderRepeatHint') }),
+        formRow(t('reminderQuietEnabled'), h('label', { class: 'check-row' }, [quietEnabled, h('span', {}, t('reminderQuietEnabled'))])),
+        formRow(t('reminderQuietStart'), quietStart),
+        formRow(t('reminderQuietEnd'), quietEnd, { hint: t('reminderQuietHint') }),
         formRow(t('startup'), h('label', { class: 'check-row' }, [startupEnabled, h('span', {}, t('startup'))])),
         formRow(t('quickCaptureHotkeyEnabled'), h('label', { class: 'check-row' }, [hotkeyEnabled, h('span', {}, t('quickCaptureHotkeyEnabled'))])),
         formRow(t('quickCaptureHotkey'), h('div', { class: 'hotkey-row' }, [

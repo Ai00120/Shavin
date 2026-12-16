@@ -8,16 +8,9 @@ import { taskDueHistoryAfterChange, taskPostponeStats, wouldCreateTaskDependency
 import { TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import { WEEKDAY_TOKENS } from '../core/recurrence.js';
 import { createAttachmentSection } from './attachments.js';
+import { createReminderListEditor, REMINDER_OPTIONS } from './reminder-editor.js';
 
-export const REMINDER_OPTIONS = (t) => [
-  { value: '', label: t('reminderNone') },
-  { value: '0', label: t('reminderAtTime') },
-  { value: '5', label: t('reminder5') },
-  { value: '15', label: t('reminder15') },
-  { value: '30', label: t('reminder30') },
-  { value: '60', label: t('reminder60') },
-  { value: '1440', label: t('reminder1440') }
-];
+export { REMINDER_OPTIONS };
 
 const FREQ_OPTIONS = (t) => [
   { value: '', label: t('noRecurrence') },
@@ -56,17 +49,9 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
   const categorySelect = select([{ value: '', label: t('none') }, ...state.data.categories.map((c) => ({ value: c.id, label: state.locale === 'fa' ? c.nameFa : c.nameEn }))], initial.category || '');
   const prioritySelect = select(PRIORITIES.map((p) => ({ value: p, label: t(p) })), initial.priority);
   const statusSelect = select(STATUSES.map((s) => ({ value: s, label: t(s) })), initial.status);
-  // The select shows only the first reminder; any further reminders stay in the
-  // data untouched (the multi-reminder editor arrives in P5-03).
-  const initialReminders = initial.reminders || [];
-  const reminderOptions = REMINDER_OPTIONS(t);
-  const firstReminder = initialReminders[0];
-  if (firstReminder && !reminderOptions.some((option) => option.value === String(firstReminder.minutesBefore))) {
-    reminderOptions.splice(1, 0, { value: String(firstReminder.minutesBefore), label: t('reminderCustom', { n: firstReminder.minutesBefore }) });
-  }
-  const reminderSelect = select(reminderOptions, firstReminder ? String(firstReminder.minutesBefore) : '');
-  const initialReminderValue = reminderSelect.value;
-  const extraReminderCount = Math.max(0, initialReminders.length - 1);
+  // Every reminder is editable: the list editor adds, edits and removes rows,
+  // so the form can no longer drop the entries it does not show (R-07).
+  const reminderEditor = createReminderListEditor(state, { reminders: initial.reminders || [] });
 
   const recurrence = initial.recurrence || null;
   const freqSelect = select(FREQ_OPTIONS(t), recurrence?.freq || '');
@@ -139,7 +124,7 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
       recurrenceBox,
       scopeRow,
       unsupportedNotice,
-      formRow(t('reminders'), reminderSelect, extraReminderCount ? { hint: t('reminderPreserved', { n: extraReminderCount }) } : {}),
+      formRow(t('reminders'), reminderEditor.element, { full: true }),
       formRow(t('category'), categorySelect),
       formRow(t('priority'), prioritySelect),
       formRow(t('status'), statusSelect),
@@ -184,7 +169,8 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
           untilDate: untilInput.value || '',
           byDay: selectedDays.size ? [...selectedDays].map((day) => ({ day, ordinal: null })) : []
         } : null,
-        reminder: { value: reminderSelect.value, edited: reminderSelect.value !== initialReminderValue },
+        reminder: { value: '', edited: false },
+        reminders: reminderEditor.value(),
         category: categorySelect.value || null,
         priority: prioritySelect.value,
         status: statusSelect.value,
@@ -238,7 +224,9 @@ export function openTaskEditor(state, { task = null, date } = {}) {
     value: source.nextAction || '', maxlength: String(TASK_NEXT_ACTION_MAX), placeholder: t('taskNextActionHint')
   });
   const notesInput = h('textarea', { maxlength: '5000' }, source.notes || '');
-  const reminderSelect = select(REMINDER_OPTIONS(t), source.reminderMinutes != null ? String(source.reminderMinutes) : '');
+  // A task carries the same reminder list as an event (REM-01); the scalar
+  // `reminderMinutes` is derived from its first entry on save.
+  const reminderEditor = createReminderListEditor(state, { reminders: source.reminders || [], id: 'taskReminderList' });
   const links = Array.isArray(source.links) ? source.links : [];
   const eventLinkSelect = select([
     { value: '', label: t('taskLinkNone') },
@@ -313,7 +301,7 @@ export function openTaskEditor(state, { task = null, date } = {}) {
       formRow(t('timeFormat'), timeInput),
       formRow(t('taskEstimate'), estimateInput),
       formRow(t('category'), categorySelect),
-      formRow(t('reminders'), reminderSelect),
+      formRow(t('reminders'), reminderEditor.element, { full: true }),
       formRow(t('taskNextAction'), nextActionInput, { full: true }),
       formRow(t('taskDependencies'), dependsSelect, { full: true, hint: t('taskDependencyHint') }),
       formRow(t('taskWaitingReason'), waitingInput, { full: true }),
@@ -344,6 +332,7 @@ export function openTaskEditor(state, { task = null, date } = {}) {
           showToast(t('taskDependencyCycle'), 'error');
           return;
         }
+        const reminders = reminderEditor.value();
         const payload = normalizeTask({
           ...(isEdit ? source : {}),
           title: titleInput.value,
@@ -365,7 +354,8 @@ export function openTaskEditor(state, { task = null, date } = {}) {
             ...(eventLinkSelect.value ? [{ kind: 'event', id: eventLinkSelect.value }] : []),
             ...(noteLinkSelect.value ? [{ kind: 'note', id: noteLinkSelect.value }] : [])
           ],
-          reminderMinutes: reminderSelect.value === '' ? null : Number(reminderSelect.value),
+          reminderMinutes: reminders[0]?.minutesBefore ?? null,
+          reminders,
           attachments,
           notes: notesInput.value
         });

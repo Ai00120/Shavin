@@ -88,8 +88,11 @@ const [short, trip, series] = seeded.events;
 // 1. Unrelated edit on a 45 minute recurring event.
 await openEditor('evt_short');
 assert.equal(await row('End').locator('input[type="number"]').inputValue(), '0.75', 'editor shows the real 45 minute duration');
-assert.equal(await row('Reminders').locator('select').inputValue(), '10', 'editor shows the stored reminder offset');
-assert.equal(await row('Reminders').locator('.hint').textContent(), '2 other reminders are kept unchanged');
+// P5-03: the editor lists every reminder instead of only the first one.
+const reminderOffsets = await row('Reminders').locator('.reminder-row [data-role="minutes"]').evaluateAll(
+  (nodes) => nodes.map((node) => node.value)
+);
+assert.deepEqual(reminderOffsets, ['10', '30', '1440'], 'editor shows every stored reminder offset');
 const warning = await page.locator('.modal-card .warning-box').textContent();
 assert.match(warning, /X-CUSTOM-PROP/);
 assert.match(warning, /BYSETPOS=1/);

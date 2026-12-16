@@ -5,6 +5,9 @@ import { eventDurationMinutes, parseRRule, buildRRule } from './recurrence.js';
 // Additive, optional metadata: a record may reference files in the managed
 // attachment store or links, and a document without the key loads with `[]`.
 import { normalizeAttachments } from './attachments.js';
+// The reminder list shape and its bounds live in the reminder policy module, so
+// the editor, the schedule and the record normaliser cannot drift apart.
+import { reminderOffsets } from './reminders.js';
 
 export const PRIORITIES = Object.freeze(['none', 'low', 'normal', 'high', 'urgent']);
 export const STATUSES = Object.freeze(['confirmed', 'tentative', 'cancelled']);
@@ -136,12 +139,9 @@ function occurrenceEnd(startDate, startTime, durationMinutes, allDay) {
 }
 
 export function normalizeReminders(reminders) {
-  if (!Array.isArray(reminders)) return [];
-  return reminders
-    .map((r) => (Number.isFinite(r) ? { minutesBefore: r, method: 'popup' } : r))
-    .filter((r) => r && Number.isFinite(r.minutesBefore) && r.minutesBefore >= 0 && r.minutesBefore <= 60 * 24 * 30)
-    .slice(0, 8)
-    .map((r) => ({ minutesBefore: Math.round(r.minutesBefore), method: r.method === 'notification' ? 'notification' : 'popup' }));
+  // A reminder is an offset plus a delivery method; the list is capped,
+  // deduplicated by offset+method and keeps the stored order.
+  return reminderOffsets(reminders);
 }
 
 export function validateEvent(event) {
@@ -235,7 +235,11 @@ export function mergeRecurrenceEdit(original, form) {
   };
 }
 
-export function buildEventEditPayload({ source = null, occurrence = null, scope = 'series', values = {} }) {
+// The reminder list is edited as a whole (P5-03): when the form sends
+// `values.reminders`, that list is the new definition.  The single-select
+// payload (`values.reminder`) is still honoured, so an older form and the
+// capture review keep working without rewriting every reminder.
+export function buildEventEditPayload({ source = null, occurrence = null, scope = 'series', values = {} } = {}) {
   const base = source || {};
   const editingOccurrence = Boolean(base.recurrence && occurrence);
   const allDay = Boolean(values.allDay);
@@ -263,7 +267,9 @@ export function buildEventEditPayload({ source = null, occurrence = null, scope 
     start: { date: startDate, time: startTime, tz: values.tz },
     durationMinutes,
     recurrence: editingOccurrence && scope === 'occurrence' ? null : mergeRecurrenceEdit(base.recurrence, values.recurrence),
-    reminders: mergeReminderEdit(effectiveReminders(base, editingOccurrence ? occurrence : null), values.reminder),
+    reminders: Array.isArray(values.reminders)
+      ? normalizeReminders(values.reminders)
+      : mergeReminderEdit(effectiveReminders(base, editingOccurrence ? occurrence : null), values.reminder),
     category: values.category || null,
     priority: values.priority,
     status: values.status,
@@ -330,10 +336,25 @@ export function normalizeTask(input = {}, context = {}) {
     waitingReason: String(input.waitingReason ?? '').trim().slice(0, TASK_WAITING_REASON_MAX),
     dueHistory: normalizeTaskDueHistory(input.dueHistory),
     attachments: normalizeAttachments(input.attachments),
-    reminderMinutes: Number.isFinite(input.reminderMinutes) ? input.reminderMinutes : null,
+    // A task carries the same reminder list as an event (REM-01).  The scalar
+    // `reminderMinutes` is kept as a mirror of the first entry for older
+    // readers, so a document written before the list existed loads unchanged.
+    reminders: taskReminders(input.reminders, input.reminderMinutes),
+    reminderMinutes: taskReminderMirror(input.reminders, input.reminderMinutes),
     createdAt: input.createdAt || now,
     updatedAt: now
   };
+}
+
+function taskReminders(reminders, legacyMinutes) {
+  const list = normalizeReminders(reminders);
+  if (list.length) return list;
+  return Number.isFinite(legacyMinutes) ? normalizeReminders([{ minutesBefore: legacyMinutes }]) : [];
+}
+
+function taskReminderMirror(reminders, legacyMinutes) {
+  const list = taskReminders(reminders, legacyMinutes);
+  return list.length ? list[0].minutesBefore : null;
 }
 
 // `status` is canonical.  A task written before the lifecycle existed carries
