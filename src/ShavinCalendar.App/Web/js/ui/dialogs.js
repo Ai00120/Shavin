@@ -5,6 +5,7 @@ import { PRIORITIES, STATUSES, TASK_LINK_KINDS, TASK_NEXT_ACTION_MAX, TASK_ESTIM
   allowedTaskTransitions, normalizeEvent, normalizeTask, eventEditInitial, buildEventEditPayload } from '../core/model.js';
 import { TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import { WEEKDAY_TOKENS } from '../core/recurrence.js';
+import { createAttachmentSection } from './attachments.js';
 
 export const REMINDER_OPTIONS = (t) => [
   { value: '', label: t('reminderNone') },
@@ -107,6 +108,14 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
     ])
     : null;
 
+  // Attachments are metadata on the record; the section edits an in-memory copy
+  // and the payload carries the final list.
+  let attachments = initial.attachments || [];
+  const attachmentSection = createAttachmentSection(state, {
+    attachments,
+    onChange: (next) => { attachments = next; }
+  });
+
   const syncAllDay = () => {
     timeInput.disabled = allDayInput.checked;
     durationInput.disabled = allDayInput.checked;
@@ -134,6 +143,7 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
       formRow(t('status'), statusSelect),
       formRow(t('location'), locationInput, { full: true }),
       formRow(t('url'), urlInput, { full: true }),
+      formRow(t('attachmentsTitle'), attachmentSection.element, { full: true }),
       formRow(t('description'), descriptionInput, { full: true })
     ]),
     h('div', { class: 'modal-actions' }, [
@@ -146,6 +156,7 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
     ])
   ]);
   const modal = openModal(card, { wide: true });
+  attachmentSection.refreshStatuses();
 
   function save() {
     try {
@@ -177,7 +188,8 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
         status: statusSelect.value,
         description: descriptionInput.value,
         location: locationInput.value,
-        url: urlInput.value
+        url: urlInput.value,
+        attachments
       };
       const payload = buildEventEditPayload({
         source: isEdit ? event : null,
@@ -245,6 +257,11 @@ export function openTaskEditor(state, { task = null, date } = {}) {
   ], links.find((link) => link.kind === 'note')?.id || '', { id: 'taskNoteLink' });
   // Links of a kind the form does not edit are kept, never dropped on save.
   const keptLinks = links.filter((link) => !TASK_LINK_KINDS.includes(link.kind));
+  let attachments = source.attachments || [];
+  const attachmentSection = createAttachmentSection(state, {
+    attachments,
+    onChange: (next) => { attachments = next; }
+  });
 
   const card = h('div', {}, [
     h('h3', {}, isEdit ? t('edit') : t('addTask')),
@@ -260,6 +277,7 @@ export function openTaskEditor(state, { task = null, date } = {}) {
       formRow(t('taskNextAction'), nextActionInput, { full: true }),
       formRow(t('taskLinkEvent'), eventLinkSelect),
       formRow(t('taskLinkNote'), noteLinkSelect),
+      formRow(t('attachmentsTitle'), attachmentSection.element, { full: true }),
       formRow(t('notes'), notesInput, { full: true })
     ]),
     h('div', { class: 'modal-actions' }, [
@@ -292,6 +310,7 @@ export function openTaskEditor(state, { task = null, date } = {}) {
             ...(noteLinkSelect.value ? [{ kind: 'note', id: noteLinkSelect.value }] : [])
           ],
           reminderMinutes: reminderSelect.value === '' ? null : Number(reminderSelect.value),
+          attachments,
           notes: notesInput.value
         });
         modal.close();
@@ -300,6 +319,7 @@ export function openTaskEditor(state, { task = null, date } = {}) {
     ])
   ]);
   const modal = openModal(card);
+  attachmentSection.refreshStatuses();
 }
 
 export function openConfirm(state, message, { okLabel, danger = false, title } = {}) {

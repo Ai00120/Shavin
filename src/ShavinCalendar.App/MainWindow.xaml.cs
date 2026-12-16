@@ -39,6 +39,9 @@ public partial class MainWindow : Window
     private const double DockDefaultInsetDip = 16;
 
     private readonly DataFileStore _store = new();
+    // Attachment copies live in their own store; the document only keeps the
+    // metadata that the UI receives here.
+    private readonly AttachmentStore _attachments = new();
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ContextMenuStrip? _trayMenu;
     private string _mode = "dock";
@@ -611,6 +614,15 @@ public partial class MainWindow : Window
                 case "pickFile":
                     await HandlePickFileAsync(message, requestId);
                     break;
+                case "attachFile":
+                    await HandleAttachFileAsync(requestId);
+                    break;
+                case "attachmentStatus":
+                    await HandleAttachmentStatusAsync(message, requestId);
+                    break;
+                case "openAttachment":
+                    await HandleOpenAttachmentAsync(message, requestId);
+                    break;
                 case "saveFile":
                     await HandleSaveFileAsync(message, requestId);
                     break;
@@ -845,6 +857,129 @@ public partial class MainWindow : Window
         finally
         {
             _dialogOpen = false;
+        }
+    }
+
+    // The picker is the only way a file enters the store, and the UI never sees
+    // or sends a file-system path: it receives the metadata of the managed copy.
+    private async Task HandleAttachFileAsync(string? requestId)
+    {
+        _dialogOpen = true;
+        try
+        {
+            using var dialog = new Forms.OpenFileDialog
+            {
+                Title = "افزودن پیوست",
+                CheckFileExists = true,
+                Multiselect = false,
+                Filter = "تصویر (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp|" +
+                         "PDF (*.pdf)|*.pdf|همه فایل‌ها (*.*)|*.*"
+            };
+            if (dialog.ShowDialog() != Forms.DialogResult.OK)
+            {
+                await RespondAsync(requestId, new { ok = false, cancelled = true });
+                return;
+            }
+
+            var result = await _attachments.ImportAsync(dialog.FileName);
+            if (!result.Ok || result.File is null)
+            {
+                // Only the reason code is logged: an attachment name can be
+                // personal content, so it never reaches the diagnostic log.
+                AppLog.Warning($"Attachment import refused. Reason={result.Error ?? AttachmentStore.CopyFailed}");
+                await RespondAsync(requestId, new { ok = false, error = result.Error ?? AttachmentStore.CopyFailed });
+                return;
+            }
+
+            var file = result.File;
+            AppLog.Info($"Attachment stored. Size={file.SizeBytes}; Extension={file.Extension}");
+            await RespondAsync(requestId, new
+            {
+                ok = true,
+                attachment = new
+                {
+                    storedId = file.Id,
+                    name = file.Name,
+                    extension = file.Extension,
+                    mime = file.Mime,
+                    sizeBytes = file.SizeBytes,
+                    sha256 = file.Sha256
+                }
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("AttachFile", error);
+            await RespondAsync(requestId, new { ok = false, error = AttachmentStore.CopyFailed });
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+    }
+
+    // Existence and size are cheap; the hash is only recomputed when the UI asks
+    // for a verification pass, so rendering a record never reads every file.
+    private async Task HandleAttachmentStatusAsync(BridgeMessage message, string? requestId)
+    {
+        try
+        {
+            var verify = GetBool(message.Root, "verify");
+            var statuses = new List<object>();
+            if (message.Root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+            {
+                var count = 0;
+                foreach (var item in items.EnumerateArray())
+                {
+                    if (++count > AttachmentPolicy.MaxAttachmentsPerRecord) break;
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+                    long? size = item.TryGetProperty("sizeBytes", out var sizeElement) &&
+                                 sizeElement.ValueKind == JsonValueKind.Number && sizeElement.TryGetInt64(out var parsedSize)
+                        ? parsedSize
+                        : null;
+                    var status = await _attachments.InspectAsync(
+                        GetString(item, "storedId"), GetString(item, "extension"), size,
+                        verify ? GetString(item, "sha256") : null);
+                    statuses.Add(new
+                    {
+                        storedId = status.Id,
+                        state = status.State switch
+                        {
+                            AttachmentFileState.Ok => "ok",
+                            AttachmentFileState.Changed => "changed",
+                            _ => "missing"
+                        }
+                    });
+                }
+            }
+            await RespondAsync(requestId, new { ok = true, statuses });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("AttachmentStatus", error);
+            await RespondAsync(requestId, new { ok = false, statuses = Array.Empty<object>() });
+        }
+    }
+
+    // Opens the managed copy, never a path supplied by the UI: the id must be a
+    // store id and the resolved path must still sit inside the store.
+    private async Task HandleOpenAttachmentAsync(BridgeMessage message, string? requestId)
+    {
+        try
+        {
+            var path = _attachments.ResolveStoredPath(GetString(message.Root, "storedId"), GetString(message.Root, "extension"));
+            if (path is null || !File.Exists(path))
+            {
+                await RespondAsync(requestId, new { ok = false, error = "missing-file" });
+                return;
+            }
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            await RespondAsync(requestId, new { ok = true });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("OpenAttachment", error);
+            await RespondAsync(requestId, new { ok = false, error = "open-failed" });
         }
     }
 

@@ -38,6 +38,12 @@ public static class AppPaths
     public static string LogPath => Path.Combine(RootPath, LogFileName);
     public static string WebView2Folder => Path.Combine(RootPath, "WebView2");
 
+    /// <summary>
+    /// Managed attachment store (ADR-009).  Files live outside the document, so
+    /// the 5 MB document cap never depends on how many attachments exist.
+    /// </summary>
+    public static string AttachmentsFolder => Path.Combine(RootPath, "attachments");
+
     public static void EnsureRoot() => Directory.CreateDirectory(RootPath);
 
     public static string BackupName(DateTimeOffset timestamp) =>

@@ -12,6 +12,7 @@ import {
   INBOX_KINDS, INBOX_RAW_TEXT_MAX, INBOX_CONVERSION_TYPES, sortedInboxItems, inboxCounts,
   inboxEffectiveKind, isInboxItemConfirmed, inboxKindLabelKey, inboxStateLabelKey, inboxConversionLabelKey
 } from '../core/inbox.js';
+import { attachmentsOf, formatAttachmentSize } from '../core/attachments.js';
 
 function dots(entries) {
   const wrap = h('span', { class: 'dots', 'aria-hidden': 'true' });
@@ -560,7 +561,9 @@ function inboxRow(state, item) {
   const actions = item.state === 'deleted'
     ? null
     : h('div', { class: 'inbox-item-actions' },
-      item.convertedTo ? [undoButton] : [inboxConvertActions(state, item, excerpt), deleteButton]);
+      item.convertedTo
+        ? [undoButton]
+        : [inboxAttachButton(state, item, excerpt), inboxConvertActions(state, item, excerpt), deleteButton]);
   return h('li', { class: `inbox-item state-${item.state}`, dataset: { inboxId: item.id, state: item.state } }, [
     h('div', { class: 'inbox-item-head' }, [
       inboxKindBadge(state, item),
@@ -568,9 +571,40 @@ function inboxRow(state, item) {
       h('time', { class: 'inbox-time', datetime: item.createdAt || '' }, inboxStamp(state, item.createdAt))
     ]),
     h('p', { class: 'inbox-text' }, item.rawText ? item.rawText : state.t('inboxNoText')),
+    inboxAttachmentChips(state, item),
     trace.length ? h('p', { class: 'inbox-trace' }, trace.join(' · ')) : null,
     actions
   ]);
+}
+
+// Attachment chips are metadata only: a file shows its size, a link its host,
+// and nothing is fetched or launched from this list.
+function inboxAttachmentChips(state, item) {
+  const attachments = attachmentsOf(item);
+  if (!attachments.length) return null;
+  return h('div', { class: 'inbox-attachments' }, attachments.map((entry) => h('span', {
+    class: `attachment-chip kind-${entry.type}`,
+    dataset: { attachmentId: entry.id },
+    title: entry.type === 'link' ? entry.url : entry.name
+  }, [
+    h('span', { class: 'attachment-chip-kind' }, state.t(entry.type === 'link' ? 'attachmentKindLink' : entry.type === 'image' ? 'attachmentKindImage' : 'attachmentKindFile')),
+    h('span', { class: 'attachment-chip-name' }, entry.name),
+    entry.type === 'link' ? null : h('span', { class: 'attachment-chip-size muted' }, state.localize(formatAttachmentSize(entry.sizeBytes)))
+  ])));
+}
+
+function inboxAttachButton(state, item, excerpt) {
+  const count = attachmentsOf(item).length;
+  const label = count
+    ? state.t('attachmentCount', { n: state.localize(count) })
+    : state.t('attachmentAddFile');
+  return h('button', {
+    type: 'button',
+    class: 'text-btn inbox-attach',
+    title: state.t('attachmentsTitle'),
+    'aria-label': `${state.t('attachmentsTitle')}: ${excerpt}`,
+    onclick: () => state.openInboxAttachments(item.id)
+  }, label);
 }
 
 function inboxComposer(state) {
