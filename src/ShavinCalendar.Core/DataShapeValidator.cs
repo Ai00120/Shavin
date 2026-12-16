@@ -50,6 +50,11 @@ public static class DataShapeValidator
         // container type is structural here.
         if (data.TryGetProperty("focus", out var focus) && focus.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("Calendar focus must be an object.");
+
+        // Pre-trade plans (P6-02) are additive and optional too: an entry the UI
+        // cannot read is quarantined, so only the container type is checked.
+        if (data.TryGetProperty("trades", out var trades) && trades.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("Calendar trades must be an array.");
     }
 
     public static JsonElement Parse(string json)

@@ -18,6 +18,7 @@
   "notes": {},
   "inbox": [],
   "focus": { "targetMinutes": 120, "sessions": [], "active": null },
+  "trades": [],
   "holidays": { "userOverrides": {}, "disabledDatasets": [] },
   "meta": {}
 }
@@ -34,8 +35,9 @@
 | `notes` | object | کلید `YYYY/MM/DD` جلالی، مقدار متن. |
 | `inbox` | array | صندوق ورودی: متن خام و آیتم ناقص. بخش افزودنی و اختیاری است؛ سندی که این کلید را ندارد با `[]` بارگذاری می‌شود. |
 | `focus` | object | جلسه‌ی تمرکز (P5-05): هدف روزانه، تاریخچه‌ی جلسه‌های بسته‌شده و جلسه‌ی باز. بخش افزودنی و اختیاری است؛ سندی که این کلید را ندارد با پیش‌فرض بارگذاری می‌شود. |
+| `trades` | array | طرح پیش از معامله (P6-02): ستاپ، دلیل ورود، شرط ابطال، ریسک برنامه‌ریزی‌شده، چک‌لیست و تصمیم کاربر. بخش افزودنی و اختیاری است؛ سندی که این کلید را ندارد با `[]` بارگذاری می‌شود. |
 | `holidays` | object | override کاربر و datasetهای غیرفعال. |
-| `meta` | object | زمان ساخت/به‌روزرسانی، نسخه مهاجرت، `firedReminders`، خطاهای مهاجرت، `invalidEvents`/`invalidTasks`/`invalidInboxItems`/`invalidFocusSessions`. |
+| `meta` | object | زمان ساخت/به‌روزرسانی، نسخه مهاجرت، `firedReminders`، خطاهای مهاجرت، `invalidEvents`/`invalidTasks`/`invalidInboxItems`/`invalidFocusSessions`/`invalidTradeEntries`. |
 
 ## رویداد
 
@@ -185,4 +187,5 @@
 - داده معتبر ولی ناقص با مقادیر پیش‌فرض نرمال می‌شود؛ رکورد غیرقابل‌بازیابی در `meta.invalidEvents` نگه داشته می‌شود.
 - `inbox` اختیاری است؛ اگر وجود داشته باشد باید آرایه باشد. آیتم خراب کل سند را رد نمی‌کند و در `meta.invalidInboxItems` قرنطینه می‌شود.
 - `focus` اختیاری است؛ اگر وجود داشته باشد باید شیء باشد (`targetMinutes` عدد، `sessions` آرایه، `active` شیء یا `null`). جلسه‌ی خراب در `meta.invalidFocusSessions` قرنطینه می‌شود و هرگز تایمر جعلی نمی‌سازد.
+- `trades` اختیاری است؛ اگر وجود داشته باشد باید آرایه باشد. طرح خراب کل سند را رد نمی‌کند و در `meta.invalidTradeEntries` قرنطینه می‌شود؛ سقف ۲۰۰ طرح دارد.
 - سقف ۵ مگابایت canonical قبل از نوشتن و هنگام خواندن بررسی می‌شود؛ فایل قدیمی Pretty/Escaped تا ۲۰ مگابایت خوانده و پس از تبدیل به شکل canonical دوباره سنجیده می‌شود.

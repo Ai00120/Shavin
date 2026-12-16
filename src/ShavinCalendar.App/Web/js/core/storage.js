@@ -12,6 +12,12 @@ import { normalizeInboxItem, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX } from './inbox
 import { attachmentListErrors } from './attachments.js';
 import { normalizeHotkeyGesture, HOTKEY_DEFAULT_GESTURE } from './hotkey.js';
 import { CAPACITY_DEFAULTS, normalizeCapacityParams } from './day-capacity.js';
+// Pre-trade plans (P6-02) are an additive, optional document section plus an
+// additive preference key, so the document stays schema v3.
+import {
+  normalizeTradeEntry, normalizeTradeTemplate, defaultTradeTemplate,
+  TRADE_ENTRIES_MAX, TRADE_RISK_MODES, TRADE_STATES
+} from './trade-journal.js';
 // Reminder policy (P5-03): the repeat stop policy and the quiet hours window
 // are additive preference keys, and the per-reminder action state is an
 // additive `meta` map, so the document stays schema v3.
@@ -120,6 +126,10 @@ export function defaultPreferences(overrides = {}) {
       { id: 'America/New_York', label: '', enabled: true }
     ],
     tradingSessions: [],
+    // The pre-trade checklist template (P6-02): which fields a plan must
+    // fill and which checks it must tick.  It is the user's own list; the
+    // default is the documented starting point, not a rule.
+    tradeTemplate: defaultTradeTemplate(),
     // Base of the day capacity metric (P3-05): the window, the rest and the
     // per-commitment buffer are the user's own numbers, never inferred.
     capacityParams: { ...CAPACITY_DEFAULTS },
@@ -249,6 +259,7 @@ const PREFERENCE_RULES = Object.freeze({
     value >= HOVER_OPEN_DELAY_MIN_MS && value <= HOVER_OPEN_DELAY_MAX_MS ? value : undefined),
   companionZones: normalizeCompanionZones,
   tradingSessions: normalizeTradingSessions,
+  tradeTemplate: normalizeTradeTemplate,
   capacityParams: normalizeCapacityParams,
   hoverCloseDelayMs: (value) => (Number.isInteger(value) &&
     value >= HOVER_CLOSE_DELAY_MIN_MS && value <= HOVER_CLOSE_DELAY_MAX_MS ? value : undefined),
@@ -346,6 +357,9 @@ export function createDefaultData(overrides = {}) {
     // a document without it normalises to an empty list, so no migration and
     // no schema version bump is needed.
     inbox: [],
+    // Pre-trade plans (P6-02): additive and optional like the inbox, so a
+    // document written before it existed loads with an empty list.
+    trades: [],
     // Focus sessions (P5-05): the daily target, the closed sessions and the one
     // open session.  Additive and optional like the inbox, so v3 stays v3.
     focus: createFocusDocument(),
@@ -525,6 +539,27 @@ function normalizeV3(input, context = {}) {
       }
     }
   }
+  // Pre-trade plans follow the same rule: one damaged entry is quarantined in
+  // `meta.invalidTradeEntries` and the rest of the list still opens.
+  data.trades = [];
+  const invalidTrades = [];
+  if (Array.isArray(input.trades)) {
+    const ids = new Set();
+    for (const raw of input.trades) {
+      if (data.trades.length >= TRADE_ENTRIES_MAX) {
+        invalidTrades.push({ raw, reason: 'trade-over-limit' });
+        continue;
+      }
+      try {
+        const entry = normalizeTradeEntry(raw);
+        if (ids.has(entry.id)) entry.id = generateId('trade');
+        ids.add(entry.id);
+        data.trades.push(entry);
+      } catch (error) {
+        invalidTrades.push({ raw, reason: String(error?.message || error) });
+      }
+    }
+  }
   data.holidays = isObject(input.holidays) ? { ...input.holidays } : { userOverrides: {}, disabledDatasets: [] };
   // Focus sessions are normalised entry by entry; a damaged session is kept in
   // `meta.invalidFocusSessions` for diagnostics instead of blocking startup.
@@ -539,6 +574,7 @@ function normalizeV3(input, context = {}) {
   }
   if (invalidEvents.length) data.meta.invalidEvents = invalidEvents;
   if (invalidInbox.length) data.meta.invalidInboxItems = invalidInbox;
+  if (invalidTrades.length) data.meta.invalidTradeEntries = invalidTrades;
   if (focusResult.invalid.length) data.meta.invalidFocusSessions = focusResult.invalid;
   const issues = describePreferenceIssues(input.preferences);
   if (issues.invalid.length || issues.unknown.length) data.meta.preferenceIssues = issues;
@@ -628,6 +664,27 @@ export function validateData(data) {
     data.inbox.forEach((item, index) => {
       errors.push(...attachmentListErrors(item?.attachments, `inbox[${index}].attachments`));
     });
+  }
+  // A trade entry is optional as a section but strict as a record: the writer
+  // must never persist a plan the page cannot render.  A damaged stored entry
+  // was already quarantined on load, so anything left here is a writer bug.
+  if (data.trades !== undefined) {
+    if (!Array.isArray(data.trades)) errors.push('trades');
+    else {
+      data.trades.forEach((entry, index) => {
+        if (!entry?.id) errors.push(`trades[${index}].id`);
+        if (!TRADE_STATES.includes(entry?.state)) errors.push(`trades[${index}].state`);
+        if (!isValidISO(entry?.date)) errors.push(`trades[${index}].date`);
+        if (!Array.isArray(entry?.requiredFields)) errors.push(`trades[${index}].requiredFields`);
+        if (!Array.isArray(entry?.checklist)) errors.push(`trades[${index}].checklist`);
+        if (!isObject(entry?.plannedRisk) || !TRADE_RISK_MODES.includes(entry.plannedRisk.mode)) {
+          errors.push(`trades[${index}].plannedRisk`);
+        }
+        if ((entry?.state === 'approved' || entry?.state === 'skipped') && typeof entry?.planDecidedAt !== 'string') {
+          errors.push(`trades[${index}].planDecidedAt`);
+        }
+      });
+    }
   }
   return { ok: errors.length === 0, errors, warnings };
 }
@@ -721,6 +778,30 @@ export function mergeEvents(target, incoming, strategy = 'skip') {
     candidate.meta = {
       ...(candidate.meta || {}),
       invalidInboxItems: [...(candidate.meta?.invalidInboxItems || []), ...rejectedInbox]
+    };
+  }
+  // A pre-trade plan is merged by its stable id, so importing the same export
+  // twice cannot duplicate a plan and an existing plan is never rewritten.
+  if (!Array.isArray(candidate.trades)) candidate.trades = [];
+  const rejectedTrades = [];
+  for (const raw of incoming.trades || []) {
+    if (candidate.trades.length >= TRADE_ENTRIES_MAX) {
+      rejectedTrades.push({ raw, reason: 'trade-over-limit' });
+      continue;
+    }
+    let entry;
+    try {
+      entry = normalizeTradeEntry(raw);
+    } catch (error) {
+      rejectedTrades.push({ raw, reason: String(error?.message || error) });
+      continue;
+    }
+    if (!candidate.trades.some((existing) => existing.id === entry.id)) candidate.trades.push(entry);
+  }
+  if (rejectedTrades.length) {
+    candidate.meta = {
+      ...(candidate.meta || {}),
+      invalidTradeEntries: [...(candidate.meta?.invalidTradeEntries || []), ...rejectedTrades]
     };
   }
   candidate.meta = { ...(candidate.meta || {}), updatedAt: new Date().toISOString() };

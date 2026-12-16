@@ -21,6 +21,11 @@ import {
   REVIEW_SECTIONS, REVIEW_SECTION_LABEL_KEYS, REVIEW_EMPTY_KEYS,
   REVIEW_UNAVAILABLE_REASON_KEYS, REVIEW_LIMITATION_KEYS
 } from '../core/review.js';
+import {
+  TRADE_FIELDS, TRADE_RISK_MODES, TRADE_RISK_MAX, TRADE_SETUP_MAX, TRADE_TEXT_MAX,
+  TRADE_CHECKLIST_LABEL_MAX, tradePlanStatus, tradeFieldLabelKey, tradeChecklistLabelKey,
+  tradeStateLabelKey, sortedTradeEntries, tradeEntryCounts
+} from '../core/trade-journal.js';
 
 function dots(entries) {
   const wrap = h('span', { class: 'dots', 'aria-hidden': 'true' });
@@ -1361,5 +1366,304 @@ export function renderReview(state) {
     h('ul', { class: 'review-limitations' },
       model.limitations.map((code) => h('li', {}, state.t(REVIEW_LIMITATION_KEYS[code] || code)))),
     body
+  ]);
+}
+
+// ---------- Pre-trade plan (P6-02 / TRD-02) ----------
+// The form is the user's own written plan.  Every string is rendered with
+// textContent through `h`, the page carries no direction or recommendation, and
+// an incomplete plan is a normal, saved draft.
+function tradeTextInput(state, { id, field, labelKey, hintKey, max, multiline, value, readOnly }) {
+  const attrs = {
+    id,
+    class: 'trade-input',
+    maxlength: max,
+    disabled: readOnly,
+    placeholder: state.t(hintKey),
+    oninput: (event) => state.setTradeField(field, event.target.value)
+  };
+  return h('div', { class: 'trade-field' }, [
+    h('label', { for: id, class: 'trade-label' }, state.t(labelKey)),
+    multiline
+      ? h('textarea', { ...attrs, rows: 3 }, value)
+      : h('input', { ...attrs, type: 'text', value })
+  ]);
+}
+
+function tradeChecklist(state, entry, readOnly) {
+  const list = h('div', { class: 'trade-checklist', id: 'tradeChecklist' });
+  if (!entry.checklist.length) {
+    list.append(h('p', { class: 'muted' }, state.t('tradeChecklistEmpty')));
+    return list;
+  }
+  for (const item of entry.checklist) {
+    const labelKey = tradeChecklistLabelKey(item);
+    const label = item.label.trim() || (labelKey ? state.t(labelKey) : state.t('tradeChecklistItemFallback'));
+    list.append(h('label', { class: 'trade-check-item', dataset: { itemId: item.id } }, [
+      h('input', {
+        type: 'checkbox',
+        class: 'trade-check-box',
+        dataset: { itemId: item.id },
+        checked: item.checked,
+        disabled: readOnly,
+        onchange: (event) => state.setTradeChecklistChecked(item.id, event.target.checked)
+      }),
+      h('span', { class: 'trade-check-label' }, label),
+      item.required ? h('span', { class: 'trade-required' }, state.t('tradeChecklistRequired')) : null
+    ]));
+  }
+  return list;
+}
+
+function tradeRiskFields(state, entry, readOnly) {
+  const mode = entry.plannedRisk.mode;
+  return h('div', { class: 'trade-field trade-risk' }, [
+    h('label', { for: 'tradeRiskValue', class: 'trade-label' }, state.t('tradeFieldRisk')),
+    h('div', { class: 'trade-risk-row' }, [
+      h('input', {
+        id: 'tradeRiskValue',
+        class: 'trade-input',
+        type: 'number',
+        min: '0',
+        max: mode === 'percent' ? '100' : String(TRADE_RISK_MAX),
+        step: '0.01',
+        value: entry.plannedRisk.value == null ? '' : String(entry.plannedRisk.value),
+        disabled: readOnly,
+        oninput: (event) => state.setTradeRiskValue(event.target.value)
+      }),
+      h('select', {
+        id: 'tradeRiskMode',
+        class: 'trade-select',
+        disabled: readOnly,
+        onchange: (event) => state.setTradeRiskMode(event.target.value)
+      }, TRADE_RISK_MODES.map((value) => h('option', {
+        value,
+        selected: mode === value
+      }, state.t(value === 'percent' ? 'tradeRiskPercent' : 'tradeRiskAmount'))))
+    ])
+  ]);
+}
+
+function tradeForm(state) {
+  const entry = state.tradeFormEntry();
+  const status = tradePlanStatus(entry);
+  const readOnly = Boolean(state.tradeReadOnly);
+  const hasDraft = Boolean(state.tradeDraftId);
+  const sessions = state.tradeSessionOptions();
+  const sessionIds = new Set(sessions.map((option) => option.id));
+  const sessionOptions = sessions.map((option) => h('option', {
+    value: option.id,
+    selected: (entry.sessionId || '') === option.id
+  }, option.label));
+  if (entry.sessionId && !sessionIds.has(entry.sessionId)) {
+    sessionOptions.push(h('option', { value: entry.sessionId, selected: true }, state.t('tradeSessionMissing')));
+  }
+
+  return h('section', { class: 'trade-form', 'aria-labelledby': 'tradeFormTitle' }, [
+    h('header', { class: 'trade-form-head' }, [
+      h('h3', { id: 'tradeFormTitle' }, state.t('tradeFormTitle')),
+      h('span', { id: 'tradeSaveState', class: 'trade-save-state' }, state.t('tradeSaveState'))
+    ]),
+    readOnly ? h('p', { class: 'trade-readonly', role: 'status' }, state.t('tradeReadOnly')) : null,
+    tradeTextInput(state, {
+      id: 'tradeSetup', field: 'setup', labelKey: 'tradeFieldSetup', hintKey: 'tradeFieldSetupHint',
+      max: TRADE_SETUP_MAX, value: entry.setup, readOnly
+    }),
+    tradeTextInput(state, {
+      id: 'tradeRationale', field: 'rationale', labelKey: 'tradeFieldRationale', hintKey: 'tradeFieldRationaleHint',
+      max: TRADE_TEXT_MAX, value: entry.rationale, multiline: true, readOnly
+    }),
+    tradeTextInput(state, {
+      id: 'tradeInvalidation', field: 'invalidation', labelKey: 'tradeFieldInvalidation',
+      hintKey: 'tradeFieldInvalidationHint', max: TRADE_TEXT_MAX, value: entry.invalidation, multiline: true, readOnly
+    }),
+    tradeRiskFields(state, entry, readOnly),
+    h('div', { class: 'trade-field' }, [
+      h('label', { for: 'tradeSessionSelect', class: 'trade-label' }, state.t('tradeSession')),
+      h('select', {
+        id: 'tradeSessionSelect',
+        class: 'trade-select',
+        disabled: readOnly,
+        onchange: (event) => state.setTradeSession(event.target.value)
+      }, sessionOptions)
+    ]),
+    h('div', { class: 'trade-field' }, [
+      h('span', { class: 'trade-label' }, state.t('tradeChecklistTitle')),
+      tradeChecklist(state, entry, readOnly)
+    ]),
+    h('p', {
+      id: 'tradeCompleteness',
+      class: 'trade-status',
+      role: 'status',
+      'aria-live': 'polite',
+      dataset: { complete: String(status.complete) }
+    }, state.tradeStatusText(status)),
+    h('div', { class: 'trade-actions' }, [
+      h('button', {
+        id: 'tradeApprove',
+        type: 'button',
+        class: 'primary-btn',
+        disabled: !status.complete || !hasDraft || readOnly,
+        onclick: () => state.approveTradePlan()
+      }, state.t('tradeApprove')),
+      h('button', {
+        id: 'tradeSkip',
+        type: 'button',
+        class: 'subtle-btn',
+        disabled: !hasDraft || readOnly,
+        onclick: () => state.skipTradePlan()
+      }, state.t('tradeSkip')),
+      h('button', {
+        id: 'tradeNewPlan',
+        type: 'button',
+        class: 'text-btn',
+        onclick: () => state.startNewTradePlan()
+      }, state.t('tradeNewPlan'))
+    ])
+  ]);
+}
+
+function tradeTemplateSection(state) {
+  const template = state.tradeTemplate;
+  const fields = h('fieldset', { class: 'trade-template-fields' }, [
+    h('legend', {}, state.t('tradeTemplateRequiredFields')),
+    ...TRADE_FIELDS.map((field) => h('label', { class: 'trade-template-field' }, [
+      h('input', {
+        type: 'checkbox',
+        dataset: { field },
+        checked: template.requiredFields.includes(field),
+        onchange: (event) => state.setTradeRequiredField(field, event.target.checked)
+      }),
+      h('span', {}, state.t(tradeFieldLabelKey(field)))
+    ]))
+  ]);
+
+  const items = h('div', { class: 'trade-template-items' });
+  for (const item of template.checklist) {
+    const labelKey = tradeChecklistLabelKey(item);
+    items.append(h('div', { class: 'trade-template-item', dataset: { itemId: item.id } }, [
+      h('input', {
+        type: 'text',
+        class: 'trade-input trade-template-label',
+        maxlength: TRADE_CHECKLIST_LABEL_MAX,
+        value: item.label,
+        placeholder: labelKey ? state.t(labelKey) : state.t('tradeTemplateItemLabel'),
+        'aria-label': state.t('tradeTemplateItemLabel'),
+        onchange: (event) => state.renameTradeTemplateItem(item.id, event.target.value)
+      }),
+      h('label', { class: 'trade-template-required' }, [
+        h('input', {
+          type: 'checkbox',
+          checked: item.required,
+          onchange: (event) => state.setTradeTemplateItemRequired(item.id, event.target.checked)
+        }),
+        h('span', {}, state.t('tradeTemplateItemRequired'))
+      ]),
+      h('button', {
+        type: 'button',
+        class: 'text-btn trade-template-remove',
+        'aria-label': `${state.t('tradeTemplateRemove')}: ${item.label || (labelKey ? state.t(labelKey) : '')}`,
+        onclick: () => state.removeTradeTemplateItem(item.id)
+      }, '×')
+    ]));
+  }
+
+  items.append(h('div', { class: 'trade-template-add' }, [
+    h('input', {
+      id: 'tradeTemplateNew',
+      type: 'text',
+      class: 'trade-input',
+      maxlength: TRADE_CHECKLIST_LABEL_MAX,
+      placeholder: state.t('tradeTemplateAddPlaceholder'),
+      'aria-label': state.t('tradeTemplateAddPlaceholder'),
+      onkeydown: (event) => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        state.addTradeTemplateItem(event.target.value);
+      }
+    }),
+    h('button', {
+      id: 'tradeTemplateAdd',
+      type: 'button',
+      class: 'subtle-btn',
+      onclick: () => state.addTradeTemplateItem(byIdValue('tradeTemplateNew'))
+    }, state.t('tradeTemplateAdd'))
+  ]));
+
+  return h('section', { class: 'trade-template', 'aria-labelledby': 'tradeTemplateTitle' }, [
+    h('h3', { id: 'tradeTemplateTitle' }, state.t('tradeTemplateTitle')),
+    h('p', { class: 'muted' }, state.t('tradeTemplateIntro')),
+    fields,
+    h('h4', { class: 'trade-template-subtitle' }, state.t('tradeTemplateChecklist')),
+    items
+  ]);
+}
+
+function tradeRiskText(state, entry) {
+  const value = entry.plannedRisk?.value;
+  if (typeof value !== 'number') return state.t('tradeNoRisk');
+  return state.t('tradeRiskLabel', {
+    value: state.localize(value),
+    unit: state.t(entry.plannedRisk.mode === 'percent' ? 'tradeRiskPercent' : 'tradeRiskAmount')
+  });
+}
+
+function tradeRow(state, entry) {
+  const setup = entry.setup.trim() || '—';
+  const decided = entry.planDecidedAt
+    ? h('span', { class: 'trade-row-decided' }, state.t('tradeDecidedAt', { when: state.formatDateTime(entry.planDecidedAt) }))
+    : null;
+  return h('li', { class: 'trade-row', dataset: { tradeId: entry.id, state: entry.state } }, [
+    h('div', { class: 'trade-row-main' }, [
+      h('div', { class: 'trade-row-title' }, [
+        h('strong', {}, setup),
+        h('span', { class: `trade-badge trade-badge-${entry.state}` }, state.t(tradeStateLabelKey(entry.state)))
+      ]),
+      h('div', { class: 'trade-row-meta' }, [
+        h('span', {}, state.t('tradePlanDate', { date: state.formatDate(entry.date) })),
+        h('span', {}, tradeRiskText(state, entry)),
+        decided
+      ])
+    ]),
+    entry.state === 'draft'
+      ? h('button', {
+        type: 'button',
+        class: 'text-btn trade-row-edit',
+        onclick: () => state.editTradeDraft(entry.id)
+      }, state.t('tradeEditDraft'))
+      : null
+  ]);
+}
+
+function byIdValue(id) {
+  return document.getElementById(id)?.value ?? '';
+}
+
+export function renderTrades(state) {
+  const counts = tradeEntryCounts(state.data.trades);
+  const list = sortedTradeEntries(state.data.trades);
+  const listSection = h('section', { class: 'trade-list-section', 'aria-labelledby': 'tradeListTitle' }, [
+    h('h3', { id: 'tradeListTitle', class: 'trade-list-title' }, [
+      state.t('tradeListTitle'),
+      h('span', { class: 'trade-list-count' }, state.t('tradeListCount', { n: state.localize(counts.total) }))
+    ])
+  ]);
+  if (!list.length) {
+    listSection.append(h('div', { id: 'tradeList', class: 'trade-list empty-state' }, state.t('tradeListEmpty')));
+  } else {
+    listSection.append(h('ul', { id: 'tradeList', class: 'trade-list', 'aria-label': state.t('tradeListTitle') },
+      list.map((entry) => tradeRow(state, entry))));
+  }
+
+  // The stage is a polite live region; this page keeps its own small status
+  // region instead of re-reading the whole form on every edit.
+  return h('div', { class: 'trade-view', 'aria-live': 'off' }, [
+    h('header', { class: 'trade-head' }, [
+      h('h2', { class: 'trade-title-head' }, state.t('tradesTitle')),
+      h('p', { class: 'trade-intro' }, state.t('tradesIntro'))
+    ]),
+    tradeForm(state),
+    tradeTemplateSection(state),
+    listSection
   ]);
 }

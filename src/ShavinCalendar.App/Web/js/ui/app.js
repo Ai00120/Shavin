@@ -12,7 +12,7 @@ import {
 import {
   renderMonth, renderWeek, renderDay, renderYear, renderAgenda, renderNowNext, renderInbox,
   renderActivity, renderActivityResults, activitySummaryText, renderFocus, focusClockText,
-  renderReview
+  renderReview, renderTrades
 } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
 import { openInboxAttachmentsDialog } from './attachments.js';
@@ -29,7 +29,7 @@ import {
 } from '../core/storage.js';
 import {
   PRIORITIES, TASK_STATUSES, normalizeEvent, normalizeTask, duplicateEvent, searchEvents, eventInstants,
-  filterTasks, transitionTask, taskStatus, isTaskOpen
+  filterTasks, transitionTask, taskStatus, isTaskOpen, generateId
 } from '../core/model.js';
 import {
   detachTaskDependencies, isRepeatedlyPostponed, taskPostponeStats, taskWorkState
@@ -47,12 +47,19 @@ import { expandOccurrences, eventDurationMinutes } from '../core/recurrence.js';
 import { selectNowNext, NOW_NEXT_HORIZON_DAYS } from '../core/now-next.js';
 import { buildActivityMemory, activityRangeFor, ACTIVITY_DEFAULT_DAYS, ACTIVITY_MAX_DAYS } from '../core/activity.js';
 import { buildReview, planTaskMove, REVIEW_PERIODS } from '../core/review.js';
+import {
+  createTradeEntry, updateTradeEntry, applyTradeTemplate, approveTradePlan as approveTradePlanEntry,
+  skipTradePlan as skipTradePlanEntry, tradePlanStatus, sortedTradeEntries, normalizeTradeTemplate,
+  defaultTradeTemplate, tradeFieldLabelKey, TRADE_FIELDS, TRADE_RISK_MODES, TRADE_RISK_MAX,
+  TRADE_SETUP_MAX, TRADE_TEXT_MAX, TRADE_CHECKLIST_MAX_ITEMS, TRADE_CHECKLIST_LABEL_MAX,
+  TRADE_ENTRIES_MAX
+} from '../core/trade-journal.js';
 import { HOTKEY_DEFAULT_GESTURE, hotkeyStatusMessageKey, hotkeyStatusOk } from '../core/hotkey.js';
 import { isoToJalali, jalaliDateKey, parseJalaliDateKey, jalaliToISO } from '../core/jalali.js';
 import { addDaysToISO, compareISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetweenISO } from '../core/civil.js';
 import { createHolidayService } from '../core/holidays.js';
 import { wallTimeToInstant, wallParts, systemTimeZone, companionClocks, sessionStateAt, nextSessionTransition } from '../core/timezone.js';
-import { isSessionException } from '../core/trading-sessions.js';
+import { isSessionException, sessionLabel } from '../core/trading-sessions.js';
 import { parseICS, serializeICS } from '../core/ics.js';
 import { parsePersianText } from '../core/natural-time.js';
 import {
@@ -133,6 +140,10 @@ export class ShavinApp {
     // The inbox composer keeps a half-typed capture in memory and in the
     // `inboxDraftText` preference, so a reload or a window close cannot lose it.
     this._inboxDraft = { text: this.prefs.inboxDraftText || '', kind: INBOX_DEFAULT_KIND };
+    // The pre-trade form binds to the newest draft when nothing else is open, so
+    // a reload restores a half-written plan without storing a second copy of it.
+    this._tradeDraftId = null;
+    this._tradeNewDraft = false;
     this._inboxShowDeleted = false;
     // Activity memory (P3-04): the page is derived from the document, so its
     // controls live in memory only — no preference key, no document field and
@@ -350,6 +361,14 @@ export class ShavinApp {
       .join(' · ');
   }
 
+  formatDateTime(iso) {
+    if (!iso) return '';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    return `${this.formatDate(day)} ${this.formatTime(`${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`)}`;
+  }
+
   formatTime(isoTime) {
     if (!isoTime) return '';
     const [h, m] = isoTime.split(':').map(Number);
@@ -412,7 +431,7 @@ export class ShavinApp {
   }
 
   setView(mode) {
-    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus', 'review'].includes(mode)) return;
+    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus', 'review', 'trades'].includes(mode)) return;
     this.viewMode = mode;
     if (mode === 'week' || mode === 'day') this.syncViewToSelection();
     this.refresh();
@@ -430,7 +449,7 @@ export class ShavinApp {
     // "Now & Next" is always relative to the current instant, the inbox is a
     // flat list and the focus page is a session, so none of them has a period
     // to page through.
-    if (this.viewMode === 'nownext' || this.viewMode === 'inbox' || this.viewMode === 'focus') return;
+    if (this.viewMode === 'nownext' || this.viewMode === 'inbox' || this.viewMode === 'focus' || this.viewMode === 'trades') return;
     if (this.viewMode === 'review') {
       this.navigateReview(delta);
       return;
@@ -1020,6 +1039,10 @@ export class ShavinApp {
     this.data = upgradeData(data);
     this._readOnlyReason = this.data.meta?.readOnlyReason || null;
     this.syncInboxDraftFromDocument();
+    // A replaced document owns its own plans; a stale open-draft id would point
+    // at nothing (or at an unrelated plan with the same id).
+    this._tradeDraftId = null;
+    this._tradeNewDraft = false;
     // An imported or restored document may carry an open session; the same
     // restart policy decides whether it is resumed or closed as stale.
     this.applyFocusRecovery();
@@ -2241,6 +2264,322 @@ export class ShavinApp {
     return true;
   }
 
+  // ---------- pre-trade plan (P6-02 / TRD-02) ----------
+  // The page records the user's own plan.  Nothing here scores a setup, reads a
+  // price or suggests a direction: the only writes are the fields the user
+  // types, the checklist ticks and the user's own plan decision.
+  get tradeReadOnly() {
+    return Boolean(this._readOnlyReason);
+  }
+
+  get tradeTemplate() {
+    return normalizeTradeTemplate(this.prefs.tradeTemplate) || defaultTradeTemplate();
+  }
+
+  get tradeDraftId() {
+    const entry = this.activeTradeDraft();
+    return entry ? entry.id : null;
+  }
+
+  // The open draft is explicit when the user picked one, otherwise the newest
+  // saved draft: that is what makes a reload land on the half-written plan.
+  activeTradeDraft() {
+    if (this._tradeNewDraft) return null;
+    const list = Array.isArray(this.data.trades) ? this.data.trades : [];
+    if (this._tradeDraftId) {
+      const open = list.find((entry) => entry?.id === this._tradeDraftId);
+      if (open && open.state === 'draft') return open;
+    }
+    return sortedTradeEntries(list, { includeDecided: false })[0] || null;
+  }
+
+  // A form without a saved record yet: the template is shown, nothing is stored
+  // until the first edit creates the draft.
+  tradeFormEntry() {
+    const entry = this.activeTradeDraft();
+    if (entry) return entry;
+    const template = this.tradeTemplate;
+    return {
+      id: null,
+      state: 'draft',
+      date: this.localTodayISO(),
+      sessionId: null,
+      setup: '',
+      rationale: '',
+      invalidation: '',
+      plannedRisk: { mode: 'percent', value: null },
+      requiredFields: template.requiredFields,
+      checklist: template.checklist.map((item) => ({ ...item, checked: false })),
+      planDecidedAt: null
+    };
+  }
+
+  tradeSessionOptions() {
+    const options = [{ id: '', label: this.t('tradeSessionNone') }];
+    for (const session of Array.isArray(this.prefs.tradingSessions) ? this.prefs.tradingSessions : []) {
+      options.push({ id: session.id, label: sessionLabel(session) });
+    }
+    return options;
+  }
+
+  tradeStatusText(status) {
+    if (status.complete) return this.t('tradeComplete');
+    const missing = status.missingFields.map((field) => this.t(tradeFieldLabelKey(field)));
+    const parts = [];
+    if (missing.length) parts.push(this.t('tradeMissingFields', { fields: missing.join('، ') }));
+    if (status.uncheckedItems.length) {
+      parts.push(this.t('tradeUnchecked', { n: this.localize(status.uncheckedItems.length) }));
+    }
+    return parts.join(' · ');
+  }
+
+  startNewTradePlan() {
+    this._tradeNewDraft = true;
+    this._tradeDraftId = null;
+    this.refresh();
+    byId('tradeSetup')?.focus();
+  }
+
+  editTradeDraft(id) {
+    const entry = this.data.trades.find((item) => item?.id === id);
+    if (!entry || entry.state !== 'draft') return;
+    this._tradeNewDraft = false;
+    this._tradeDraftId = id;
+    this.refresh();
+    byId('tradeSetup')?.focus();
+  }
+
+  // The draft is created by the first edit, not by opening the page: an empty
+  // form is not a record.
+  ensureTradeDraft() {
+    if (this._readOnlyReason) {
+      showToast(this.t('tradeReadOnly'), 'error');
+      return null;
+    }
+    const existing = this.activeTradeDraft();
+    if (existing) {
+      this._tradeDraftId = existing.id;
+      this._tradeNewDraft = false;
+      return existing;
+    }
+    if (!Array.isArray(this.data.trades)) this.data.trades = [];
+    if (this.data.trades.length >= TRADE_ENTRIES_MAX) {
+      showToast(this.t('tradeFull', { n: this.localize(TRADE_ENTRIES_MAX) }), 'error');
+      return null;
+    }
+    let entry;
+    try {
+      entry = createTradeEntry({ date: this.localTodayISO(), template: this.tradeTemplate });
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+      return null;
+    }
+    this.data.trades.push(entry);
+    this._tradeDraftId = entry.id;
+    this._tradeNewDraft = false;
+    return entry;
+  }
+
+  applyTradePatch(patch) {
+    const entry = this.ensureTradeDraft();
+    if (!entry) return null;
+    let next;
+    try {
+      next = updateTradeEntry(entry, patch, { now: new Date().toISOString() });
+    } catch (error) {
+      showToast(this.t('tradeTextTooLong'), 'error');
+      return null;
+    }
+    const index = this.data.trades.findIndex((item) => item?.id === entry.id);
+    if (index < 0) return null;
+    this.data.trades[index] = next;
+    this.scheduleSave();
+    this.syncTradeStatus();
+    return next;
+  }
+
+  setTradeField(field, value) {
+    if (!TRADE_FIELDS.includes(field) || field === 'plannedRisk') return;
+    const max = field === 'setup' ? TRADE_SETUP_MAX : TRADE_TEXT_MAX;
+    this.applyTradePatch({ [field]: String(value ?? '').slice(0, max) });
+  }
+
+  setTradeRiskMode(mode) {
+    if (!TRADE_RISK_MODES.includes(mode)) return;
+    const entry = this.ensureTradeDraft();
+    if (!entry) return;
+    this.applyTradePatch({ plannedRisk: { ...entry.plannedRisk, mode } });
+  }
+
+  setTradeRiskValue(value) {
+    const entry = this.ensureTradeDraft();
+    if (!entry) return;
+    const text = String(value ?? '').trim();
+    const number = text === '' ? null : Number(text);
+    // An unusable figure is stored as "not recorded" instead of a guess.
+    const next = number !== null && Number.isFinite(number) && number >= 0 && number <= TRADE_RISK_MAX ? number : null;
+    this.applyTradePatch({ plannedRisk: { ...entry.plannedRisk, value: next } });
+  }
+
+  setTradeChecklistChecked(itemId, checked) {
+    const entry = this.activeTradeDraft();
+    if (!entry) return;
+    this.applyTradePatch({
+      checklist: entry.checklist.map((item) => (item.id === itemId ? { ...item, checked: Boolean(checked) } : item))
+    });
+  }
+
+  setTradeSession(sessionId) {
+    this.applyTradePatch({ sessionId: sessionId || null });
+  }
+
+  // Only the small status region is updated while typing, so the caret and the
+  // focus never leave the field the user is in.
+  syncTradeStatus() {
+    const completeness = byId('tradeCompleteness');
+    if (!completeness) return;
+    const status = tradePlanStatus(this.tradeFormEntry());
+    const readOnly = Boolean(this._readOnlyReason);
+    const hasDraft = Boolean(this.tradeDraftId);
+    completeness.textContent = this.tradeStatusText(status);
+    completeness.dataset.complete = String(status.complete);
+    const saveState = byId('tradeSaveState');
+    if (saveState && hasDraft) saveState.textContent = this.t('tradeDraftSaved');
+    const approve = byId('tradeApprove');
+    if (approve) approve.disabled = !status.complete || !hasDraft || readOnly;
+    const skip = byId('tradeSkip');
+    if (skip) skip.disabled = !hasDraft || readOnly;
+  }
+
+  async approveTradePlan() {
+    const entry = this.activeTradeDraft();
+    if (!entry) return false;
+    if (this._readOnlyReason) {
+      showToast(this.t('tradeReadOnly'), 'error');
+      return false;
+    }
+    const status = tradePlanStatus(entry);
+    if (!status.complete) {
+      showToast(this.t('tradeIncomplete'), 'error');
+      this.refresh();
+      return false;
+    }
+    const confirmed = await openConfirm(this, this.t('tradeApproveConfirm'), {
+      okLabel: this.t('tradeApproveConfirmOk'), title: this.t('tradeApprove')
+    });
+    if (!confirmed) return false;
+    // Re-read after the dialog: the entry may have changed while it was open.
+    const live = this.data.trades.find((item) => item?.id === entry.id);
+    if (!live || live.state !== 'draft') {
+      showToast(this.t('tradeIncomplete'), 'error');
+      return false;
+    }
+    let approved;
+    try {
+      approved = approveTradePlanEntry(live, { now: new Date().toISOString() });
+    } catch (error) {
+      showToast(this.t('tradeIncomplete'), 'error');
+      this.refresh();
+      return false;
+    }
+    const index = this.data.trades.findIndex((item) => item?.id === entry.id);
+    this.data.trades[index] = approved;
+    this._tradeDraftId = null;
+    this._tradeNewDraft = false;
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t('tradeApproved'), 'success');
+    return true;
+  }
+
+  async skipTradePlan() {
+    const entry = this.activeTradeDraft();
+    if (!entry) return false;
+    if (this._readOnlyReason) {
+      showToast(this.t('tradeReadOnly'), 'error');
+      return false;
+    }
+    const confirmed = await openConfirm(this, this.t('tradeSkipConfirm'), {
+      okLabel: this.t('tradeSkipConfirmOk'), title: this.t('tradeSkip')
+    });
+    if (!confirmed) return false;
+    const live = this.data.trades.find((item) => item?.id === entry.id);
+    if (!live || live.state !== 'draft') return false;
+    const skipped = skipTradePlanEntry(live, { now: new Date().toISOString() });
+    const index = this.data.trades.findIndex((item) => item?.id === entry.id);
+    this.data.trades[index] = skipped;
+    this._tradeDraftId = null;
+    this._tradeNewDraft = false;
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t('tradeSkipped'), 'success');
+    return true;
+  }
+
+  // Editing the template never rewrites a decided plan: a draft follows the
+  // template, an approved or abandoned entry keeps the snapshot it was judged
+  // against.
+  updateTradeTemplate(patch) {
+    const template = normalizeTradeTemplate({ ...this.tradeTemplate, ...patch });
+    if (!template) return;
+    this.data.preferences = normalizePreferences({ ...this.data.preferences, tradeTemplate: template });
+    const draft = this.activeTradeDraft();
+    if (draft) {
+      const index = this.data.trades.findIndex((item) => item?.id === draft.id);
+      if (index >= 0) this.data.trades[index] = applyTradeTemplate(draft, template);
+    }
+    this.scheduleSave();
+    this.refresh();
+  }
+
+  setTradeRequiredField(field, required) {
+    if (!TRADE_FIELDS.includes(field)) return;
+    const current = this.tradeTemplate.requiredFields;
+    const requiredFields = required
+      ? [...new Set([...current, field])]
+      : current.filter((item) => item !== field);
+    this.updateTradeTemplate({ requiredFields });
+    showToast(this.t('tradeTemplateSaved'), 'success');
+  }
+
+  renameTradeTemplateItem(itemId, label) {
+    const checklist = this.tradeTemplate.checklist.map((item) => (item.id === itemId
+      ? { ...item, label: String(label ?? '').slice(0, TRADE_CHECKLIST_LABEL_MAX) }
+      : item));
+    this.updateTradeTemplate({ checklist });
+  }
+
+  setTradeTemplateItemRequired(itemId, required) {
+    const checklist = this.tradeTemplate.checklist.map((item) => (item.id === itemId
+      ? { ...item, required: Boolean(required) }
+      : item));
+    this.updateTradeTemplate({ checklist });
+  }
+
+  removeTradeTemplateItem(itemId) {
+    this.updateTradeTemplate({ checklist: this.tradeTemplate.checklist.filter((item) => item.id !== itemId) });
+  }
+
+  addTradeTemplateItem(label) {
+    const text = String(label ?? '').trim();
+    if (!text) {
+      showToast(this.t('tradeTemplateEmptyLabel'), 'error');
+      return;
+    }
+    if (this.tradeTemplate.checklist.length >= TRADE_CHECKLIST_MAX_ITEMS) {
+      showToast(this.t('tradeFull', { n: this.localize(TRADE_CHECKLIST_MAX_ITEMS) }), 'error');
+      return;
+    }
+    this.updateTradeTemplate({
+      checklist: [...this.tradeTemplate.checklist, {
+        id: generateId('chk'),
+        label: text.slice(0, TRADE_CHECKLIST_LABEL_MAX),
+        required: false
+      }]
+    });
+    showToast(this.t('tradeTemplateSaved'), 'success');
+  }
+
   // ---------- quick capture (P4-02) ----------
   // The panel is opened by the global shortcut, the tray entry or the popup's
   // own button. It writes only to the inbox, through the same validated path as
@@ -2472,6 +2811,7 @@ export class ShavinApp {
     else if (this.viewMode === 'history') content = renderActivity(this);
     else if (this.viewMode === 'focus') content = renderFocus(this);
     else if (this.viewMode === 'review') content = renderReview(this);
+    else if (this.viewMode === 'trades') content = renderTrades(this);
     else content = renderAgenda(this);
     replace(stage, content);
 
@@ -2492,7 +2832,9 @@ export class ShavinApp {
                   ? this.t('focus')
                   : this.viewMode === 'review'
                     ? this.t('review')
-                    : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
+                    : this.viewMode === 'trades'
+                      ? this.t('trades')
+                      : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
     byId('periodLabel').textContent = label;
     byId('todayBtn').textContent = this.t('today');
     byId('fullAddEvent').textContent = `+ ${this.t('addEvent')}`;
