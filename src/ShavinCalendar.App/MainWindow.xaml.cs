@@ -33,6 +33,10 @@ public partial class MainWindow : Window
     private const int PopupHeight = 650;
     private const int FullWidth = 1100;
     private const int FullHeight = 780;
+    private const int FullMinWidth = 900;
+    private const int FullMinHeight = 600;
+    // Gap between the dock and the work-area corner when no position is stored.
+    private const double DockDefaultInsetDip = 16;
 
     private readonly DataFileStore _store = new();
     private Forms.NotifyIcon? _trayIcon;
@@ -55,8 +59,11 @@ public partial class MainWindow : Window
     private bool _themeDark = true;
     private DateTimeOffset _lastSaveAt = DateTimeOffset.MinValue;
     private string? _lastNotificationDate;
-    private double _dockLeft = double.NaN;
-    private double _dockTop = double.NaN;
+    // Canonical dock position in device pixels. A DIP coordinate means a
+    // different physical point on every monitor scale, so only device pixels are
+    // portable across displays; DIPs are derived when the window is placed.
+    private double _dockLeftPx = double.NaN;
+    private double _dockTopPx = double.NaN;
     private bool _hasDockPosition;
     private bool _settingMode;
     private DispatcherTimer? _dockSaveTimer;
@@ -72,14 +79,7 @@ public partial class MainWindow : Window
         Width = _dockSize;
         Height = _dockSize;
         LoadDockPosition();
-        var initialArea = SystemParameters.WorkArea;
-        if (!_hasDockPosition)
-        {
-            _dockLeft = initialArea.Right - _dockSize - 16;
-            _dockTop = initialArea.Bottom - _dockSize - 16;
-        }
-        Left = _hasDockPosition ? _dockLeft : Clamp(_dockLeft, initialArea.Left + 8, initialArea.Right - _dockSize - 8);
-        Top = _hasDockPosition ? _dockTop : Clamp(_dockTop, initialArea.Top + 8, initialArea.Bottom - _dockSize - 8);
+        ApplyDockPlacement();
         _dockSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         _dockSaveTimer.Tick += (_, _) => { _dockSaveTimer!.Stop(); SaveDockPosition(); };
         LocationChanged += OnLocationChanged;
@@ -105,25 +105,57 @@ public partial class MainWindow : Window
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
+        // The native handle exists from here on, so the dock can be placed at its
+        // exact device-pixel position instead of an approximated DIP one.
+        ApplyDockPlacement();
         ApplyWindowRegion();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
     }
 
-    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) => OnDisplayEnvironmentChanged();
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        // A resumed session can come back with a different display set than the
+        // one the dock was placed on.
+        if (e.Mode == PowerModes.Resume) OnDisplayEnvironmentChanged();
+    }
+
+    private void OnSystemParametersChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        // Moving, resizing or auto-hiding the taskbar only changes the work area
+        // and never raises DisplaySettingsChanged.
+        if (e.PropertyName is nameof(SystemParameters.WorkArea)
+            or nameof(SystemParameters.PrimaryScreenWidth)
+            or nameof(SystemParameters.PrimaryScreenHeight))
+        {
+            OnDisplayEnvironmentChanged();
+        }
+    }
+
+    // Display changes (unplug, resolution, taskbar, resume) are handled in one
+    // place: the canonical dock position is clamped into the monitor that now
+    // owns it and the current window mode is re-placed relative to the dock.
+    private void OnDisplayEnvironmentChanged()
     {
         Dispatcher.BeginInvoke(new Action(() =>
         {
             if (!IsLoaded) return;
-            SetMode(_mode, force: true);
             ClampDockPosition();
+            SetMode(_mode, force: true);
+            var dock = _hasDockPosition ? DockPosition.FormatCanonical(_dockLeftPx, _dockTopPx) : "default";
+            AppLog.Info($"Display environment changed. Mode={_mode}; Dock={dock}");
         }), DispatcherPriority.Normal);
     }
 
     private void OnLocationChanged(object? sender, EventArgs e)
     {
         if (_settingMode || _mode != "dock" || !IsLoaded) return;
-        _dockLeft = Left;
-        _dockTop = Top;
+        if (!TryReadDockPixels(out var leftPx, out var topPx)) return;
+        _dockLeftPx = leftPx;
+        _dockTopPx = topPx;
         _hasDockPosition = true;
         _dockSaveTimer?.Stop();
         _dockSaveTimer?.Start();
@@ -134,12 +166,27 @@ public partial class MainWindow : Window
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(@"Software\ShavinCalendar", writable: false);
-            if (key?.GetValue("DockLeft") is string left && key.GetValue("DockTop") is string top &&
-                DockPosition.TryParse(left, top, out var l, out var t))
+            if (key is null) return;
+            if (key.GetValue("DockPosition") is string canonical &&
+                DockPosition.TryParseCanonical(canonical, out var leftPx, out var topPx))
             {
-                _dockLeft = l;
-                _dockTop = t;
+                _dockLeftPx = leftPx;
+                _dockTopPx = topPx;
                 _hasDockPosition = true;
+                return;
+            }
+
+            // Builds before canonical storage wrote DIPs of whatever monitor the
+            // dock was on, without recording which one. The primary scale is the
+            // best guess and the clamp on placement keeps a wrong guess on screen.
+            if (key.GetValue("DockLeft") is string legacyLeft && key.GetValue("DockTop") is string legacyTop &&
+                DockPosition.TryParse(legacyLeft, legacyTop, out var leftDip, out var topDip))
+            {
+                var scale = DockGeometry.SafeScale(GetMonitors()[0].Scale);
+                _dockLeftPx = DockGeometry.ToPhysical(leftDip, scale);
+                _dockTopPx = DockGeometry.ToPhysical(topDip, scale);
+                _hasDockPosition = true;
+                AppLog.Info("Migrated a legacy DIP dock position to canonical device pixels.");
             }
         }
         catch (Exception error)
@@ -155,8 +202,7 @@ public partial class MainWindow : Window
         {
             using var key = Registry.CurrentUser.CreateSubKey(@"Software\ShavinCalendar", writable: true);
             if (key is null) return;
-            key.SetValue("DockLeft", DockPosition.Format(_dockLeft), RegistryValueKind.String);
-            key.SetValue("DockTop", DockPosition.Format(_dockTop), RegistryValueKind.String);
+            key.SetValue("DockPosition", DockPosition.FormatCanonical(_dockLeftPx, _dockTopPx), RegistryValueKind.String);
         }
         catch (Exception error)
         {
@@ -167,16 +213,69 @@ public partial class MainWindow : Window
     private void ClampDockPosition()
     {
         if (!_hasDockPosition) return;
-        var work = GetWorkArea();
-        _dockLeft = Clamp(_dockLeft, work.Left + DockSnap.EdgeMargin, work.Right - _dockSize - DockSnap.EdgeMargin);
-        _dockTop = Clamp(_dockTop, work.Top + DockSnap.EdgeMargin, work.Bottom - _dockSize - DockSnap.EdgeMargin);
-        if (_mode == "dock")
-        {
-            _settingMode = true;
-            try { Left = _dockLeft; Top = _dockTop; }
-            finally { _settingMode = false; }
-        }
+        ApplyDockPlacement();
         SaveDockPosition();
+    }
+
+    // The window's real device-pixel rectangle is the canonical truth: it stays
+    // correct while the pointer drags the dock across monitors with different
+    // scales, where WPF's DIP coordinates change meaning mid-gesture.
+    private bool TryReadDockPixels(out double leftPx, out double topPx)
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle != IntPtr.Zero && NativeMethods.TryGetWindowRect(handle, out var rect) &&
+            double.IsFinite(rect.Left) && double.IsFinite(rect.Top))
+        {
+            leftPx = rect.Left;
+            topPx = rect.Top;
+            return true;
+        }
+
+        var scale = WindowDpiScale();
+        leftPx = DockGeometry.ToPhysical(Left, scale);
+        topPx = DockGeometry.ToPhysical(Top, scale);
+        return double.IsFinite(leftPx) && double.IsFinite(topPx);
+    }
+
+    // Places the dock from its canonical position, clamped into the work area of
+    // the monitor that owns it, and refreshes the canonical value so a display
+    // that disappeared is never written back.
+    private void ApplyDockPlacement()
+    {
+        var area = GetDockMonitor();
+        var (leftPx, topPx) = DockPointPx(area);
+        var placement = DockGeometry.PlaceDock(leftPx, topPx, _dockSize, area, DockSnap.EdgeMargin);
+        _dockLeftPx = placement.LeftPx;
+        _dockTopPx = placement.TopPx;
+        if (_mode != "dock") return;
+        ApplyWindowPosition(placement.LeftPx, placement.TopPx);
+    }
+
+    // Position in device pixels and size in DIPs. A DIP position would be
+    // reinterpreted with another scale when the window lands on a display with a
+    // different DPI, which is what moved the dock between sessions.
+    private void ApplyPlacement(WindowPlacement placement)
+    {
+        Width = placement.WidthDip;
+        Height = placement.HeightDip;
+        ApplyWindowPosition(placement.LeftPx, placement.TopPx);
+    }
+
+    private void ApplyWindowPosition(double leftPx, double topPx)
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        var previousSetting = _settingMode;
+        _settingMode = true;
+        try
+        {
+            if (handle != IntPtr.Zero && NativeMethods.TrySetWindowPosition(handle, leftPx, topPx)) return;
+            // Before the handle exists WPF is the only writer, so the DIP of the
+            // current monitor is the closest approximation.
+            var scale = WindowDpiScale();
+            Left = DockGeometry.ToDip(leftPx, scale);
+            Top = DockGeometry.ToDip(topPx, scale);
+        }
+        finally { _settingMode = previousSetting; }
     }
 
     // A drag ends when DragMove() returns (it blocks until the button is
@@ -186,8 +285,9 @@ public partial class MainWindow : Window
     private void CompleteDockDrag()
     {
         if (_mode != "dock" || !IsLoaded) return;
-        _dockLeft = Left;
-        _dockTop = Top;
+        if (!TryReadDockPixels(out var leftPx, out var topPx)) return;
+        _dockLeftPx = leftPx;
+        _dockTopPx = topPx;
         _hasDockPosition = true;
         SnapDockPosition();
         _dockSaveTimer?.Stop();
@@ -197,17 +297,14 @@ public partial class MainWindow : Window
     private void SnapDockPosition()
     {
         if (!_hasDockPosition) return;
-        var work = GetWorkArea();
-        var result = DockSnap.Snap(_dockLeft, _dockTop, _dockSize, _dockSize,
-            work.Left, work.Top, work.Right, work.Bottom, _dockSnapDistance);
-        _dockLeft = result.Left;
-        _dockTop = result.Top;
-        if (Math.Abs(Left - _dockLeft) > 0.5 || Math.Abs(Top - _dockTop) > 0.5)
-        {
-            _settingMode = true;
-            try { Left = _dockLeft; Top = _dockTop; }
-            finally { _settingMode = false; }
-        }
+        var area = GetDockMonitor();
+        var scale = DockGeometry.SafeScale(area.Scale);
+        var work = area.InDip();
+        var result = DockSnap.Snap(DockGeometry.ToDip(_dockLeftPx, scale), DockGeometry.ToDip(_dockTopPx, scale),
+            _dockSize, _dockSize, work.Left, work.Top, work.Right, work.Bottom, _dockSnapDistance);
+        _dockLeftPx = DockGeometry.ToPhysical(result.Left, scale);
+        _dockTopPx = DockGeometry.ToPhysical(result.Top, scale);
+        ApplyWindowPosition(_dockLeftPx, _dockTopPx);
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -746,45 +843,32 @@ public partial class MainWindow : Window
             _popupPinned = false;
         }
 
-        var work = GetWorkArea();
+        // Every window is placed inside the work area of the monitor that owns
+        // the dock, so a popup never spills onto a display with another scale.
+        var area = GetDockMonitor();
+        var (dockLeftPx, dockTopPx) = DockPointPx(area);
+
         _settingMode = true;
         var previousTopmost = Topmost;
         Topmost = next != "full";
         ResizeMode = next == "full" ? ResizeMode.CanResize : ResizeMode.NoResize;
-        MinWidth = next == "full" ? 900 : 0;
-        MinHeight = next == "full" ? 600 : 0;
+        MinWidth = next == "full" ? FullMinWidth : 0;
+        MinHeight = next == "full" ? FullMinHeight : 0;
         WindowState = WindowState.Normal;
 
-        switch (next)
+        var placement = next switch
         {
-            case "popup":
-                Width = Math.Min(PopupWidth, work.Width - 24);
-                Height = Math.Min(PopupHeight, work.Height - 24);
-                var dockLeft = _hasDockPosition ? _dockLeft : work.Right - _dockSize - 16;
-                var dockTop = _hasDockPosition ? _dockTop : work.Bottom - _dockSize - 16;
-                Left = Clamp(dockLeft + _dockSize - Width, work.Left + 8, work.Right - Width - 8);
-                var above = dockTop - Height - 12;
-                Top = Clamp(above >= work.Top + 8 ? above : dockTop + _dockSize + 12,
-                    work.Top + 8, work.Bottom - Height - 8);
-                break;
-            case "full":
-                Width = Math.Min(FullWidth, Math.Max(900, work.Width - 40));
-                Height = Math.Min(FullHeight, Math.Max(600, work.Height - 40));
-                Left = work.Left + (work.Width - Width) / 2;
-                Top = work.Top + (work.Height - Height) / 2;
-                break;
-            default:
-                Width = _dockSize;
-                Height = _dockSize;
-                if (!_hasDockPosition)
-                {
-                    _dockLeft = work.Right - _dockSize - 16;
-                    _dockTop = work.Bottom - _dockSize - 16;
-                }
-                Left = Clamp(_dockLeft, work.Left + 8, work.Right - _dockSize - 8);
-                Top = Clamp(_dockTop, work.Top + 8, work.Bottom - _dockSize - 8);
-                break;
+            "popup" => DockGeometry.PlacePopup(dockLeftPx, dockTopPx, _dockSize, PopupWidth, PopupHeight, area),
+            "full" => DockGeometry.PlaceFull(FullWidth, FullHeight, FullMinWidth, FullMinHeight, area),
+            _ => DockGeometry.PlaceDock(dockLeftPx, dockTopPx, _dockSize, area, DockSnap.EdgeMargin)
+        };
+
+        if (next == "dock")
+        {
+            _dockLeftPx = placement.LeftPx;
+            _dockTopPx = placement.TopPx;
         }
+        ApplyPlacement(placement);
         _settingMode = false;
 
         // Hover-open must not activate: the window is already visible as the
@@ -818,9 +902,6 @@ public partial class MainWindow : Window
         AppLog.Info($"Mode changed. Mode={next}; Size={Width}x{Height}; Activated={activate}");
     }
 
-    private static double Clamp(double value, double min, double max) =>
-        max < min ? min : Math.Min(Math.Max(value, min), max);
-
     // The UI owns the persisted dock scale; the host only applies the matching
     // window size. An unknown value falls back to the medium default.
     private void ApplyDockSize(string? size)
@@ -837,16 +918,8 @@ public partial class MainWindow : Window
         Width = _dockSize;
         Height = _dockSize;
         UpdateLayout();
-        if (_hasDockPosition)
-        {
-            ClampDockPosition();
-        }
-        else
-        {
-            var work = GetWorkArea();
-            Left = Clamp(Left, work.Left + 8, work.Right - _dockSize - 8);
-            Top = Clamp(Top, work.Top + 8, work.Bottom - _dockSize - 8);
-        }
+        ApplyDockPlacement();
+        if (_hasDockPosition) SaveDockPosition();
         ApplyWindowRegion();
         AppLog.Info($"Dock size changed. Size={_dockSize}");
     }
@@ -877,26 +950,44 @@ public partial class MainWindow : Window
         });
     }
 
-    private Rect GetWorkArea()
+    private IReadOnlyList<MonitorWorkArea> GetMonitors() => MonitorMap.WorkAreas(WindowDpiScale());
+
+    // WPF positions a window in DIPs of the monitor it is on, so this is the
+    // scale of the current window and the fallback for a system-DPI process.
+    private double WindowDpiScale()
     {
         try
         {
-            var handle = new WindowInteropHelper(this).Handle;
-            var screen = handle != IntPtr.Zero ? Forms.Screen.FromHandle(handle) : Forms.Screen.PrimaryScreen;
-            screen ??= Forms.Screen.PrimaryScreen;
-            if (screen is null) return SystemParameters.WorkArea;
-            var area = screen.WorkingArea;
-            var dpi = VisualTreeHelper.GetDpi(this);
-            return new Rect(
-                area.Left / dpi.DpiScaleX,
-                area.Top / dpi.DpiScaleY,
-                area.Width / dpi.DpiScaleX,
-                area.Height / dpi.DpiScaleY);
+            return DockGeometry.SafeScale(VisualTreeHelper.GetDpi(this).DpiScaleX);
         }
         catch
         {
-            return SystemParameters.WorkArea;
+            return 1;
         }
+    }
+
+    // The monitor that owns the dock: the one containing the canonical position,
+    // or the nearest one when that display was unplugged. Without a stored
+    // position the dock belongs to the primary monitor.
+    private MonitorWorkArea GetDockMonitor()
+    {
+        var monitors = GetMonitors();
+        if (!_hasDockPosition || !double.IsFinite(_dockLeftPx) || !double.IsFinite(_dockTopPx)) return monitors[0];
+        var sizePx = _dockSize * WindowDpiScale();
+        var index = DockGeometry.FindMonitorIndex(monitors, _dockLeftPx, _dockTopPx, sizePx, sizePx);
+        return monitors[Math.Max(0, index)];
+    }
+
+    private (double Left, double Top) DockPointPx(MonitorWorkArea area)
+    {
+        if (_hasDockPosition && double.IsFinite(_dockLeftPx) && double.IsFinite(_dockTopPx))
+        {
+            return (_dockLeftPx, _dockTopPx);
+        }
+        var scale = DockGeometry.SafeScale(area.Scale);
+        var sizePx = _dockSize * scale;
+        var insetPx = DockDefaultInsetDip * scale;
+        return (area.Right - sizePx - insetPx, area.Bottom - sizePx - insetPx);
     }
 
     private void ApplyWindowRegion()
@@ -947,7 +1038,13 @@ public partial class MainWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
-        try { SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
+        try
+        {
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
+        }
+        catch { }
         _dockSaveTimer?.Stop();
         _trayIcon?.Dispose();
         _trayMenu?.Dispose();
@@ -1103,5 +1200,58 @@ public partial class MainWindow : Window
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         internal static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        internal struct WindowRect
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool GetWindowRect(IntPtr hWnd, out WindowRect rect);
+
+        private const uint SwpNoSize = 0x0001;
+        private const uint SwpNoZOrder = 0x0004;
+        private const uint SwpNoActivate = 0x0010;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool SetWindowPos(
+            IntPtr hWnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+        // Device pixels, not DIPs: this is the canonical dock coordinate.
+        internal static bool TryGetWindowRect(IntPtr hWnd, out WindowRect rect)
+        {
+            rect = default;
+            try
+            {
+                return GetWindowRect(hWnd, out rect);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        // Moves the window to a device-pixel position without touching its size,
+        // its z-order or the foreground window.
+        internal static bool TrySetWindowPosition(IntPtr hWnd, double leftPx, double topPx)
+        {
+            if (hWnd == IntPtr.Zero || !double.IsFinite(leftPx) || !double.IsFinite(topPx)) return false;
+            try
+            {
+                return SetWindowPos(hWnd, IntPtr.Zero,
+                    (int)Math.Round(leftPx), (int)Math.Round(topPx), 0, 0,
+                    SwpNoSize | SwpNoZOrder | SwpNoActivate);
+            }
+            catch
+            {
+                return false;
+            }
+        }
     }
 }

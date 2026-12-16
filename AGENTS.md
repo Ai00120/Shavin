@@ -119,3 +119,15 @@ python3 scripts/make_manifest.py --final
   keep their native behaviour, so a new scrollable popup block needs the
   attribute. `navigateMonth` always steps one month whatever the full-surface
   view mode is.
+- Dock/popup placement is canonical in device pixels: `Screen.WorkingArea` and
+  `GetWindowRect` are device pixels, `MainWindow` keeps `_dockLeftPx`/`_dockTopPx`
+  and derives DIPs with the destination monitor's scale (`MonitorMap`, which
+  uses `GetDpiForMonitor` only when the process is per-monitor DPI aware).
+  `DockGeometry` in Core owns monitor selection (largest overlap, else nearest),
+  the clamp and the dock/popup/full boxes, all inside the work area of the
+  monitor that owns the dock. The position is persisted as one atomic
+  `DockPosition` registry value (`px1|<left>|<top>`); the legacy `DockLeft`/
+  `DockTop` DIP pair is read for migration and never written again. Display
+  changes, taskbar moves (`SystemParameters.WorkArea`) and resume all funnel
+  through one re-clamp. Guarded by the Core `DockGeometryTests` and
+  `tests-js/dock-drag.test.js`; docs live in `docs/DOCK_MULTI_MONITOR_FA.md`.
