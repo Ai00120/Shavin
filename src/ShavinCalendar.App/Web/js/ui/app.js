@@ -9,7 +9,7 @@ import {
   quickMenuItems, menuIndexFor, clampMenuBox, wheelStepsMonth,
   createWheelMonthStepper, normalizeWheelDelta
 } from './quick-menu.js';
-import { renderMonth, renderWeek, renderDay, renderYear, renderAgenda } from './views.js';
+import { renderMonth, renderWeek, renderDay, renderYear, renderAgenda, renderNowNext } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
 import { openSettings } from './settings.js';
 import {
@@ -23,10 +23,11 @@ import {
 } from '../core/storage.js';
 import { normalizeEvent, normalizeTask, duplicateEvent, searchEvents, eventInstants } from '../core/model.js';
 import { expandOccurrences, eventDurationMinutes } from '../core/recurrence.js';
+import { selectNowNext, NOW_NEXT_HORIZON_DAYS } from '../core/now-next.js';
 import { isoToJalali, jalaliDateKey } from '../core/jalali.js';
 import { addDaysToISO, compareISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetweenISO } from '../core/civil.js';
 import { createHolidayService } from '../core/holidays.js';
-import { wallTimeToInstant, systemTimeZone } from '../core/timezone.js';
+import { wallTimeToInstant, wallParts, systemTimeZone } from '../core/timezone.js';
 import { parseICS, serializeICS } from '../core/ics.js';
 
 export class ShavinApp {
@@ -305,7 +306,7 @@ export class ShavinApp {
   }
 
   setView(mode) {
-    if (!['month', 'week', 'day', 'year', 'agenda'].includes(mode)) return;
+    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext'].includes(mode)) return;
     this.viewMode = mode;
     if (mode === 'week' || mode === 'day') this.syncViewToSelection();
     this.refresh();
@@ -319,6 +320,9 @@ export class ShavinApp {
   }
 
   navigate(delta) {
+    // "Now & Next" is always relative to the current instant, so there is
+    // nothing to page through.
+    if (this.viewMode === 'nownext') return;
     if (this.viewMode === 'month' || this.viewMode === 'year') {
       this.navigateMonth(delta * (this.viewMode === 'year' ? 12 : 1));
       return;
@@ -385,6 +389,25 @@ export class ShavinApp {
       list.sort((a, b) => Number(b.occurrence.allDay) - Number(a.occurrence.allDay) || String(a.occurrence.time || '').localeCompare(String(b.occurrence.time || '')));
     }
     return index;
+  }
+
+  // Read-only input for the "Now & Next" page: the same occurrence expansion
+  // every other view uses, plus the task list. Nothing here writes.
+  nowNextModel(now = new Date()) {
+    const timeZoneId = this.prefs.timeZoneId;
+    const today = wallParts(now, timeZoneId).date;
+    const occurrences = this.occurrencesInRange(
+      addDaysToISO(today, -2),
+      addDaysToISO(today, NOW_NEXT_HORIZON_DAYS),
+      { max: 4000 }
+    );
+    return selectNowNext({
+      occurrences,
+      tasks: this.data.tasks,
+      now,
+      timeZoneId,
+      horizonDays: NOW_NEXT_HORIZON_DAYS
+    });
   }
 
   occurrencesInRange(fromISO, toISO, options = {}) {
@@ -1106,6 +1129,11 @@ export class ShavinApp {
     byId('popupTitle').textContent = this.formatDate(this.selectedISO);
     byId('popupSub').textContent = this.formatSecondaryAll(this.selectedISO) || this.formatSecondary(this.selectedISO);
     byId('popupClock').textContent = this.formatTime(`${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
+    const nowNextButton = byId('popupNowNext');
+    if (nowNextButton) {
+      nowNextButton.title = this.t('nowNext');
+      nowNextButton.setAttribute('aria-label', this.t('nowNext'));
+    }
 
     const start = { saturday: 6, sunday: 0, monday: 1 }[this.prefs.firstDayOfWeek] ?? 6;
     const ordered = Array.from({ length: 7 }, (_, i) => (start + i) % 7);
@@ -1120,6 +1148,11 @@ export class ShavinApp {
       newGrid.id = 'popupGrid';
     }
     this.renderPopupSummaryOnly();
+  }
+
+  openNowNext() {
+    this.setView('nownext');
+    bridge.mode('full');
   }
 
   renderPopupSummaryOnly() {
@@ -1162,7 +1195,9 @@ export class ShavinApp {
     byId('fullToday').textContent = this.formatDate(this.todayISO);
     for (const tab of document.querySelectorAll('.view-tabs .tab')) {
       tab.classList.toggle('active', tab.dataset.view === this.viewMode);
-      tab.textContent = this.t(tab.dataset.view === 'agenda' ? 'agenda' : tab.dataset.view);
+      // The data attribute is the routing key; the label comes from i18n, and
+      // "nownext" is spelled "nowNext" there.
+      tab.textContent = this.t(tab.dataset.view === 'nownext' ? 'nowNext' : tab.dataset.view);
     }
     const stage = byId('calendarStage');
     let content;
@@ -1170,6 +1205,7 @@ export class ShavinApp {
     else if (this.viewMode === 'week') content = renderWeek(this);
     else if (this.viewMode === 'day') content = renderDay(this);
     else if (this.viewMode === 'year') content = renderYear(this);
+    else if (this.viewMode === 'nownext') content = renderNowNext(this);
     else content = renderAgenda(this);
     replace(stage, content);
 
@@ -1180,7 +1216,9 @@ export class ShavinApp {
         ? `${this.t('weekOf')} ${this.formatDate(this.weekStartISO(this.selectedISO))}`
         : this.viewMode === 'day'
           ? this.formatDate(this.selectedISO)
-          : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
+          : this.viewMode === 'nownext'
+            ? this.t('nowNext')
+            : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
     byId('periodLabel').textContent = label;
     byId('todayBtn').textContent = this.t('today');
     byId('fullAddEvent').textContent = `+ ${this.t('addEvent')}`;
@@ -1255,6 +1293,15 @@ export class ShavinApp {
       if (this.todayISO !== this.localTodayISO()) {
         this.todayISO = this.localTodayISO();
         this.renderDock();
+      }
+      // The page reports live distances, so it is recomputed when the displayed
+      // minute changes. An open modal owns the focus and is left alone.
+      if (this.viewMode === 'nownext' && this._mode === 'full' && !document.querySelector('#modalRoot .modal-backdrop')) {
+        const minute = `${now.getHours()}:${now.getMinutes()}`;
+        if (this._nowNextMinute !== minute) {
+          this._nowNextMinute = minute;
+          this.renderFull();
+        }
       }
     };
     tick();
@@ -1438,6 +1485,7 @@ export class ShavinApp {
 
     click('popupClose', () => this.dismissPopup());
     click('popupPin', () => this.cyclePin());
+    click('popupNowNext', () => this.openNowNext());
     click('popupPrev', () => this.navigate(-1));
     click('popupNext', () => this.navigate(1));
     click('popupFull', () => bridge.mode('full'));
@@ -1500,7 +1548,7 @@ export class ShavinApp {
       else if (event.key === 'PageDown') this.navigate(1);
       else if (event.key === 'ArrowDown') this.select(addDaysToISO(this.selectedISO, 7));
       else if (event.key === 'ArrowUp') this.select(addDaysToISO(this.selectedISO, -7));
-      else if (/^[1-5]$/.test(event.key)) this.setView(['month', 'week', 'day', 'year', 'agenda'][Number(event.key) - 1]);
+      else if (/^[1-6]$/.test(event.key)) this.setView(['month', 'week', 'day', 'year', 'agenda', 'nownext'][Number(event.key) - 1]);
     });
 
     window.addEventListener('online', () => {});

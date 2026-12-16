@@ -262,6 +262,29 @@ body.show-week-numbers .weeknum-col{display:grid}
 .agenda-item .meta{font-size:9.5px;color:var(--faint)}
 .empty-state{padding:24px;text-align:center;color:var(--muted);font-size:12px}
 
+/* ---------- Now & Next ---------- */
+.now-next-view{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow:auto;padding-bottom:4px}
+.nn-head{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:18px;border:1px solid var(--line);background:linear-gradient(135deg,var(--accent-soft),transparent 70%)}
+.nn-clock{font-size:32px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.nn-today{display:flex;flex-direction:column;min-width:0}
+.nn-today strong{font-size:15px;line-height:1.3}
+.nn-today .muted{font-size:10.5px}
+.nn-zone{margin-inline-start:auto;font-size:10px;color:var(--faint);border:1px solid var(--line);border-radius:999px;padding:2px 9px;white-space:nowrap}
+.nn-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));gap:12px;align-items:start}
+.nn-card{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:16px;border:1px solid var(--line);background:var(--surface);min-height:104px}
+.nn-card-title{margin:0;font-size:11px;font-weight:600;color:var(--accent);letter-spacing:.3px}
+.nn-item{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:start;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--glass-strong)}
+.nn-item:hover{background:var(--surface-hover)}
+.nn-when{font-size:11px;color:var(--muted);min-width:54px;flex:none;font-variant-numeric:tabular-nums}
+.nn-body{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.nn-title{font-size:13px;overflow-wrap:anywhere}
+.nn-meta{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+.nn-reasons{display:flex;flex-wrap:wrap;gap:4px}
+.nn-reason{font-size:9px;padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);border:1px solid rgba(111,157,255,.3)}
+.nn-swatch{width:8px;height:8px;border-radius:50%;flex:none;margin-top:4px}
+.nn-empty{margin:0;font-size:11.5px;color:var(--muted);padding:8px 2px}
+body[data-theme="light"] .nn-item{background:rgba(255,255,255,.72)}
+
 /* ---------- Quick context menu (DCK-06) ---------- */
 /* The menu is a body child with fixed positioning: the popup clips its own
    overflow and its backdrop-filter would otherwise become its containing
