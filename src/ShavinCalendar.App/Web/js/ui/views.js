@@ -4,6 +4,7 @@ import { h } from './dom.js';
 import { monthGrid, weekdayOrder, weekdayName } from '../core/calendar-system.js';
 import { addDaysToISO, compareISO } from '../core/civil.js';
 import { describeDistance, REASON_KEYS } from '../core/now-next.js';
+import { ACTIVITY_MARKER_KEYS, ACTIVITY_MAX_ENTRIES } from '../core/activity.js';
 import { buildDayTimeline, MIN_VISIBLE_GAP_MINUTES, PX_PER_HOUR } from '../core/day-timeline.js';
 import {
   INBOX_KINDS, INBOX_RAW_TEXT_MAX, sortedInboxItems, inboxCounts,
@@ -610,4 +611,184 @@ export function renderInbox(state) {
   for (const item of items) list.append(inboxRow(state, item));
   root.append(list);
   return root;
+}
+
+// ---------- Activity memory (P3-04 / CAL-08) ----------
+// A read-only page over what the document already holds.  Every row is derived
+// from an Event, Task, Note or Inbox record and carries only a reference to it,
+// so clicking the row opens that record's own editor.  Nothing is written, and
+// the page states the two things the data cannot answer: a hard-deleted record
+// leaves no trace, and a daily note has no edit timestamp.
+const ACTIVITY_KIND_KEYS = {
+  event: 'activityKindEvent',
+  task: 'activityKindTask',
+  note: 'activityKindNote',
+  inbox: 'activityKindInbox'
+};
+
+const ACTIVITY_LIMIT_KEYS = {
+  'hard-delete-not-recorded': 'activityLimitHardDelete',
+  'note-edits-not-dated': 'activityLimitNoteEdits'
+};
+
+const ACTIVITY_RANGE_OPTIONS = Object.freeze([7, 30, 90, 365]);
+
+function activityKindLabel(state, kind) {
+  return state.t(ACTIVITY_KIND_KEYS[kind] || ACTIVITY_KIND_KEYS.event);
+}
+
+function activityMarkerTexts(state, entry) {
+  const texts = (entry.markers || []).map((marker) => state.t(ACTIVITY_MARKER_KEYS[marker] || marker));
+  if (entry.markers?.includes('deleted') && entry.deletedDay) {
+    texts.push(state.t('activityDeletedAt', { when: state.formatDate(entry.deletedDay) }));
+  }
+  if (entry.convertedTo) {
+    texts.push(state.t('activityConvertedTo', { type: activityKindLabel(state, entry.convertedTo.type) }));
+  }
+  return texts;
+}
+
+function activityEntry(state, entry) {
+  const when = entry.allDay ? state.t('allDay') : state.formatTime(entry.time);
+  const markers = activityMarkerTexts(state, entry);
+  const showPreview = (entry.kind === 'note' || entry.kind === 'inbox')
+    && entry.preview
+    && entry.preview !== entry.title;
+  const sourceLabel = `${state.t('activityOpenSource')}: ${activityKindLabel(state, entry.source.kind)}`;
+  return h('li', { class: `activity-entry kind-${entry.kind}`, dataset: { activityId: entry.id, kind: entry.kind } }, [
+    h('button', {
+      type: 'button',
+      class: 'activity-row',
+      title: sourceLabel,
+      'aria-label': [activityKindLabel(state, entry.kind), when, entry.title, ...markers, sourceLabel]
+        .join(state.locale === 'fa' ? '، ' : ', '),
+      onclick: () => state.openActivitySource(entry)
+    }, [
+      h('span', { class: 'activity-kind' }, activityKindLabel(state, entry.kind)),
+      h('span', { class: 'activity-time' }, when),
+      h('span', { class: 'activity-body' }, [
+        h('strong', { class: 'activity-title' }, entry.title),
+        showPreview ? h('span', { class: 'activity-preview' }, entry.preview) : null,
+        markers.length
+          ? h('span', { class: 'activity-marks' }, markers.map((text) => h('span', { class: 'activity-mark' }, text)))
+          : null
+      ]),
+      h('span', { class: 'activity-source', 'aria-hidden': 'true' }, '↗')
+    ])
+  ]);
+}
+
+export function renderActivityResults(state) {
+  const model = state.activityModel();
+  if (!model.days.length) {
+    return h('div', { class: 'activity-empty empty-state' }, [
+      h('strong', {}, state.t(model.query ? 'activityNoMatch' : 'activityEmptyTitle')),
+      h('span', {}, state.t(model.query ? 'activityNoMatch' : 'activityEmptyBody'))
+    ]);
+  }
+  const list = h('div', { class: 'activity-days' });
+  for (const day of model.days) {
+    list.append(h('section', { class: 'activity-day', dataset: { date: day.date } }, [
+      h('header', { class: 'activity-day-head' }, [
+        h('strong', { class: 'activity-day-title' }, state.formatDate(day.date)),
+        h('span', { class: 'activity-day-sub muted' }, state.formatSecondaryAll(day.date) || state.formatSecondary(day.date)),
+        h('span', { class: 'activity-day-count' }, state.localize(day.entries.length))
+      ]),
+      h('ul', { class: 'activity-list' }, day.entries.map((entry) => activityEntry(state, entry)))
+    ]));
+  }
+  return list;
+}
+
+export function activitySummaryText(state, model = state.activityModel()) {
+  const parts = [state.t('activityCount', {
+    n: state.localize(model.totals.entries),
+    d: state.localize(model.days.length)
+  })];
+  if (model.totals.truncated) parts.push(state.t('activityTruncated', { n: state.localize(ACTIVITY_MAX_ENTRIES) }));
+  if (model.totals.skipped) parts.push(state.t('activitySkipped', { n: state.localize(model.totals.skipped) }));
+  return parts.join(' · ');
+}
+
+export function renderActivity(state) {
+  const model = state.activityModel();
+  const query = state.activityQuery;
+  const input = h('input', {
+    id: 'activityQuery',
+    class: 'activity-input',
+    type: 'search',
+    value: query,
+    autocomplete: 'off',
+    placeholder: state.t('activityQueryPlaceholder'),
+    'aria-label': state.t('activityQueryLabel'),
+    // The results are re-rendered on their own, so the caret never leaves this
+    // field while typing.
+    oninput: (event) => state.setActivityQuery(event.target.value)
+  });
+
+  const range = h('select', {
+    id: 'activityRangeSelect',
+    class: 'activity-select',
+    'aria-label': state.t('activityRange'),
+    onchange: (event) => state.setActivityDays(Number(event.target.value))
+  }, ACTIVITY_RANGE_OPTIONS.map((days) => h('option', {
+    value: String(days)
+  }, state.t('activityRangeDays', { n: state.localize(days) }))));
+  range.value = String(state.activityDays);
+
+  const controls = h('div', { class: 'activity-controls', role: 'group', 'aria-label': state.t('activityTitle') }, [
+    h('div', { class: 'activity-search' }, [
+      input,
+      h('button', {
+        type: 'button',
+        class: 'text-btn',
+        id: 'activityClearQuery',
+        hidden: !query,
+        onclick: () => state.clearActivityQuery()
+      }, state.t('activityClearQuery'))
+    ]),
+    range,
+    h('button', {
+      type: 'button',
+      class: 'subtle-btn',
+      id: 'activityOlder',
+      title: state.t('activityOlder'),
+      onclick: () => state.navigate(-1)
+    }, state.t('activityOlder')),
+    h('button', {
+      type: 'button',
+      class: 'subtle-btn',
+      id: 'activityNewer',
+      disabled: state.activityAtLatest,
+      onclick: () => state.navigate(1)
+    }, state.t('activityNewer')),
+    h('button', {
+      type: 'button',
+      class: 'text-btn',
+      id: 'activityShowDeleted',
+      'aria-pressed': String(state.activityIncludeDeleted),
+      onclick: () => state.toggleActivityDeleted()
+    }, state.t(state.activityIncludeDeleted ? 'activityHideDeleted' : 'activityShowDeleted'))
+  ]);
+
+  const boundary = h('section', { class: 'activity-boundary', 'aria-labelledby': 'activityBoundaryTitle' }, [
+    h('h3', { id: 'activityBoundaryTitle', class: 'activity-boundary-title' }, state.t('activityBoundaryTitle')),
+    h('ul', { class: 'activity-boundary-list' }, model.limitations.map((code) => h('li', {}, state.t(ACTIVITY_LIMIT_KEYS[code] || code))))
+  ]);
+
+  // The stage itself is a polite live region; the results are replaced on every
+  // keystroke, so the page opts out and keeps its own small count region.
+  return h('div', { class: 'activity-view', 'aria-live': 'off' }, [
+    h('div', { class: 'activity-head' }, [
+      h('h2', { class: 'activity-title-head' }, state.t('activityTitle')),
+      h('p', { class: 'activity-intro' }, state.t('activityIntro'))
+    ]),
+    controls,
+    h('div', { class: 'activity-summary' }, [
+      h('span', { class: 'activity-range' }, `${state.formatDate(model.range.from)} — ${state.formatDate(model.range.to)}`),
+      h('span', { class: 'activity-counts', id: 'activityCount', role: 'status', 'aria-live': 'polite' }, activitySummaryText(state, model))
+    ]),
+    boundary,
+    h('div', { id: 'activityResults', class: 'activity-results' }, renderActivityResults(state))
+  ]);
 }

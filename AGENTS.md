@@ -224,6 +224,24 @@ python3 scripts/make_manifest.py --final
   and empty fields instead of inventing values. Guarded by
   `tests-js/capture-review.test.js` and `tests-js/browser/capture-review.mjs`;
   docs live in `docs/CAPTURE_REVIEW_FA.md`.
+- The history page (`viewMode = 'history'`, tab `data-view="history"`) is a
+  derived query over the shared document, never a second store: `buildActivityMemory`
+  in `js/core/activity.js` turns Events (via the shared `expandOccurrences`),
+  Tasks, day Notes and Inbox captures into day buckets that carry only
+  `source: { kind, id }`, so a row opens the record's own editor and nothing is
+  written (ADR-002). Days are attributed to the record's own wall date (event
+  occurrence, `dueDate`, or `createdAt` for an undated task, the Jalali note key)
+  and to `createdAt` in the reference zone for a capture; the range is inclusive,
+  capped at 366 days (refused, not truncated) and at 1500 newest entries
+  (`totals.truncated`). The data boundary is explicit: `cancelled`,
+  `occurrence-edited`, `occurrence-removed` (an `exdates` tombstone),
+  `done`/`completed-late`, `deleted`/`converted`/`draft` and multi-day
+  `continues`/`started-before` are markers, while a hard-deleted event/task/note
+  leaves no tombstone in schema v3 and a note has no edit timestamp — both
+  limitations are rendered on the page. `updatedAt` is not used as an edit
+  signal because `normalizeEvent`/`normalizeTask` rewrite it on load. The
+  diagnostic log is never history (SEC-02). Guarded by `tests-js/activity.test.js`
+  and `tests-js/browser/activity.mjs`; docs live in `docs/ACTIVITY_MEMORY_FA.md`.
 - `openConfirm` (`ui/dialogs.js`) settles its promise once: a button answers
   before `modal.close()` runs and `openModal`'s `onClose` only settles a dialog
   nobody answered, so cancel, Escape and outside-click still resolve `false`

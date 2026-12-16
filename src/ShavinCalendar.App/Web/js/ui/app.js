@@ -9,7 +9,10 @@ import {
   quickMenuItems, menuIndexFor, clampMenuBox, wheelStepsMonth,
   createWheelMonthStepper, normalizeWheelDelta
 } from './quick-menu.js';
-import { renderMonth, renderWeek, renderDay, renderYear, renderAgenda, renderNowNext, renderInbox } from './views.js';
+import {
+  renderMonth, renderWeek, renderDay, renderYear, renderAgenda, renderNowNext, renderInbox,
+  renderActivity, renderActivityResults, activitySummaryText
+} from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
 import { openCaptureReview } from './capture-review.js';
 import { openSettings } from './settings.js';
@@ -29,6 +32,7 @@ import {
 } from '../core/inbox.js';
 import { expandOccurrences, eventDurationMinutes } from '../core/recurrence.js';
 import { selectNowNext, NOW_NEXT_HORIZON_DAYS } from '../core/now-next.js';
+import { buildActivityMemory, activityRangeFor, ACTIVITY_DEFAULT_DAYS, ACTIVITY_MAX_DAYS } from '../core/activity.js';
 import { HOTKEY_DEFAULT_GESTURE, hotkeyStatusMessageKey, hotkeyStatusOk } from '../core/hotkey.js';
 import { isoToJalali, jalaliDateKey } from '../core/jalali.js';
 import { addDaysToISO, compareISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetweenISO } from '../core/civil.js';
@@ -90,6 +94,14 @@ export class ShavinApp {
     // `inboxDraftText` preference, so a reload or a window close cannot lose it.
     this._inboxDraft = { text: this.prefs.inboxDraftText || '', kind: INBOX_DEFAULT_KIND };
     this._inboxShowDeleted = false;
+    // Activity memory (P3-04): the page is derived from the document, so its
+    // controls live in memory only — no preference key, no document field and
+    // no second history store. The range always ends on the anchor day.
+    this._activityDays = ACTIVITY_DEFAULT_DAYS;
+    this._activityAnchor = this.todayISO;
+    this._activityQuery = '';
+    this._activityIncludeDeleted = false;
+    this._activityCache = null;
     this._quickMenuOpen = false;
     this._quickMenuIndex = -1;
     this._quickMenuIso = this.selectedISO;
@@ -328,7 +340,7 @@ export class ShavinApp {
   }
 
   setView(mode) {
-    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox'].includes(mode)) return;
+    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history'].includes(mode)) return;
     this.viewMode = mode;
     if (mode === 'week' || mode === 'day') this.syncViewToSelection();
     this.refresh();
@@ -345,6 +357,15 @@ export class ShavinApp {
     // "Now & Next" is always relative to the current instant and the inbox is a
     // flat list, so neither has a period to page through.
     if (this.viewMode === 'nownext' || this.viewMode === 'inbox') return;
+    if (this.viewMode === 'history') {
+      // One step is one whole range, and the range never runs past today: the
+      // future is not history.
+      const today = this.localTodayISO();
+      const next = addDaysToISO(this._activityAnchor, delta * this._activityDays);
+      this._activityAnchor = compareISO(next, today) > 0 ? today : next;
+      this.refresh();
+      return;
+    }
     if (this.viewMode === 'month' || this.viewMode === 'year') {
       this.navigateMonth(delta * (this.viewMode === 'year' ? 12 : 1));
       return;
@@ -1299,6 +1320,146 @@ export class ShavinApp {
     return Boolean(this.deleteInboxItem(id));
   }
 
+  // ---------- activity memory (P3-04) ----------
+  // The page is a query over the shared document, so its whole state is memory:
+  // the range always ends on an anchor day, and the query never becomes a
+  // preference or a stored record.
+  get activityQuery() {
+    return this._activityQuery;
+  }
+
+  get activityDays() {
+    return this._activityDays;
+  }
+
+  get activityIncludeDeleted() {
+    return this._activityIncludeDeleted;
+  }
+
+  get activityAtLatest() {
+    return compareISO(this._activityAnchor, this.localTodayISO()) >= 0;
+  }
+
+  activityModel() {
+    const key = [
+      this.version, this._activityAnchor, this._activityDays,
+      this._activityQuery, this._activityIncludeDeleted, this.prefs.timeZoneId
+    ].join('|');
+    if (this._activityCache?.key === key) return this._activityCache.model;
+    const range = activityRangeFor(this._activityAnchor, this._activityDays);
+    const model = buildActivityMemory({
+      events: this.data.events,
+      tasks: this.data.tasks,
+      notes: this.data.notes,
+      inbox: this.data.inbox,
+      from: range.from,
+      to: range.to,
+      timeZoneId: this.prefs.timeZoneId,
+      query: this._activityQuery,
+      includeDeleted: this._activityIncludeDeleted
+    });
+    this._activityCache = { key, model };
+    return model;
+  }
+
+  setActivityQuery(value) {
+    const next = String(value ?? '');
+    if (next === this._activityQuery) return;
+    this._activityQuery = next;
+    this.refreshActivityResults();
+  }
+
+  clearActivityQuery() {
+    this._activityQuery = '';
+    this.refresh();
+    byId('activityQuery')?.focus();
+  }
+
+  setActivityDays(days) {
+    const next = Math.min(ACTIVITY_MAX_DAYS, Math.max(1, Math.round(Number(days) || ACTIVITY_DEFAULT_DAYS)));
+    if (next === this._activityDays) return;
+    this._activityDays = next;
+    // A range change starts again from today, so the page cannot be left on a
+    // window that no longer contains the day the user was reading.
+    this._activityAnchor = this.localTodayISO();
+    this.refresh();
+    byId('activityRangeSelect')?.focus();
+  }
+
+  toggleActivityDeleted() {
+    this._activityIncludeDeleted = !this._activityIncludeDeleted;
+    this.refresh();
+    byId('activityShowDeleted')?.focus();
+  }
+
+  // Typing must not rebuild the toolbar, otherwise the caret would leave the
+  // search field on every keystroke; only the results and the count change.
+  refreshActivityResults() {
+    const host = byId('activityResults');
+    if (!host) {
+      this.refresh();
+      return;
+    }
+    replace(host, renderActivityResults(this));
+    const count = byId('activityCount');
+    if (count) count.textContent = activitySummaryText(this);
+    const clear = byId('activityClearQuery');
+    if (clear) clear.hidden = !this._activityQuery;
+  }
+
+  // A row is only a reference: opening it hands the stored record to the editor
+  // that already owns it. No write happens here.
+  openActivitySource(entry) {
+    const kind = entry?.source?.kind;
+    const id = entry?.source?.id;
+    if (kind === 'event') {
+      const event = this.data.events.find((item) => item?.id === id);
+      if (event) {
+        this.openEvent(event, null);
+        return;
+      }
+    } else if (kind === 'task') {
+      const task = this.data.tasks.find((item) => item?.id === id);
+      if (task) {
+        this.openTask(task);
+        return;
+      }
+    } else if (kind === 'note') {
+      // The daily note has no editor of its own; the day panel owns it, so the
+      // row selects its day and puts the caret in that note.
+      this.select(entry.date);
+      const field = byId('fullNote');
+      if (field) {
+        field.focus();
+        field.scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    } else if (kind === 'inbox') {
+      if (entry.convertedTo) {
+        const converted = entry.convertedTo;
+        const target = converted.type === 'event'
+          ? this.data.events.find((item) => item?.id === converted.id)
+          : converted.type === 'task'
+            ? this.data.tasks.find((item) => item?.id === converted.id)
+            : null;
+        if (target) {
+          if (converted.type === 'event') this.openEvent(target, null);
+          else this.openTask(target);
+          return;
+        }
+      }
+      this.setView('inbox');
+      const row = document.querySelector(`.inbox-item[data-inbox-id="${CSS.escape(String(id))}"]`);
+      if (row) {
+        row.scrollIntoView({ block: 'center' });
+        row.classList.add('flash');
+        setTimeout(() => row.classList.remove('flash'), 1200);
+      }
+      return;
+    }
+    showToast(this.t('activityNoSource'), 'error');
+  }
+
   // ---------- quick capture (P4-02) ----------
   // The panel is opened by the global shortcut, the tray entry or the popup's
   // own button. It writes only to the inbox, through the same validated path as
@@ -1527,6 +1688,7 @@ export class ShavinApp {
     else if (this.viewMode === 'year') content = renderYear(this);
     else if (this.viewMode === 'nownext') content = renderNowNext(this);
     else if (this.viewMode === 'inbox') content = renderInbox(this);
+    else if (this.viewMode === 'history') content = renderActivity(this);
     else content = renderAgenda(this);
     replace(stage, content);
 
@@ -1541,7 +1703,9 @@ export class ShavinApp {
             ? this.t('nowNext')
             : this.viewMode === 'inbox'
               ? this.t('inbox')
-              : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
+              : this.viewMode === 'history'
+                ? this.t('history')
+                : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
     byId('periodLabel').textContent = label;
     byId('todayBtn').textContent = this.t('today');
     byId('fullAddEvent').textContent = `+ ${this.t('addEvent')}`;
@@ -1931,7 +2095,7 @@ export class ShavinApp {
       else if (event.key === 'PageDown') this.navigate(1);
       else if (event.key === 'ArrowDown') this.select(addDaysToISO(this.selectedISO, 7));
       else if (event.key === 'ArrowUp') this.select(addDaysToISO(this.selectedISO, -7));
-      else if (/^[1-7]$/.test(event.key)) this.setView(['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox'][Number(event.key) - 1]);
+      else if (/^[1-8]$/.test(event.key)) this.setView(['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history'][Number(event.key) - 1]);
     });
 
     window.addEventListener('online', () => {});
