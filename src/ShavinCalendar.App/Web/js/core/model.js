@@ -2,6 +2,9 @@
 import { isValidISO, compareISO, addDaysToISO, daysBetweenISO } from './civil.js';
 import { isValidTimeZone, wallTimeToInstant, systemTimeZone } from './timezone.js';
 import { eventDurationMinutes, parseRRule, buildRRule } from './recurrence.js';
+// Additive, optional metadata: a record may reference files in the managed
+// attachment store or links, and a document without the key loads with `[]`.
+import { normalizeAttachments } from './attachments.js';
 
 export const PRIORITIES = Object.freeze(['none', 'low', 'normal', 'high', 'urgent']);
 export const STATUSES = Object.freeze(['confirmed', 'tentative', 'cancelled']);
@@ -103,6 +106,7 @@ export function normalizeEvent(input = {}, context = {}) {
     priority: PRIORITIES.includes(input.priority) ? input.priority : 'none',
     status: STATUSES.includes(input.status) ? input.status : 'confirmed',
     attendees: Array.isArray(input.attendees) ? input.attendees.slice(0, 50).map(String) : [],
+    attachments: normalizeAttachments(input.attachments),
     createdAt: input.createdAt || now,
     updatedAt: now,
     ...(unsupportedProperties.length ? { unsupportedProperties } : {})
@@ -261,7 +265,10 @@ export function buildEventEditPayload({ source = null, occurrence = null, scope 
     url: values.url,
     exdates: base.exdates || [],
     rdates: base.rdates || [],
-    overrides: base.overrides || []
+    overrides: base.overrides || [],
+    // The editor shows the attachments, so it owns them; a stored record's
+    // entries must survive an edit that does not touch them.
+    attachments: Array.isArray(values.attachments) ? values.attachments : (base.attachments || [])
   });
 }
 
@@ -309,6 +316,7 @@ export function normalizeTask(input = {}, context = {}) {
     // without renaming the task.
     nextAction: String(input.nextAction ?? '').trim().slice(0, TASK_NEXT_ACTION_MAX),
     links: normalizeTaskLinks(input.links),
+    attachments: normalizeAttachments(input.attachments),
     reminderMinutes: Number.isFinite(input.reminderMinutes) ? input.reminderMinutes : null,
     createdAt: input.createdAt || now,
     updatedAt: now

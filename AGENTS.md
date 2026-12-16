@@ -207,6 +207,27 @@ python3 scripts/make_manifest.py --final
   (`target-modified` refuses instead of rewriting). No schema change, no new
   record field. Guarded by `tests-js/inbox-convert.test.js` and
   `tests-js/browser/inbox-convert.mjs`; docs live in `docs/INBOX_CONVERT_FA.md`.
+- Attachments (P4-06 / CAP-06 / DAT-09, ADR-009) are an additive, optional
+  `attachments` array on events, tasks and inbox items: `schemaVersion` stays 3,
+  no migration runs, and a document without the key loads with `[]`. The document
+  keeps metadata only (`id`, `type`, `name`, `storedId`, `extension`, `mime`,
+  `sizeBytes`, `sha256`, `url`, `addedAt`); a path is never stored, and the UI
+  never sees or sends one. `AttachmentPolicy`/`AttachmentStore` in Core own the
+  managed copy at `%LOCALAPPDATA%\ShavinCalendar\attachments`: the picker is the
+  only entry point, the stored name is generated (`att_<32 hex><ext>`), the copy
+  is temp-then-move (a failure leaves no partial file), the source is opened
+  read-only so the user's file never changes, and there is no public delete or
+  move method at all — removing an attachment drops the reference only. Caps are
+  25 MB per file, 20 per record and 200 characters per display name, and the JS
+  side mirrors them in `js/core/attachments.js`, so change both together. A
+  missing or changed copy is reported (`attachmentStatus` → `missing`/`changed`)
+  with a re-pick action instead of being hidden. `js/core/attachments.js` is pure
+  (no DOM, network or storage); `ui/attachments.js` is the one section embedded in
+  the event editor, the task editor and the inbox attachment dialog. The backup
+  service still covers the JSON document only: attachment coverage in the global
+  backup/restore is P8-03. Guarded by `tests-js/attachments.test.js`, the Core
+  `AttachmentStoreTests` and `tests-js/browser/attachments.mjs`; docs live in
+  `docs/ATTACHMENTS_FA.md`.
 - The global quick-capture shortcut is host-owned (`GlobalHotkeyService.cs`
   around the pure `GlobalHotkeyController` in Core): the documented default is
   `Ctrl+Alt+S` (`HotkeyGesture.DefaultText`, mirrored in `js/core/hotkey.js`

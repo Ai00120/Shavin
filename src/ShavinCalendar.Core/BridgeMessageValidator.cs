@@ -23,6 +23,7 @@ public static class BridgeMessageValidator
     {
         "ready", "save", "mode", "uiState", "drag", "close", "exit", "shutdownComplete",
         "pickFile", "saveFile", "backup", "listBackups", "restoreBackup",
+        "attachFile", "attachmentStatus", "openAttachment",
         "openDataFolder", "diagnostics", "notify", "setStartup", "startupState", "theme", "dataPath",
         "dockSize", "dockSnap", "quickCapture", "hotkey", "hotkeyState"
     };

@@ -304,6 +304,28 @@ export const bridge = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     return { ok: true };
   },
+  // The host owns the picker and the managed store. The UI receives metadata
+  // only (never a path) and asks the host about the state of a stored copy.
+  async attachFile() {
+    return HOST ? request('attachFile', {}, 120000) : { ok: false, unsupported: true };
+  },
+  async attachmentStatus(items, { verify = false } = {}) {
+    if (!HOST) return { ok: false, unsupported: true, statuses: [] };
+    const list = (Array.isArray(items) ? items : []).slice(0, 20).map((item) => ({
+      storedId: String(item?.storedId ?? ''),
+      extension: String(item?.extension ?? ''),
+      sizeBytes: Number.isFinite(item?.sizeBytes) ? item.sizeBytes : null,
+      sha256: typeof item?.sha256 === 'string' ? item.sha256 : ''
+    }));
+    return request('attachmentStatus', { items: list, verify: Boolean(verify) }, 20000);
+  },
+  async openAttachment(entry) {
+    if (!HOST) return { ok: false, unsupported: true };
+    return request('openAttachment', {
+      storedId: String(entry?.storedId ?? ''),
+      extension: String(entry?.extension ?? '')
+    }, 20000);
+  },
   async backupNow() {
     return HOST ? request('backup', {}, 60000) : { ok: false, unsupported: true };
   },

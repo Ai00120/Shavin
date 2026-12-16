@@ -106,6 +106,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "inbox conversion integration test failed" }
             node tests-js/browser/quick-capture.mjs
             if ($LASTEXITCODE -ne 0) { throw "inbox integration test failed" }
+            node tests-js/browser/attachments.mjs
+            if ($LASTEXITCODE -ne 0) { throw "attachment store integration test failed" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

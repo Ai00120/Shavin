@@ -14,6 +14,7 @@ import {
   renderActivity, renderActivityResults, activitySummaryText
 } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
+import { openInboxAttachmentsDialog } from './attachments.js';
 import { openCaptureReview } from './capture-review.js';
 import { openSettings } from './settings.js';
 import {
@@ -30,7 +31,7 @@ import {
   filterTasks, transitionTask, taskStatus, isTaskOpen
 } from '../core/model.js';
 import {
-  createInboxItem, markInboxDeleted, inboxCounts, inboxConversionLabelKey,
+  createInboxItem, markInboxDeleted, normalizeInboxItem, inboxCounts, inboxConversionLabelKey,
   INBOX_KINDS, INBOX_DEFAULT_KIND, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX
 } from '../core/inbox.js';
 import {
@@ -1544,6 +1545,50 @@ export class ShavinApp {
     });
     if (!ok) return false;
     return Boolean(this.deleteInboxItem(id));
+  }
+
+  // ---------- attachments (P4-06 / CAP-06 / DAT-09) ----------
+  // The host owns the picker, the managed copy and the hash; the UI only ever
+  // holds metadata, so nothing here reads a user file or builds a path.
+  async pickAttachmentFile() {
+    const result = await bridge.attachFile();
+    if (!result || result.unsupported) return { ok: false, error: 'host-only' };
+    return result;
+  }
+
+  async attachmentStatuses(entries) {
+    const files = (entries || []).filter((entry) => entry?.storedId);
+    if (!files.length) return { ok: true, statuses: [] };
+    const result = await bridge.attachmentStatus(files);
+    return result?.ok ? result : { ok: false, statuses: [] };
+  }
+
+  async openStoredAttachment(entry) {
+    const result = await bridge.openAttachment(entry);
+    if (result?.ok) return true;
+    showToast(this.t(result?.error === 'missing-file' ? 'attachmentMissing' : 'attachmentOpenFailed'), 'error');
+    return false;
+  }
+
+  openInboxAttachments(id) {
+    const item = this.data.inbox.find((entry) => entry?.id === id);
+    if (!item) return null;
+    return openInboxAttachmentsDialog(this, item);
+  }
+
+  // Inbox attachments are saved from their own dialog, so the write is one
+  // validated document edit that the debounced save then persists.
+  saveInboxAttachments(id, attachments) {
+    if (this._readOnlyReason) {
+      showToast(this.t('inboxReadOnly'), 'error');
+      return false;
+    }
+    const index = this.data.inbox.findIndex((entry) => entry?.id === id);
+    if (index < 0) return false;
+    this.data.inbox[index] = normalizeInboxItem({ ...this.data.inbox[index], attachments });
+    this.scheduleSave();
+    this.refresh();
+    return true;
   }
 
   // ---------- activity memory (P3-04) ----------

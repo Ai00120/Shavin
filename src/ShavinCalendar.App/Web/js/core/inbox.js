@@ -7,6 +7,7 @@
 // steps are separate work items and must call the transitions below so the
 // conversion/deletion trace stays in the shared data core (ADR "one core").
 import { generateId } from './model.js';
+import { normalizeAttachments } from './attachments.js';
 
 /** Suggested/confirmed kinds.  `unsure` is the honest default: no parser ran. */
 export const INBOX_KINDS = Object.freeze(['idea', 'note', 'task', 'event', 'unsure']);
@@ -104,7 +105,10 @@ export function normalizeInboxItem(input, context = {}) {
     createdAt,
     updatedAt: isTimestamp(input.updatedAt) ? input.updatedAt : createdAt,
     convertedTo,
-    deletedAt: state === 'deleted' && isTimestamp(input.deletedAt) ? input.deletedAt : null
+    deletedAt: state === 'deleted' && isTimestamp(input.deletedAt) ? input.deletedAt : null,
+    // Additive and optional: a capture can reference a local file or a link
+    // without changing its state machine or the schema version.
+    attachments: normalizeAttachments(input.attachments)
   };
 }
 
