@@ -70,6 +70,7 @@ export class ShavinApp {
     this._taskFilterLocale = null;
     this.version = 0;
     this.holidayDatasets = [];
+    this.holidayLoadIssues = [];
     this.holidays = createHolidayService([]);
     this._dayCache = new Map();
     this._visibleIndex = null;
@@ -188,16 +189,24 @@ export class ShavinApp {
   async loadHolidayDatasets() {
     const files = ['data/holidays/ir.json', 'data/holidays/un-observances.json'];
     const loaded = [];
+    const issues = [];
     for (const file of files) {
       try {
         const response = await fetch(file, { cache: 'no-store' });
-        if (response.ok) loaded.push(await response.json());
+        if (!response.ok) {
+          issues.push({ file, reason: `HTTP ${response.status}` });
+          continue;
+        }
+        loaded.push(await response.json());
       } catch {
         // Bundled data may be unavailable in a partial deployment; the app
         // continues with an explicitly empty dataset instead of inventing dates.
+        // The failure is kept for the settings surface so the gap stays visible.
+        issues.push({ file, reason: 'unreadable' });
       }
     }
     this.holidayDatasets = loaded;
+    this.holidayLoadIssues = issues;
     this.holidays = createHolidayService(loaded);
   }
 

@@ -1,0 +1,18 @@
+{
+  "id": "tp-unconfirmed",
+  "country": "TP",
+  "region": "*",
+  "nameFa": "مجموعه آزمایشی با مجوز تأییدنشده",
+  "nameEn": "Synthetic dataset with an unconfirmed licence",
+  "version": "2026.1",
+  "provider": "Shavin test fixture (synthetic, not a real calendar)",
+  "sourceUrl": "https://example.invalid/holidays/unconfirmed",
+  "license": "Redistribution licence not confirmed",
+  "licenseStatus": "unconfirmed",
+  "retrievedAt": "2026-12-13",
+  "effectiveYears": [2024, 2026],
+  "official": [
+    { "kind": "gregorian", "month": 1, "day": 5, "titleFa": "روز غیررسمی آزمایشی", "titleEn": "Synthetic Unofficial Day" }
+  ],
+  "integrity": { "algorithm": "sha256", "value": "3d3cd208d3bfea48aaa330ec02303222a9fd9319295d20201d2de0ff758944e7" }
+}

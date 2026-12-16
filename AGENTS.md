@@ -308,3 +308,22 @@ python3 scripts/make_manifest.py --final
   before `modal.close()` runs and `openModal`'s `onClose` only settles a dialog
   nobody answered, so cancel, Escape and outside-click still resolve `false`
   while a confirmed action is not discarded.
+- Holiday data is a set of versioned, licensed dataset files under
+  `src/ShavinCalendar.App/Web/data/holidays` and the only source of holidays:
+  each declares `country` + `region` (`*` = national/global), `sourceUrl`,
+  `license` + `licenseStatus`, `version`, `retrievedAt`, `effectiveYears` and a
+  `sha256` digest of its own payload (every key except `integrity`), verified
+  synchronously by `js/core/digest.js`. `official`/`religious`/`observances`
+  stay separate categories; `licenseStatus` decides provenance, so only
+  `verified`/`public-domain` gives `complete` coverage and `authoritative`
+  entries while `unconfirmed`/`unknown` stays visible as `partial`/`unofficial`
+  (R-15). A dataset that fails validation (missing field, bad entry, digest
+  mismatch, unsupported algorithm) is excluded and reported as unavailable by
+  `report()`/`coverage()`, and no holiday is invented when a file is missing.
+  Updates are offline and all-or-nothing through `planDatasetUpdate` +
+  `rollbackDatasetUpdate`, `preferences.holidayRegion` scopes regional
+  datasets, and the settings surface shows source, licence, version, years,
+  region and integrity per dataset. `scripts/holiday-digests.mjs` verifies (or
+  rewrites with `--write`) the digests; guarded by `tests-js/holidays.test.js`,
+  `tests-js/digest.test.js`, `tests-js/fixtures/holidays/` and
+  `tests-js/browser/holidays.mjs`; docs live in `docs/HOLIDAY_DATA_SOURCES_FA.md`.

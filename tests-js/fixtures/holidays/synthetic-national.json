@@ -1,0 +1,21 @@
+{
+  "id": "ts-national",
+  "country": "TS",
+  "region": "*",
+  "nameFa": "مجموعه آزمایشی ملی",
+  "nameEn": "Synthetic national dataset",
+  "version": "2026.1",
+  "provider": "Shavin test fixture (synthetic, not a real calendar)",
+  "sourceUrl": "https://example.invalid/holidays",
+  "license": "Synthetic test fixture created for this repository's tests",
+  "licenseStatus": "verified",
+  "retrievedAt": "2026-12-13",
+  "effectiveYears": [2024, 2026],
+  "official": [
+    { "kind": "gregorian", "month": 1, "day": 2, "titleFa": "روز ملی آزمایشی", "titleEn": "Synthetic National Day" }
+  ],
+  "observances": [
+    { "kind": "gregorian", "month": 1, "day": 3, "titleFa": "مناسبت آزمایشی", "titleEn": "Synthetic Observance" }
+  ],
+  "integrity": { "algorithm": "sha256", "value": "93d45c9e029177fa1d0f386b0200a80a2bfc15a885de1b902531e654d1596080" }
+}

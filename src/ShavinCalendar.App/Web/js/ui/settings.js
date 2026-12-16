@@ -3,7 +3,7 @@
 import { h, openModal, button, formRow, field, select, showToast, replace } from './dom.js';
 import { openConfirm } from './dialogs.js';
 import { bridge } from './bridge.js';
-import { CALENDAR_IDS, HIJRI_PROVIDERS, weekdayName, weekdayOrder } from '../core/calendar-system.js';
+import { CALENDAR_IDS, HIJRI_PROVIDERS, localizeDigits, weekdayName, weekdayOrder } from '../core/calendar-system.js';
 import { COMMON_TIME_ZONES, resolveTimeZoneId } from '../core/timezone.js';
 import { HOLIDAY_CATEGORIES } from '../core/holidays.js';
 import { HOTKEY_DEFAULT_GESTURE, HOTKEY_MAX_LENGTH, normalizeHotkeyGesture } from '../core/hotkey.js';
@@ -371,19 +371,92 @@ export function openSettings(state) {
     onchange: (event) => apply({ hijriAdjust: Number(event.target.value) })
   });
 
+  const licenseText = (status) => ({
+    verified: t('holidayLicenseVerified'),
+    'public-domain': t('holidayLicensePublicDomain'),
+    unconfirmed: t('holidayLicenseUnconfirmed'),
+    unknown: t('holidayLicenseUnknown')
+  })[status] || status;
+
+  const coverageStatusText = (status) => ({
+    complete: t('holidayCoverageComplete'),
+    partial: t('holidayCoveragePartial'),
+    'observances-only': t('holidayCoverageObservancesOnly'),
+    unavailable: t('holidayCoverageUnavailable')
+  })[status] || status;
+
+  const digits = (value) => localizeDigits(value, state.locale, state.prefs.numberingSystem);
+  const coverageText = () => {
+    const coverage = state.holidays.coverage(state.prefs.holidayCountry, { region: state.prefs.holidayRegion });
+    const parts = [coverageStatusText(coverage.status)];
+    if (coverage.years) parts.push(`${t('holidayYears')}: ${digits(coverage.years[0])}–${digits(coverage.years[1])}`);
+    const regions = coverage.regions.map((region) => (region === '*' ? t('holidayRegionAllValue') : region));
+    parts.push(`${t('holidayRegions')}: ${regions.length ? regions.join('، ') : '—'}`);
+    if (coverage.rejected.length) parts.push(`${t('holidayUnavailable')}: ${coverage.rejected.map((item) => item.id || '—').join('، ')}`);
+    return parts.join(' · ');
+  };
+  const coverageInfo = h('div', { class: 'hint', id: 'holidayCoverageInfo' }, coverageText());
+
+  const regionOptions = () => {
+    const regions = new Set();
+    for (const item of state.holidays.metadata()) {
+      if (item.country !== state.prefs.holidayCountry && item.country !== '*') continue;
+      if (item.region !== '*') regions.add(item.region);
+    }
+    const options = [{ value: '', label: t('holidayRegionAll') }];
+    for (const region of [...regions].sort()) options.push({ value: region, label: region });
+    const current = state.prefs.holidayRegion || '';
+    if (current && !regions.has(current)) options.push({ value: current, label: current });
+    return options;
+  };
+  const regionSelect = select(regionOptions(), state.prefs.holidayRegion || '', {
+    onchange: (event) => { apply({ holidayRegion: event.target.value }); coverageInfo.textContent = coverageText(); }
+  });
+  regionSelect.id = 'holidayRegionSelect';
+  const refreshRegionSelect = () => {
+    const current = state.prefs.holidayRegion || '';
+    regionSelect.replaceChildren(...regionOptions().map((option) =>
+      h('option', { value: option.value, selected: option.value === current }, option.label)));
+    regionSelect.value = current;
+  };
+
   const countrySelect = select([
     { value: 'IR', label: state.locale === 'fa' ? 'ایران' : 'Iran' },
     { value: 'NL', label: state.locale === 'fa' ? 'هلند (پوشش کامل موجود نیست)' : 'Netherlands (no full dataset)' },
     { value: 'US', label: state.locale === 'fa' ? 'آمریکا (پوشش کامل موجود نیست)' : 'United States (no full dataset)' }
-  ], prefs.holidayCountry, { onchange: (event) => { apply({ holidayCountry: event.target.value }); coverageInfo.textContent = coverageText(); } });
+  ], state.prefs.holidayCountry, {
+    onchange: (event) => {
+      apply({ holidayCountry: event.target.value, holidayRegion: '' });
+      refreshRegionSelect();
+      coverageInfo.textContent = coverageText();
+    }
+  });
 
-  const coverageText = () => {
-    const coverage = state.holidays.coverage(prefs.holidayCountry);
-    return state.locale === 'fa'
-      ? `وضعیت پوشش: ${coverage.status === 'partial' ? 'جزئی (داده‌های همراه برنامه)' : coverage.status === 'observances-only' ? 'فقط مناسبت‌های بین‌المللی' : 'در دسترس نیست'}`
-      : `Coverage: ${coverage.status}`;
+  const datasetRows = () => {
+    const { datasets, rejected } = state.holidays.report();
+    const rows = datasets.map((item) => h('div', { class: 'dataset-row', dataset: { datasetId: item.id, state: item.status } }, [
+      h('div', { class: 'dataset-head' }, `${item.id} · ${item.version} · ${item.country}${item.region === '*' ? '' : `/${item.region}`}`),
+      h('div', { class: 'dataset-meta' }, `${t('holidayYears')}: ${digits(item.effectiveYears[0])}–${digits(item.effectiveYears[1])} · ${t('holidayRegions')}: ${item.region === '*' ? t('holidayRegionAllValue') : item.region}`),
+      h('div', { class: 'dataset-meta' }, `${t('holidaySource')}: ${item.provider} — ${item.sourceUrl}`),
+      h('div', { class: 'dataset-meta' }, `${t('holidayLicense')}: ${licenseText(item.licenseStatus)} — ${item.license}`),
+      h('div', { class: 'dataset-meta' }, `${t('holidayRetrieved')}: ${item.retrievedAt} · ${t('holidayIntegrity')}: ${t('holidayIntegrityVerified')} · ${t('holidayProvenance')}: ${item.authoritative ? t('holidayProvenanceAuthoritative') : t('holidayProvenanceUnofficial')}`)
+    ]));
+    for (const item of rejected) {
+      rows.push(h('div', { class: 'dataset-row', dataset: { datasetId: item.id || '', state: 'unavailable' } }, [
+        h('div', { class: 'dataset-head' }, `${item.id || '—'} · ${item.version || '—'}`),
+        h('div', { class: 'dataset-meta' }, `${t('holidayUnavailable')} — ${item.reasons.join(', ')}`)
+      ]));
+    }
+    for (const issue of state.holidayLoadIssues || []) {
+      rows.push(h('div', { class: 'dataset-row', dataset: { file: issue.file, state: 'unavailable' } }, [
+        h('div', { class: 'dataset-head' }, issue.file),
+        h('div', { class: 'dataset-meta' }, `${t('holidayUnavailable')} — ${issue.reason}`)
+      ]));
+    }
+    if (!rows.length) rows.push(h('div', { class: 'dataset-meta' }, t('holidayCoverageUnavailable')));
+    return rows;
   };
-  const coverageInfo = h('div', { class: 'hint' }, coverageText());
+  const datasetsInfo = h('div', { class: 'report-box dataset-list', id: 'holidayDatasetList' }, datasetRows());
 
   const categoryToggles = h('div', {}, HOLIDAY_CATEGORIES.map((category) => h('label', { class: 'check-row' }, [
     h('input', {
@@ -393,10 +466,6 @@ export function openSettings(state) {
     }),
     h('span', {}, t(category))
   ])));
-
-  const datasetsInfo = h('div', { class: 'report-box' }, state.holidays.metadata().map((item) =>
-    `${item.id} ${item.version} — ${item.provider}\n${item.sourceUrl}\n${item.license}\n`
-  ).join('\n'));
 
   const dataPath = h('div', { class: 'hint' }, '...');
   bridge.dataPath().then((result) => { dataPath.textContent = result.path || '—'; });
@@ -476,6 +545,7 @@ export function openSettings(state) {
       h('div', { class: 'settings-grid' }, [
         formRow(t('showHolidays'), h('label', { class: 'check-row' }, [showHolidays, h('span', {}, t('showHolidays'))])),
         formRow(t('holidayCountry'), countrySelect),
+        formRow(t('holidayRegion'), regionSelect),
         formRow(t('holidayCoverage'), coverageInfo),
         formRow(t('hijriMethod'), hijriProvider),
         formRow(t('hijriAdjust'), hijriAdjust)

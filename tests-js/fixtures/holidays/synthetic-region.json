@@ -1,0 +1,18 @@
+{
+  "id": "ts-region",
+  "country": "TS",
+  "region": "TS-01",
+  "nameFa": "مجموعه آزمایشی منطقه‌ای",
+  "nameEn": "Synthetic regional dataset",
+  "version": "2026.1",
+  "provider": "Shavin test fixture (synthetic, not a real calendar)",
+  "sourceUrl": "https://example.invalid/holidays/region",
+  "license": "Synthetic test fixture created for this repository's tests",
+  "licenseStatus": "verified",
+  "retrievedAt": "2026-12-13",
+  "effectiveYears": [2024, 2026],
+  "official": [
+    { "kind": "gregorian", "month": 1, "day": 4, "titleFa": "روز منطقه‌ای آزمایشی", "titleEn": "Synthetic Regional Day" }
+  ],
+  "integrity": { "algorithm": "sha256", "value": "ce296f344a9de30084604c6d477db29ee029ee9fcfbaf6e08f3a6e95a4adbea5" }
+}
