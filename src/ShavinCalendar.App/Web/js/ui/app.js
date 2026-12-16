@@ -27,7 +27,7 @@ import { selectNowNext, NOW_NEXT_HORIZON_DAYS } from '../core/now-next.js';
 import { isoToJalali, jalaliDateKey } from '../core/jalali.js';
 import { addDaysToISO, compareISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetweenISO } from '../core/civil.js';
 import { createHolidayService } from '../core/holidays.js';
-import { wallTimeToInstant, wallParts, systemTimeZone } from '../core/timezone.js';
+import { wallTimeToInstant, wallParts, systemTimeZone, companionClocks, sessionStateAt, nextSessionTransition } from '../core/timezone.js';
 import { parseICS, serializeICS } from '../core/ics.js';
 
 export class ShavinApp {
@@ -1231,9 +1231,45 @@ export class ShavinApp {
     byId('fullClose').title = this.t('backToDock');
 
     this.renderDayPanel();
+    this.renderCompanionPanel();
+    byId('companionClocksTitle').textContent = this.t('companionClocks');
+    byId('tradingSessionsTitle').textContent = this.t('tradingSessions');
     byId('statusZone').textContent = `${this.prefs.timeZoneId} · ${this.formatSecondaryAll(this.selectedISO)}`;
     byId('statusCounts').textContent = `${this.data.events.length} ${this.t('eventCount')} · ${this.data.tasks.length} ${this.t('taskCount')} · ${Object.keys(this.data.notes).length} ${this.t('noteCount')}`;
     byId('statusData').textContent = this.t('dataSafe');
+  }
+
+  renderCompanionPanel() {
+    const clockList = byId('companionClocks');
+    const sessionList = byId('sessionList');
+    if (!clockList || !sessionList) return;
+    const now = new Date();
+    const zones = (this.prefs.companionZones || []).filter((zone) => zone.enabled !== false);
+    const clocks = companionClocks(now, zones);
+    replace(clockList, clocks.length ? clocks.map((clock) => h('div', {
+      class: 'companion-clock', dataset: { zone: clock.id }, title: `${clock.id} · ${clock.offsetLabel}`
+    }, [
+      h('span', { class: 'companion-label' }, clock.label),
+      h('span', { class: 'companion-time' }, this.formatTime(clock.time)),
+      h('span', { class: 'companion-meta' }, `${this.formatDate(clock.date)} · ${clock.offsetLabel}`)
+    ])) : [h('div', { class: 'muted' }, this.t('noCompanionZones'))]);
+    const sessions = (this.prefs.tradingSessions || []).filter((session) => session.enabled !== false);
+    const separator = this.locale === 'fa' ? '، ' : ', ';
+    replace(sessionList, sessions.length ? sessions.map((session) => {
+      const state = sessionStateAt(now, session);
+      const next = nextSessionTransition(now, session);
+      const days = session.weekdays.map((day) => weekdayName(day, this.locale, true)).join(separator);
+      const hours = `${this.formatTime(session.start)}–${this.formatTime(session.end)}`;
+      const nextLabel = next ? this.t(next.type === 'open' ? 'sessionOpensAt' : 'sessionClosesAt', { time: this.formatTime(next.time) }) : '';
+      return h('div', { class: `session-item ${state.open ? 'open' : 'closed'}`, dataset: { session: session.id, state: state.open ? 'open' : 'closed' } }, [
+        h('div', { class: 'session-head' }, [
+          h('span', { class: 'session-label' }, session.label || hours),
+          h('span', { class: 'session-state' }, state.open ? this.t('sessionOpen') : this.t('sessionClosed'))
+        ]),
+        h('div', { class: 'session-meta' }, `${hours} · ${days} · ${session.timeZoneId}`),
+        nextLabel ? h('div', { class: 'session-next' }, nextLabel) : null
+      ]);
+    }) : [h('div', { class: 'muted' }, this.t('noSessions'))]);
   }
 
   renderDayPanel() {
@@ -1296,6 +1332,7 @@ export class ShavinApp {
       }
       // The page reports live distances, so it is recomputed when the displayed
       // minute changes. An open modal owns the focus and is left alone.
+      if (this._mode === 'full') this.renderCompanionPanel();
       if (this.viewMode === 'nownext' && this._mode === 'full' && !document.querySelector('#modalRoot .modal-backdrop')) {
         const minute = `${now.getHours()}:${now.getMinutes()}`;
         if (this._nowNextMinute !== minute) {
