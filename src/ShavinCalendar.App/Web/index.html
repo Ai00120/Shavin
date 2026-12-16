@@ -36,7 +36,7 @@
     <div class="weekdays" id="popupWeekdays"></div>
     <div class="days-grid" id="popupGrid" role="grid" aria-label="روزهای ماه"></div>
     <section class="selected-summary" id="popupSummary" aria-live="polite"></section>
-    <section class="quick-list" id="popupEvents" aria-label="رویدادهای روز"></section>
+    <section class="quick-list" id="popupEvents" data-wheel-scroll aria-label="رویدادهای روز"></section>
     <section class="quick-note">
       <label for="popupNote">یادداشت روز انتخاب‌شده</label>
       <textarea id="popupNote" rows="2" placeholder="یادداشتی برای این روز بنویسید..."></textarea>
@@ -121,6 +121,7 @@
 </div>
 
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<div id="quickMenu" class="quick-menu hidden" role="menu" tabindex="-1" aria-label="منوی سریع"></div>
 <div id="modalRoot"></div>
 <div id="hiddenFileInput" class="hidden"></div>
 <script type="module" src="js/main.js"></script>

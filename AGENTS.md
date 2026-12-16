@@ -104,3 +104,18 @@ python3 scripts/make_manifest.py --final
   newer than `SCHEMA_VERSION` opens read-only (`meta.readOnlyReason`) and is
   never written back. Guarded by `tests-js/preferences-recovery.test.js`,
   `tests-js/browser/preferences-recovery.mjs` and the Core tests.
+- The quick menu is the popup's context surface (`ui/quick-menu.js`): a
+  right-click on a mini-calendar day opens it, `Shift+F10`/the Menu key opens it
+  for the selected day, and it lists only destinations that exist (event/task
+  editor, search, settings, pin toggle, close). The menu is a `body` child with
+  a clamped fixed box because `.popup` clips its overflow, it keeps
+  `_contextMenuOpen` set while open, and `Escape`/`Tab` return focus to the
+  selected day. The popup chrome and the full surface keep the platform menu and
+  the direct "add event" shortcut. Guarded by `tests-js/quick-menu.test.js` and
+  `tests-js/browser/quick-menu.mjs`.
+- The wheel pages the mini-calendar one month per gesture (40 px threshold,
+  150 ms cooldown in `createWheelMonthStepper`) and only when the event target is
+  inside `#popupGrid`; text fields, `[data-wheel-scroll]` areas and `Ctrl`+wheel
+  keep their native behaviour, so a new scrollable popup block needs the
+  attribute. `navigateMonth` always steps one month whatever the full-surface
+  view mode is.
