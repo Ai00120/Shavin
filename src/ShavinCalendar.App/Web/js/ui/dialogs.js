@@ -2,7 +2,9 @@
 import { h, openModal, button, iconButton, formRow, field, select, showToast } from './dom.js';
 import { COMMON_TIME_ZONES } from '../core/timezone.js';
 import { PRIORITIES, STATUSES, TASK_LINK_KINDS, TASK_NEXT_ACTION_MAX, TASK_ESTIMATE_MAX_MINUTES,
+  TASK_WAITING_REASON_MAX,
   allowedTaskTransitions, normalizeEvent, normalizeTask, eventEditInitial, buildEventEditPayload } from '../core/model.js';
+import { taskDueHistoryAfterChange, taskPostponeStats, wouldCreateTaskDependencyCycle } from '../core/task-graph.js';
 import { TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import { WEEKDAY_TOKENS } from '../core/recurrence.js';
 import { createAttachmentSection } from './attachments.js';
@@ -257,6 +259,44 @@ export function openTaskEditor(state, { task = null, date } = {}) {
   ], links.find((link) => link.kind === 'note')?.id || '', { id: 'taskNoteLink' });
   // Links of a kind the form does not edit are kept, never dropped on save.
   const keptLinks = links.filter((link) => !TASK_LINK_KINDS.includes(link.kind));
+  // Dependencies are picked from the tasks that already exist.  A stored edge
+  // whose task is gone stays listed (marked missing) so saving cannot drop it
+  // without the user seeing it.
+  const dependencies = Array.isArray(source.dependsOn) ? source.dependsOn : [];
+  const dependencyCandidates = state.data.tasks
+    .filter((candidate) => candidate.id !== source.id)
+    .slice()
+    .sort((a, b) => String(a.dueDate || '9999-12-31').localeCompare(String(b.dueDate || '9999-12-31'))
+      || String(a.title).localeCompare(String(b.title)))
+    .slice(0, TASK_LINK_OPTION_LIMIT);
+  for (const id of dependencies) {
+    if (!dependencyCandidates.some((candidate) => candidate.id === id)) {
+      dependencyCandidates.push({ id, title: id, missing: true });
+    }
+  }
+  const dependsSelect = h('select', {
+    id: 'taskDependsInput',
+    multiple: true,
+    size: String(Math.min(6, Math.max(3, dependencyCandidates.length || 3)))
+  }, dependencyCandidates.map((candidate) => h('option', {
+    value: candidate.id,
+    selected: dependencies.includes(candidate.id) ? true : null
+  }, candidate.missing
+    ? `${t('taskDependencyMissing')} · ${candidate.id}`
+    : `${candidate.title}${candidate.dueDate ? ` · ${state.formatDate(candidate.dueDate)}` : ''}`)));
+  const waitingInput = field('text', {
+    id: 'taskWaitingReasonInput',
+    value: source.waitingReason || '',
+    maxlength: String(TASK_WAITING_REASON_MAX),
+    placeholder: t('taskWaitingReasonHint')
+  });
+  // The count is read from the stored due history, so the form shows the same
+  // number the list does and cannot drift from it.
+  const postponeStats = taskPostponeStats(source);
+  const postponeNote = h('p', { class: 'task-postpone-note', id: 'taskPostponeNote' },
+    postponeStats.count
+      ? t('taskPostponeNote', { n: state.localize(postponeStats.count) })
+      : t('taskPostponeNone'));
   let attachments = source.attachments || [];
   const attachmentSection = createAttachmentSection(state, {
     attachments,
@@ -275,11 +315,14 @@ export function openTaskEditor(state, { task = null, date } = {}) {
       formRow(t('category'), categorySelect),
       formRow(t('reminders'), reminderSelect),
       formRow(t('taskNextAction'), nextActionInput, { full: true }),
+      formRow(t('taskDependencies'), dependsSelect, { full: true, hint: t('taskDependencyHint') }),
+      formRow(t('taskWaitingReason'), waitingInput, { full: true }),
       formRow(t('taskLinkEvent'), eventLinkSelect),
       formRow(t('taskLinkNote'), noteLinkSelect),
       formRow(t('attachmentsTitle'), attachmentSection.element, { full: true }),
       formRow(t('notes'), notesInput, { full: true })
     ]),
+    postponeNote,
     h('div', { class: 'modal-actions' }, [
       isEdit ? button(t('delete'), 'danger-btn left', () => { modal.close(); state.deleteTask(task); }) : null,
       button(t('cancel'), 'subtle-btn', () => modal.close()),
@@ -293,10 +336,23 @@ export function openTaskEditor(state, { task = null, date } = {}) {
           }), 'error');
           return;
         }
+        const nextDueDate = dateInput.value || null;
+        const dependsOn = [...dependsSelect.selectedOptions].map((option) => option.value);
+        // The graph is checked before the write, so a cycle is refused instead of
+        // being stored and shown later.
+        if (wouldCreateTaskDependencyCycle(state.data.tasks, source.id, dependsOn)) {
+          showToast(t('taskDependencyCycle'), 'error');
+          return;
+        }
         const payload = normalizeTask({
           ...(isEdit ? source : {}),
           title: titleInput.value,
-          dueDate: dateInput.value || null,
+          dueDate: nextDueDate,
+          // Only a real edit of an existing due date is a recorded move; a new
+          // task has no history to rewrite.
+          dueHistory: isEdit ? taskDueHistoryAfterChange(source, nextDueDate) : [],
+          dependsOn,
+          waitingReason: waitingInput.value,
           dueTime: timeInput.value || null,
           status: nextStatus,
           completedAt: nextStatus === 'done' ? source.completedAt : null,

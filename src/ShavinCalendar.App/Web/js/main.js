@@ -10,6 +10,10 @@ import {
   buildInboxConversion, applyInboxConversion, buildInboxConversionRevert, applyInboxConversionRevert
 } from './core/inbox-convert.js';
 import { buildActivityMemory, activityRangeFor } from './core/activity.js';
+import {
+  detachTaskDependencies, findTaskDependencyCycles, isRepeatedlyPostponed, taskPostponeStats,
+  taskWorkState, validateTaskDependencyGraph, wouldCreateTaskDependencyCycle
+} from './core/task-graph.js';
 
 document.body.classList.add(bridge.isHost ? 'host' : 'web');
 const app = new ShavinApp();
@@ -20,7 +24,9 @@ window.ShavinCore = {
   transitionTask, filterTasks, taskStatus, isTaskOpen, TASK_STATUSES,
   normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted, inboxCounts,
   buildInboxConversion, applyInboxConversion, buildInboxConversionRevert, applyInboxConversionRevert,
-  buildActivityMemory, activityRangeFor
+  buildActivityMemory, activityRangeFor,
+  detachTaskDependencies, findTaskDependencyCycles, isRepeatedlyPostponed, taskPostponeStats,
+  taskWorkState, validateTaskDependencyGraph, wouldCreateTaskDependencyCycle
 };
 
 app.init().catch((error) => {

@@ -31,6 +31,9 @@ import {
   filterTasks, transitionTask, taskStatus, isTaskOpen
 } from '../core/model.js';
 import {
+  detachTaskDependencies, isRepeatedlyPostponed, taskPostponeStats, taskWorkState
+} from '../core/task-graph.js';
+import {
   createInboxItem, markInboxDeleted, normalizeInboxItem, inboxCounts, inboxConversionLabelKey,
   INBOX_KINDS, INBOX_DEFAULT_KIND, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX
 } from '../core/inbox.js';
@@ -723,9 +726,16 @@ export class ShavinApp {
   }
 
   deleteTask(task) {
-    this.data.tasks = this.data.tasks.filter((item) => item.id !== task.id);
+    // Deleting a task cuts the edges that point at it, so no other task stays
+    // waiting on a record that no longer exists.  The affected tasks are named
+    // in a notice instead of changing silently.
+    const { tasks, affected } = detachTaskDependencies(this.data.tasks, task.id);
+    this.data.tasks = tasks.filter((item) => item.id !== task.id);
     this.scheduleSave();
     this.refresh();
+    if (affected.length) {
+      showToast(this.t('taskDependencyDetached', { n: this.localize(affected.length) }));
+    }
   }
 
   toggleTask(task) {
@@ -811,6 +821,46 @@ export class ShavinApp {
     }
   }
 
+  // The work state and the postpone count are both derived on render: the list
+  // never stores a second copy of what the graph or the due history already says.
+  taskStateBadges(task) {
+    const work = taskWorkState(task, this.data.tasks);
+    const badges = [];
+    if (work.state === 'blocked') {
+      const names = work.blockedBy
+        .map((id) => this.data.tasks.find((item) => item.id === id)?.title)
+        .filter(Boolean)
+        .join(' · ');
+      badges.push(h('span', {
+        class: 'task-state blocked',
+        dataset: { state: 'blocked' },
+        title: this.t('taskBlockedBy', { names })
+      }, `⛓ ${this.t('taskBlocked')}`));
+    } else if (work.state === 'waiting') {
+      badges.push(h('span', {
+        class: 'task-state waiting',
+        dataset: { state: 'waiting' },
+        title: work.waitingReason
+      }, `⏳ ${this.t('taskWaiting')}`));
+    }
+    if (work.missing.length) {
+      badges.push(h('span', {
+        class: 'task-state missing',
+        dataset: { state: 'missing' },
+        title: work.missing.join(' · ')
+      }, `⚠ ${this.t('taskDependencyMissing')}`));
+    }
+    const stats = taskPostponeStats(task);
+    if (stats.count > 0) {
+      badges.push(h('span', {
+        class: `task-postpone${isRepeatedlyPostponed(task) ? ' repeated' : ''}`,
+        dataset: { count: String(stats.count) },
+        title: this.t('taskPostponeTitle', { n: this.localize(stats.count) })
+      }, `↻ ${this.localize(stats.count)}`));
+    }
+    return badges;
+  }
+
   renderTaskItem(task) {
     const status = taskStatus(task);
     const meta = [];
@@ -833,6 +883,7 @@ export class ShavinApp {
         h('span', { class: 'task-meta' }, [
           h('span', { class: `task-status status-${status}` }, this.t(TASK_STATUS_LABEL_KEYS[status])),
           task.priority !== 'none' ? h('span', { class: `task-priority prio-${task.priority}` }, this.t(task.priority)) : null,
+          ...this.taskStateBadges(task),
           ...meta.map((text) => h('span', { class: 'task-detail' }, text))
         ]),
         this.taskLinks(task)

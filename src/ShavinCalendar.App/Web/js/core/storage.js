@@ -6,6 +6,7 @@ import { isValidTimeZone, systemTimeZone, resolveTimeZoneId, isValidSessionTime 
 import { jalaliToISO, parseJalaliDateKey } from './jalali.js';
 import { normalizeEvent, normalizeTask, generateId } from './model.js';
 import { DEFAULT_CATEGORIES, TASK_STATUSES, taskStatus } from './model.js';
+import { validateTaskDependencyGraph } from './task-graph.js';
 import { normalizeInboxItem, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX } from './inbox.js';
 import { attachmentListErrors } from './attachments.js';
 import { normalizeHotkeyGesture, HOTKEY_DEFAULT_GESTURE } from './hotkey.js';
@@ -529,8 +530,21 @@ export function validateData(data) {
       const status = taskStatus(task);
       if ((status === 'done') !== Boolean(task?.completedAt)) errors.push(`tasks[${index}].completedAt`);
       if (task?.done != null && Boolean(task.done) !== (status === 'done')) errors.push(`tasks[${index}].done`);
+      if (task?.dependsOn != null && (!Array.isArray(task.dependsOn) || task.dependsOn.some((id) => typeof id !== 'string' || !id))) {
+        errors.push(`tasks[${index}].dependsOn`);
+      }
+      if (task?.waitingReason != null && typeof task.waitingReason !== 'string') errors.push(`tasks[${index}].waitingReason`);
+      if (task?.dueHistory != null && !Array.isArray(task.dueHistory)) errors.push(`tasks[${index}].dueHistory`);
       errors.push(...attachmentListErrors(task?.attachments, `tasks[${index}].attachments`));
     });
+    // A cycle or a reference to a task that is not in the document is a fact
+    // about the stored data, not a reason to refuse the document: it is
+    // reported as a warning so the user can fix the edge, and the task list
+    // still opens.  Only malformed fields are errors (they cannot be rendered).
+    const graph = validateTaskDependencyGraph(data.tasks);
+    for (const cycle of graph.cycles) warnings.push(`task-cycle:${cycle.join('>')}`);
+    for (const missing of graph.missing) warnings.push(`task-dependency-missing:${missing.taskId}:${missing.dependencyId}`);
+    for (const id of graph.selfReferences) warnings.push(`task-dependency-self:${id}`);
   }
   // Inbox items carry the same optional attachment list; the container itself
   // is already checked above.
