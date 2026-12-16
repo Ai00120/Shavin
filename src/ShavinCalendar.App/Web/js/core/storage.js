@@ -9,6 +9,7 @@ import { DEFAULT_CATEGORIES, TASK_STATUSES, taskStatus } from './model.js';
 import { normalizeInboxItem, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX } from './inbox.js';
 import { attachmentListErrors } from './attachments.js';
 import { normalizeHotkeyGesture, HOTKEY_DEFAULT_GESTURE } from './hotkey.js';
+import { CAPACITY_DEFAULTS, normalizeCapacityParams } from './day-capacity.js';
 import { CALENDAR_IDS, WEEK_START_INDEX } from './calendar-system.js';
 import { HIJRI_PROVIDERS } from './hijri.js';
 import { HOLIDAY_CATEGORIES } from './holidays.js';
@@ -107,6 +108,9 @@ export function defaultPreferences(overrides = {}) {
       { id: 'America/New_York', label: '', enabled: true }
     ],
     tradingSessions: [],
+    // Base of the day capacity metric (P3-05): the window, the rest and the
+    // per-commitment buffer are the user's own numbers, never inferred.
+    capacityParams: { ...CAPACITY_DEFAULTS },
     hoverCloseDelayMs: HOVER_CLOSE_DELAY_DEFAULT_MS,
     popupPinSticky: false,
     weekNumbers: false,
@@ -204,6 +208,7 @@ const PREFERENCE_RULES = Object.freeze({
     value >= HOVER_OPEN_DELAY_MIN_MS && value <= HOVER_OPEN_DELAY_MAX_MS ? value : undefined),
   companionZones: normalizeCompanionZones,
   tradingSessions: normalizeTradingSessions,
+  capacityParams: normalizeCapacityParams,
   hoverCloseDelayMs: (value) => (Number.isInteger(value) &&
     value >= HOVER_CLOSE_DELAY_MIN_MS && value <= HOVER_CLOSE_DELAY_MAX_MS ? value : undefined),
   popupPinSticky: isBoolean,
