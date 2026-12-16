@@ -201,6 +201,13 @@ body[data-theme="light"] .quick-note textarea{background:rgba(255,255,255,.7)}
 .task-status.status-cancelled{color:var(--red)}
 .task-priority.prio-high,.task-priority.prio-urgent{color:var(--red)}
 .task-links{display:flex;flex-wrap:wrap;gap:3px}
+.task-state,.task-postpone{padding:0 4px;border-radius:4px;background:var(--accent-soft);color:var(--muted)}
+.task-state.blocked{color:var(--red)}
+.task-state.missing{color:var(--red)}
+.task-postpone.repeated{color:var(--red);font-weight:600}
+.task-postpone-note{font-size:10px;color:var(--muted);margin:6px 0 0}
+.task-dependencies{display:flex;flex-direction:column;gap:4px}
+.task-dependencies select{width:100%;min-height:62px;border-radius:9px;background:var(--surface);border:1px solid var(--line);color:var(--text);font-size:11px;padding:2px}
 .task-link{font-size:9px;padding:0 4px;border-radius:4px;border:1px solid var(--line);background:var(--surface);color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .task-item.cancelled .task-title{text-decoration:line-through;color:var(--faint)}
 .task-item.cancelled .check{color:var(--red);border-color:var(--line-strong)}

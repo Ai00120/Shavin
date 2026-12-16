@@ -190,6 +190,21 @@ python3 scripts/make_manifest.py --final
   day timeline or reminders. Guarded by `tests-js/task-lifecycle.test.js`,
   `tests-js/browser/task-lifecycle.mjs` and the Core validator/store tests; docs
   live in `docs/TASK_LIFECYCLE_FA.md`.
+- Task dependencies, waiting and the postpone counter are additive inside
+  schema v3: `dependsOn` (task id references, max 12, never self), `waitingReason`
+  (≤300 chars) and `dueHistory` (`{from,to,at}`, max 50, the real due-date moves)
+  live on the existing task with no schema bump. `js/core/task-graph.js` owns the
+  derived queries: `wouldCreateTaskDependencyCycle` refuses a cycle before the
+  write, `findTaskDependencyCycles`/`validateTaskDependencyGraph` report a stored
+  cycle, a dangling reference or a self edge (warnings in `validateData`, never a
+  blocked startup), `taskWorkState` derives `blocked` (an open dependency) or
+  `waiting` (the user's reason) and nothing stores that state, and
+  `detachTaskDependencies` cuts the edges pointing at a deleted task while
+  `deleteTask` names the affected tasks in a notice. `taskPostponeStats` counts
+  only recorded moves where `to > from` (a first date or an earlier date is not a
+  postpone; the count is never stored), and no path reschedules a task
+  automatically. Guarded by `tests-js/task-graph.test.js` and
+  `tests-js/browser/task-graph.mjs`; docs live in `docs/TASK_DEPENDENCIES_FA.md`.
 - The inbox (`viewMode = 'inbox'`, tab `data-view="inbox"`) keeps raw captures
   in the shared document as an additive, optional `inbox` array:
   `schemaVersion` stays 3 and no migration runs, and a document without the key

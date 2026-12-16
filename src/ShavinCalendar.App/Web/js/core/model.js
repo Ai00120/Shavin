@@ -24,6 +24,13 @@ export const TASK_LINK_MAX = 8;
 export const TASK_LINK_ID_MAX = 200;
 export const TASK_NEXT_ACTION_MAX = 500;
 export const TASK_ESTIMATE_MAX_MINUTES = 7 * 24 * 60;
+// Dependency edges point at other tasks by id (a reference, never a copy), the
+// waiting reason is free text the user writes, and the due history keeps every
+// due-date move so a postpone count can be derived instead of guessed.
+export const TASK_DEPENDENCY_MAX = 12;
+export const TASK_DEPENDENCY_ID_MAX = 200;
+export const TASK_WAITING_REASON_MAX = 300;
+export const TASK_DUE_HISTORY_MAX = 50;
 export const DEFAULT_CATEGORIES = Object.freeze([
   { id: 'work', nameFa: 'کاری', nameEn: 'Work', color: '#4f8cff' },
   { id: 'personal', nameFa: 'شخصی', nameEn: 'Personal', color: '#22c55e' },
@@ -297,8 +304,9 @@ export function eventInstants(event, timeZoneId = event.timeZoneId) {
 export function normalizeTask(input = {}, context = {}) {
   const now = context.now || new Date().toISOString();
   const status = taskStatus(input);
+  const id = input.id || generateId('task');
   return {
-    id: input.id || generateId('task'),
+    id,
     title: String(input.title ?? '').trim().slice(0, 200) || '(بدون عنوان)',
     notes: String(input.notes ?? '').slice(0, 5000),
     status,
@@ -316,6 +324,11 @@ export function normalizeTask(input = {}, context = {}) {
     // without renaming the task.
     nextAction: String(input.nextAction ?? '').trim().slice(0, TASK_NEXT_ACTION_MAX),
     links: normalizeTaskLinks(input.links),
+    // `dependsOn` is the dependency edge; `waitingReason` is why the user put
+    // the task on hold; `dueHistory` is the recorded due-date moves.
+    dependsOn: normalizeTaskDependencies(input.dependsOn, id),
+    waitingReason: String(input.waitingReason ?? '').trim().slice(0, TASK_WAITING_REASON_MAX),
+    dueHistory: normalizeTaskDueHistory(input.dueHistory),
     attachments: normalizeAttachments(input.attachments),
     reminderMinutes: Number.isFinite(input.reminderMinutes) ? input.reminderMinutes : null,
     createdAt: input.createdAt || now,
@@ -398,6 +411,37 @@ function normalizeTaskLinks(links) {
   return out;
 }
 
+// A task cannot depend on itself and the same dependency is kept once.
+function normalizeTaskDependencies(dependsOn, selfId) {
+  if (!Array.isArray(dependsOn)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of dependsOn) {
+    const id = String(raw ?? '').trim().slice(0, TASK_DEPENDENCY_ID_MAX);
+    if (!id || id === selfId || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= TASK_DEPENDENCY_MAX) break;
+  }
+  return out;
+}
+
+// One entry per due-date move the user made: where it came from, where it went
+// and when.  A cleared due date keeps `to: null`, so the record stays honest
+// instead of pretending the task never had a date.
+function normalizeTaskDueHistory(history) {
+  if (!Array.isArray(history)) return [];
+  const out = [];
+  for (const raw of history) {
+    const from = raw?.from && isValidISO(raw.from) ? raw.from : null;
+    const to = raw?.to && isValidISO(raw.to) ? raw.to : null;
+    if (!from && !to) continue;
+    const at = typeof raw?.at === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(raw.at) ? raw.at : null;
+    out.push({ from, to, at });
+  }
+  return out.slice(-TASK_DUE_HISTORY_MAX);
+}
+
 export function validateTask(task) {
   const errors = [];
   if (!task?.title) errors.push('title');
@@ -412,6 +456,11 @@ export function validateTask(task) {
   }
   if (task?.nextAction != null && typeof task.nextAction !== 'string') errors.push('nextAction');
   if (task?.links != null && !Array.isArray(task.links)) errors.push('links');
+  if (task?.dependsOn != null && (!Array.isArray(task.dependsOn) || task.dependsOn.some((id) => typeof id !== 'string' || !id))) {
+    errors.push('dependsOn');
+  }
+  if (task?.waitingReason != null && typeof task.waitingReason !== 'string') errors.push('waitingReason');
+  if (task?.dueHistory != null && !Array.isArray(task.dueHistory)) errors.push('dueHistory');
   return { ok: errors.length === 0, errors };
 }
 

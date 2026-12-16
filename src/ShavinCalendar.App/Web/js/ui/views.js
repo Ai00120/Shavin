@@ -3,6 +3,7 @@
 import { h } from './dom.js';
 import { TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import { taskStatus } from '../core/model.js';
+import { taskPostponeStats, taskWorkState } from '../core/task-graph.js';
 import { monthGrid, weekdayOrder, weekdayName } from '../core/calendar-system.js';
 import { addDaysToISO, compareISO } from '../core/civil.js';
 import { describeDistance, REASON_KEYS } from '../core/now-next.js';
@@ -351,8 +352,12 @@ export function renderAgenda(state) {
     }
     for (const task of group.tasks) {
       const status = taskStatus(task);
+      const work = taskWorkState(task, state.data.tasks);
+      const postpones = taskPostponeStats(task).count;
       const meta = [
         state.t(TASK_STATUS_LABEL_KEYS[status]),
+        work.state === 'blocked' ? `⛓ ${state.t('taskBlocked')}` : work.state === 'waiting' ? `⏳ ${state.t('taskWaiting')}` : null,
+        postpones > 0 ? `↻ ${state.localize(postpones)}` : null,
         task.priority !== 'none' ? state.t(task.priority) : null,
         task.nextAction || null
       ].filter(Boolean).join(' · ');
