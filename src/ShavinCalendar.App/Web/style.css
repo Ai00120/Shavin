@@ -236,6 +236,32 @@ body.show-week-numbers .weeknum-col{display:grid}
 .timed-event{position:absolute;inset-inline:2px;border-radius:7px;padding:2px 5px;font-size:9px;line-height:1.35;overflow:hidden;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent-2));border:1px solid rgba(255,255,255,.24);cursor:pointer;z-index:2}
 .timed-event .t{font-size:8px;opacity:.9;display:block}
 .timed-event.all-day{position:static;inset:auto;margin:1px 0}
+
+/* ---------- Day timeline (P3-02 / CAL-06) ---------- */
+/* The hour scale is declared here and mirrored by PX_PER_HOUR in
+   js/core/day-timeline.js; tests-js/day-timeline.test.js compares both. */
+.day-view .time-grid{--hour-h:44px;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
+.day-view .time-axis{position:relative;display:block}
+.day-view .time-axis span{position:absolute;inset-inline-end:0;height:auto;padding-inline-end:5px;transform:translateY(-50%);white-space:nowrap}
+.day-view .time-axis span.ambiguous{color:var(--gold)}
+.day-view .day-col{min-height:0}
+.day-view .hour-line{height:var(--hour-h)}
+.day-view .timed-event{inset-inline:auto;z-index:3;display:flex;flex-direction:column;gap:1px;align-items:stretch;text-align:start}
+.day-view .timed-event .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.day-view .timed-event.overlapping{border-color:rgba(255,255,255,.6);box-shadow:0 0 0 1px rgba(5,12,26,.4)}
+.day-view .timed-event.continues-before{border-top:2px dashed rgba(255,255,255,.7)}
+.day-view .timed-event.continues-after{border-bottom:2px dashed rgba(255,255,255,.7)}
+.free-gap{position:absolute;inset-inline:0;z-index:1;border:1px dashed var(--line);border-radius:8px;background:rgba(160,190,240,.03);padding:2px 6px;overflow:hidden;pointer-events:none}
+.free-gap-label{font-size:8.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.timeline-task{position:absolute;inset-inline-start:0;z-index:4;display:flex;align-items:center;gap:4px;max-inline-size:100%;padding:1px 6px;border-radius:999px;border:1px solid var(--line-strong);background:var(--glass-strong);font-size:8.5px;text-align:start;white-space:nowrap;overflow:hidden;transform:translateY(-50%)}
+.timeline-task .marker{width:6px;height:6px;border-radius:50%;background:var(--gold);flex:none}
+.timeline-task .t{color:var(--muted);font-variant-numeric:tabular-nums}
+.timeline-task .n{overflow:hidden;text-overflow:ellipsis}
+.timeline-task .hint{color:var(--faint);font-size:7.5px;flex:none}
+.day-view .all-day-cell{display:flex;flex-wrap:wrap;align-items:center;gap:2px;white-space:normal;min-height:22px}
+.all-day-chip{display:inline-flex;align-items:center;gap:3px;max-inline-size:100%;padding:0 6px;border-radius:999px;background:var(--accent-soft);font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.all-day-chip .swatch{width:5px;height:5px;border-radius:50%;flex:none}
+.all-day-chip .label{overflow:hidden;text-overflow:ellipsis}
 .week-nav{display:flex;align-items:center;justify-content:center;gap:8px;font-size:11px;color:var(--muted)}
 .day-agenda{display:flex;flex-direction:column;gap:6px;overflow:auto;flex:1}
 

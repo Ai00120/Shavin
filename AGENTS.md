@@ -142,3 +142,16 @@ python3 scripts/make_manifest.py --final
   deadline; a date-only task is due at 23:59 local). Items open the existing
   editors and nothing in the page writes. Guarded by `tests-js/now-next.test.js`
   and `tests-js/browser/now-next.mjs`; docs live in `docs/NOW_NEXT_FA.md`.
+- The day view is a 24-hour timeline (`js/core/day-timeline.js`,
+  `viewMode = 'day'`): `buildDayTimeline` returns the overlap columns
+  (`layoutColumns`), the free gaps (`freeGaps`, the exact complement of the
+  timed events, no invented buffer), the timed-task markers and the hour marks.
+  A concurrent event keeps its own column, all-day values stay in their own row
+  above the axis, and a timed task is a marker with `durationKnown: false`
+  ("duration unknown") that never shrinks a gap because the model stores no
+  task duration. Positions are minutes from the day's start instant in the
+  reference zone, so `dayMinutes` is 1380/1500 on a DST day and `hourMarks`
+  reports the missing (`exists: false`) or repeated (`ambiguous: true`) hour.
+  `PX_PER_HOUR` mirrors `--hour-h` in `style.css`, so change them together.
+  Guarded by `tests-js/day-timeline.test.js` and
+  `tests-js/browser/day-timeline.mjs`; docs live in `docs/DAY_TIMELINE_FA.md`.
