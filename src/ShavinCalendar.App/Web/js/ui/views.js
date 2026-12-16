@@ -1,6 +1,8 @@
 // Calendar view renderers.  Every view consumes the same date domain helpers
 // from the controller; no view performs its own calendar arithmetic.
 import { h } from './dom.js';
+import { TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
+import { taskStatus } from '../core/model.js';
 import { monthGrid, weekdayOrder, weekdayName } from '../core/calendar-system.js';
 import { addDaysToISO, compareISO } from '../core/civil.js';
 import { describeDistance, REASON_KEYS } from '../core/now-next.js';
@@ -338,10 +340,22 @@ export function renderAgenda(state) {
       ]));
     }
     for (const task of group.tasks) {
-      root.append(h('div', { class: 'agenda-item', onclick: () => state.openTask(task) }, [
+      const status = taskStatus(task);
+      const meta = [
+        state.t(TASK_STATUS_LABEL_KEYS[status]),
+        task.priority !== 'none' ? state.t(task.priority) : null,
+        task.nextAction || null
+      ].filter(Boolean).join(' · ');
+      root.append(h('div', { class: `agenda-item task-status-${status}`, dataset: { taskId: task.id }, onclick: () => state.openTask(task) }, [
         h('span', { class: 'when' }, state.formatDate(iso)),
-        h('span', { class: 'label' }, [h('strong', {}, task.title), h('span', { class: 'meta' }, state.t('tasks'))]),
-        h('span', { class: `dot ${task.done ? 'task' : ''}`, style: { width: '8px', height: '8px', borderRadius: '50%', background: task.done ? 'var(--green)' : 'var(--muted)' } })
+        h('span', { class: 'label' }, [h('strong', {}, task.title), h('span', { class: 'meta' }, meta)]),
+        h('span', {
+          class: `dot ${status === 'done' ? 'task' : ''}`,
+          style: {
+            width: '8px', height: '8px', borderRadius: '50%',
+            background: status === 'done' ? 'var(--green)' : status === 'cancelled' ? 'var(--red)' : 'var(--muted)'
+          }
+        })
       ]));
     }
   }

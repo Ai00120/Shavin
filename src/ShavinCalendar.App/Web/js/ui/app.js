@@ -19,13 +19,16 @@ import { openSettings } from './settings.js';
 import {
   getCalendarSystem, CALENDAR_IDS, weekdayName, localizeDigits, toWesternDigits
 } from '../core/calendar-system.js';
-import { createI18n } from '../core/i18n.js';
+import { createI18n, TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import {
   createDefaultData, normalizePreferences, resetPreferences, upgradeData, serializeData,
   exportDocument, importDocument, mergeEvents, parseDataJson, APP_VERSION,
   MAX_JSON_IMPORT_BYTES, MAX_ICS_IMPORT_BYTES
 } from '../core/storage.js';
-import { normalizeEvent, normalizeTask, duplicateEvent, searchEvents, eventInstants } from '../core/model.js';
+import {
+  PRIORITIES, TASK_STATUSES, normalizeEvent, normalizeTask, duplicateEvent, searchEvents, eventInstants,
+  filterTasks, transitionTask, taskStatus, isTaskOpen
+} from '../core/model.js';
 import {
   createInboxItem, markInboxDeleted, inboxCounts,
   INBOX_KINDS, INBOX_DEFAULT_KIND, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX
@@ -34,7 +37,7 @@ import { expandOccurrences, eventDurationMinutes } from '../core/recurrence.js';
 import { selectNowNext, NOW_NEXT_HORIZON_DAYS } from '../core/now-next.js';
 import { buildActivityMemory, activityRangeFor, ACTIVITY_DEFAULT_DAYS, ACTIVITY_MAX_DAYS } from '../core/activity.js';
 import { HOTKEY_DEFAULT_GESTURE, hotkeyStatusMessageKey, hotkeyStatusOk } from '../core/hotkey.js';
-import { isoToJalali, jalaliDateKey } from '../core/jalali.js';
+import { isoToJalali, jalaliDateKey, parseJalaliDateKey, jalaliToISO } from '../core/jalali.js';
 import { addDaysToISO, compareISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetweenISO } from '../core/civil.js';
 import { createHolidayService } from '../core/holidays.js';
 import { wallTimeToInstant, wallParts, systemTimeZone, companionClocks, sessionStateAt, nextSessionTransition } from '../core/timezone.js';
@@ -55,6 +58,10 @@ export class ShavinApp {
     this.viewMode = 'month';
     this.searchQuery = '';
     this.searchFilters = { category: null, priority: null };
+    // The task filters are a session view over the day list, not a stored
+    // preference: nothing about them reaches the document.
+    this.taskFilters = { status: '', priority: '' };
+    this._taskFilterLocale = null;
     this.version = 0;
     this.holidayDatasets = [];
     this.holidays = createHolidayService([]);
@@ -709,11 +716,114 @@ export class ShavinApp {
   toggleTask(task) {
     const target = this.data.tasks.find((item) => item.id === task.id);
     if (!target) return;
-    target.done = !target.done;
-    target.completedAt = target.done ? new Date().toISOString() : null;
-    target.updatedAt = new Date().toISOString();
+    // The checkbox is the quick path between "done" and the open state; every
+    // other move goes through the editor's status select.
+    const next = taskStatus(target) === 'done' || taskStatus(target) === 'cancelled' ? 'todo' : 'done';
+    const index = this.data.tasks.indexOf(target);
+    try {
+      this.data.tasks[index] = transitionTask(target, next);
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+      return;
+    }
     this.scheduleSave();
     this.refresh();
+  }
+
+  taskEstimateText(minutes) {
+    if (minutes >= 60 && minutes % 60 === 0) {
+      return this.t('taskEstimateHours', { n: this.localize(minutes / 60) });
+    }
+    return this.t('taskEstimateMinutes', { n: this.localize(minutes) });
+  }
+
+  // The task filters are rebuilt only when the language changes, so a filter
+  // that is being used keeps its focus and its open dropdown.
+  syncTaskFilters() {
+    const statusSelect = byId('taskStatusFilter');
+    const prioritySelect = byId('taskPriorityFilter');
+    if (!statusSelect || !prioritySelect) return;
+    if (this._taskFilterLocale !== this.locale) {
+      this._taskFilterLocale = this.locale;
+      replace(statusSelect, [
+        { value: '', label: this.t('taskFilterAll') },
+        { value: 'open', label: this.t('taskFilterOpen') },
+        ...TASK_STATUSES.map((status) => ({ value: status, label: this.t(TASK_STATUS_LABEL_KEYS[status]) }))
+      ].map((option) => h('option', { value: option.value }, option.label)));
+      replace(prioritySelect, [
+        { value: '', label: this.t('taskFilterAll') },
+        ...PRIORITIES.map((priority) => ({ value: priority, label: this.t(priority) }))
+      ].map((option) => h('option', { value: option.value }, option.label)));
+    }
+    statusSelect.value = this.taskFilters.status;
+    prioritySelect.value = this.taskFilters.priority;
+    for (const [select, label] of [[statusSelect, 'taskFilterStatus'], [prioritySelect, 'taskFilterPriority']]) {
+      select.setAttribute('aria-label', this.t(label));
+      select.title = this.t(label);
+    }
+  }
+
+  taskLinks(task) {
+    const links = Array.isArray(task.links) ? task.links : [];
+    const badges = [];
+    for (const link of links) {
+      const event = link.kind === 'event' ? this.data.events.find((item) => item.id === link.id) : null;
+      // A link whose record is gone is not drawn; the stored reference stays
+      // untouched so a restored import can point at it again.
+      if (link.kind === 'event' && !event) continue;
+      const label = link.kind === 'event' ? event.title : link.id;
+      badges.push(h('button', {
+        type: 'button',
+        class: `task-link kind-${link.kind}`,
+        title: this.t(link.kind === 'event' ? 'taskLinkEvent' : 'taskLinkNote'),
+        onclick: (domEvent) => { domEvent.stopPropagation(); this.openTaskLink(link); }
+      }, `${link.kind === 'event' ? '◆' : '✎'} ${label}`));
+    }
+    return badges.length ? h('span', { class: 'task-links' }, badges) : null;
+  }
+
+  openTaskLink(link) {
+    if (link.kind === 'event') {
+      const event = this.data.events.find((item) => item.id === link.id);
+      if (event) this.openEvent(event);
+      return;
+    }
+    try {
+      const { jy, jm, jd } = parseJalaliDateKey(link.id);
+      this.select(jalaliToISO(jy, jm, jd));
+    } catch {
+      // A note reference that is not a Jalali day key has nowhere to open.
+    }
+  }
+
+  renderTaskItem(task) {
+    const status = taskStatus(task);
+    const meta = [];
+    if (task.dueTime) meta.push(this.formatTime(task.dueTime));
+    if (task.estimateMinutes != null) meta.push(this.taskEstimateText(task.estimateMinutes));
+    return h('div', {
+      class: `task-item${status === 'done' ? ' done' : ''}${status === 'cancelled' ? ' cancelled' : ''}`,
+      dataset: { taskId: task.id, status }
+    }, [
+      h('button', {
+        type: 'button',
+        class: 'check',
+        title: status === 'todo' || status === 'in_progress' ? this.t('done') : this.t('taskReopen'),
+        'aria-label': status === 'todo' || status === 'in_progress' ? this.t('done') : this.t('taskReopen'),
+        onclick: () => this.toggleTask(task)
+      }, status === 'done' ? '✓' : status === 'cancelled' ? '—' : ''),
+      h('span', { class: 'label', style: { flex: '1', cursor: 'pointer' }, onclick: () => this.openTask(task) }, [
+        h('span', { class: 'task-title' }, task.title),
+        task.nextAction ? h('span', { class: 'task-next' }, task.nextAction) : null,
+        h('span', { class: 'task-meta' }, [
+          h('span', { class: `task-status status-${status}` }, this.t(TASK_STATUS_LABEL_KEYS[status])),
+          task.priority !== 'none' ? h('span', { class: `task-priority prio-${task.priority}` }, this.t(task.priority)) : null,
+          ...meta.map((text) => h('span', { class: 'task-detail' }, text))
+        ]),
+        this.taskLinks(task)
+      ]),
+      h('button', { type: 'button', class: 'del', style: { color: 'var(--red)' }, title: this.t('delete'), onclick: () => this.deleteTask(task) }, '×')
+    ]);
   }
 
   setNote(iso, text) {
@@ -1781,11 +1891,11 @@ export class ShavinApp {
         h('button', { type: 'button', class: 'del', title: this.t('delete'), onclick: () => this.confirmDeleteEvent(item.event, item.occurrence, Boolean(item.event.recurrence)) }, '×')
       ])
     ])) : [h('div', { class: 'muted' }, this.t('noEvents'))]);
-    replace(byId('taskList'), info.tasks.length ? info.tasks.map((task) => h('div', { class: `task-item${task.done ? ' done' : ''}` }, [
-      h('button', { type: 'button', class: 'check', title: this.t('done'), onclick: () => this.toggleTask(task) }, task.done ? '✓' : ''),
-      h('span', { class: 'label', style: { flex: '1', cursor: 'pointer' }, onclick: () => this.openTask(task) }, task.title),
-      h('button', { type: 'button', class: 'del', style: { color: 'var(--red)' }, title: this.t('delete'), onclick: () => this.deleteTask(task) }, '×')
-    ])) : [h('div', { class: 'muted' }, this.t('noTasks'))]);
+    this.syncTaskFilters();
+    const visibleTasks = filterTasks(info.tasks, this.taskFilters);
+    replace(byId('taskList'), visibleTasks.length
+      ? visibleTasks.map((task) => this.renderTaskItem(task))
+      : [h('div', { class: 'muted' }, info.tasks.length ? this.t('taskFilterEmpty') : this.t('noTasks'))]);
     const note = byId('fullNote');
     if (note && document.activeElement !== note) note.value = this.getNote(this.selectedISO);
   }
@@ -1864,7 +1974,8 @@ export class ShavinApp {
       }
 
       for (const task of this.data.tasks) {
-        if (task.done || !task.dueDate || task.reminderMinutes == null) continue;
+        // A finished or cancelled task is not a reminder source.
+        if (!isTaskOpen(task) || !task.dueDate || task.reminderMinutes == null) continue;
         const time = task.dueTime || '09:00';
         let instant;
         try {
@@ -2061,6 +2172,12 @@ export class ShavinApp {
     if (popupNote) popupNote.addEventListener('input', () => this._noteDebounced(this.selectedISO, popupNote.value));
     const fullNote = byId('fullNote');
     if (fullNote) fullNote.addEventListener('input', () => this._noteDebounced(this.selectedISO, fullNote.value));
+    // The task filters only change what the day list shows; they never touch
+    // the document, so no save is scheduled.
+    for (const [id, key] of [['taskStatusFilter', 'status'], ['taskPriorityFilter', 'priority']]) {
+      const filter = byId(id);
+      if (filter) filter.addEventListener('change', () => { this.taskFilters[key] = filter.value; this.refresh(); });
+    }
 
     const dragZone = document.querySelector('.popup-head.drag-zone');
     if (dragZone) dragZone.addEventListener('mousedown', (event) => {

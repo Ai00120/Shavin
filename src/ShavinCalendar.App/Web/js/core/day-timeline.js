@@ -9,6 +9,7 @@
 import { addDaysToISO, isValidISO } from './civil.js';
 import { isValidTimeZone, wallTimeToInstant } from './timezone.js';
 import { eventDurationMinutes } from './recurrence.js';
+import { isTaskOpen } from './model.js';
 
 export const MINUTES_PER_DAY = 1440;
 // Mirrored by --hour-h in style.css; tests-js/day-timeline.test.js compares both
@@ -168,11 +169,13 @@ export function buildDayTimeline({ occurrences = [], tasks = [], date, timeZoneI
   let untimedTaskCount = 0;
   for (const task of tasks) {
     if (!task || task.dueDate !== date) continue;
+    // A finished or cancelled task is not work for this day: it is neither a
+    // marker on the axis nor part of the untimed count.
+    if (!isTaskOpen(task)) continue;
     if (!task.dueTime) {
       untimedTaskCount += 1;
       continue;
     }
-    if (task.done) continue;
     markers.push({
       kind: 'task',
       task,

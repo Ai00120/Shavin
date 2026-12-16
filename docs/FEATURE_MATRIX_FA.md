@@ -38,7 +38,8 @@
 | استثنا: این رخداد/این و بعد/کل مجموعه | پیاده‌شده | UI و `exdates`/`overrides` |
 | DST در تکرار | پیاده‌شده در سطح wall-clock | تست‌های timezone |
 | جست‌وجو/فیلتر تاریخ/عنوان/دسته/اولویت/وضعیت | پیاده‌شده | UI search |
-| وظیفه با due date/time، done، priority، category، reminder | پیاده‌شده | مدل/UI |
+| وظیفه با due date/time، priority، category، reminder | پیاده‌شده | مدل/UI |
+| چرخه‌ی عمر وظیفه: `status` با transition مجاز، `completedAt` سازگار، تخمین، قدم بعدی، لینک رویداد/یادداشت | پیاده‌شده | `model.js`، فهرست روز، فرم ویرایش؛ تست `task-lifecycle`؛ `docs/TASK_LIFECYCLE_FA.md` |
 | یادآور چندگانه | مدل تا ۸ مورد | UI فقط یک reminder در فرم دارد؛ بقیه بدون تغییر حفظ می‌شوند |
 
 ## ۴. یادآور و اعلان

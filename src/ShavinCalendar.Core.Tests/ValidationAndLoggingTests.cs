@@ -150,6 +150,37 @@ public sealed class ValidationAndLoggingTests
     }
 
     [Fact]
+    public void Shape_validator_accepts_the_additive_task_lifecycle_fields()
+    {
+        // A v3 task written before the lifecycle existed still loads: status,
+        // estimate, next action and links are optional additions, so only the
+        // container type is structural here.
+        var legacy = DataShapeValidator.Parse(
+            """{"schemaVersion":3,"notes":{},"events":[],"tasks":[{"id":"task_1","title":"خرید کتاب","done":true}]}""");
+        Assert.Equal("خرید کتاب", legacy.GetProperty("tasks")[0].GetProperty("title").GetString());
+
+        var extended = DataShapeValidator.Parse("""
+            {"schemaVersion":3,"notes":{},"events":[],"tasks":[{
+              "id":"task_1","title":"خرید کتاب","status":"in_progress","done":false,"completedAt":null,
+              "priority":"high","dueDate":"2026-12-16","dueTime":"18:00","estimateMinutes":45,
+              "nextAction":"سفارش از کتاب‌فروشی",
+              "links":[{"kind":"event","id":"evt_1"},{"kind":"note","id":"1405/09/25"}]}]}
+            """);
+        var task = extended.GetProperty("tasks")[0];
+        Assert.Equal("in_progress", task.GetProperty("status").GetString());
+        Assert.Equal(45, task.GetProperty("estimateMinutes").GetInt32());
+        Assert.Equal("سفارش از کتاب‌فروشی", task.GetProperty("nextAction").GetString());
+        Assert.Equal(2, task.GetProperty("links").GetArrayLength());
+        Assert.Equal("event", task.GetProperty("links")[0].GetProperty("kind").GetString());
+
+        foreach (var tasks in new[] { "\"nope\"", "{}", "7", "false" })
+        {
+            var json = $$"""{"schemaVersion":3,"notes":{},"events":[],"tasks":{{tasks}}}""";
+            Assert.Throws<InvalidDataException>(() => DataShapeValidator.Parse(json));
+        }
+    }
+
+    [Fact]
     public void Shape_validator_treats_the_inbox_as_an_optional_additive_array()
     {
         // A v3 document written before the inbox existed still loads.

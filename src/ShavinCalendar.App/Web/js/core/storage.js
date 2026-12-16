@@ -5,7 +5,7 @@ import { isValidISO } from './civil.js';
 import { isValidTimeZone, systemTimeZone, resolveTimeZoneId, isValidSessionTime } from './timezone.js';
 import { jalaliToISO, parseJalaliDateKey } from './jalali.js';
 import { normalizeEvent, normalizeTask, generateId } from './model.js';
-import { DEFAULT_CATEGORIES } from './model.js';
+import { DEFAULT_CATEGORIES, TASK_STATUSES, taskStatus } from './model.js';
 import { normalizeInboxItem, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX } from './inbox.js';
 import { normalizeHotkeyGesture, HOTKEY_DEFAULT_GESTURE } from './hotkey.js';
 import { CALENDAR_IDS, WEEK_START_INDEX } from './calendar-system.js';
@@ -505,6 +505,18 @@ export function validateData(data) {
       if (!event?.start?.date || !isValidISO(event.start.date)) errors.push(`events[${index}].start.date`);
       if (!event?.allDay && !/^([01]\d|2[0-3]):[0-5]\d$/.test(event?.start?.time || '')) errors.push(`events[${index}].start.time`);
       if (!isValidTimeZone(event?.start?.tz || 'UTC')) errors.push(`events[${index}].start.tz`);
+    });
+  }
+  // A stored task must keep its lifecycle consistent: an unknown status or a
+  // completion timestamp that disagrees with the status is a document error,
+  // not something the writer may persist and fix up later.
+  if (Array.isArray(data.tasks)) {
+    data.tasks.forEach((task, index) => {
+      if (!task?.id) errors.push(`tasks[${index}].id`);
+      if (task?.status != null && !TASK_STATUSES.includes(task.status)) errors.push(`tasks[${index}].status`);
+      const status = taskStatus(task);
+      if ((status === 'done') !== Boolean(task?.completedAt)) errors.push(`tasks[${index}].completedAt`);
+      if (task?.done != null && Boolean(task.done) !== (status === 'done')) errors.push(`tasks[${index}].done`);
     });
   }
   return { ok: errors.length === 0, errors, warnings };
