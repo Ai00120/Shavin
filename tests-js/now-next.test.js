@@ -285,7 +285,8 @@ test('the page is reachable from the full view and the popup, and is read-only',
 
   assert.match(indexHtml, /<button class="tab" data-view="nownext" role="tab"/);
   assert.match(indexHtml, /<button class="icon-btn" id="popupNowNext"/);
-  assert.match(appJs, /'nownext'\]\.includes\(mode\)/, 'setView accepts the new mode');
+  // The accepted-view list is allowed to grow; only membership matters here.
+  assert.match(appJs, /'nownext'[^\]]*\]\.includes\(mode\)/, 'setView accepts the new mode');
   assert.match(appJs, /this\.viewMode === 'nownext'\) content = renderNowNext\(this\)/);
   assert.match(appJs, /tab\.dataset\.view === 'nownext' \? 'nowNext' : tab\.dataset\.view/, 'the tab label is localised');
   assert.match(appJs, /click\('popupNowNext', \(\) => this\.openNowNext\(\)\)/);

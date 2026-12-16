@@ -137,4 +137,27 @@ public sealed class ValidationAndLoggingTests
             Assert.Equal(1, parsed.GetProperty("events").GetArrayLength());
         }
     }
+
+    [Fact]
+    public void Shape_validator_treats_the_inbox_as_an_optional_additive_array()
+    {
+        // A v3 document written before the inbox existed still loads.
+        var withoutInbox = DataShapeValidator.Parse("""{"schemaVersion":3,"notes":{},"events":[],"tasks":[]}""");
+        Assert.False(withoutInbox.TryGetProperty("inbox", out _));
+
+        var withInbox = DataShapeValidator.Parse("""
+            {"schemaVersion":3,"notes":{},"events":[],"tasks":[],
+             "inbox":[{"id":"inbox_1","rawText":"ایده خام","state":"draft"}]}
+            """);
+        Assert.Equal(1, withInbox.GetProperty("inbox").GetArrayLength());
+        Assert.Equal("ایده خام", withInbox.GetProperty("inbox")[0].GetProperty("rawText").GetString());
+
+        // Only the container type is structural.  Individual damaged items are
+        // quarantined by the UI, but a non-array inbox is a malformed document.
+        foreach (var inbox in new[] { "\"nope\"", "{}", "7", "false" })
+        {
+            var json = $$"""{"schemaVersion":3,"notes":{},"events":[],"tasks":[],"inbox":{{inbox}}}""";
+            Assert.Throws<InvalidDataException>(() => DataShapeValidator.Parse(json));
+        }
+    }
 }

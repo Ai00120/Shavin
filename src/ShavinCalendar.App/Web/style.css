@@ -311,6 +311,51 @@ body.show-week-numbers .weeknum-col{display:grid}
 .nn-empty{margin:0;font-size:11.5px;color:var(--muted);padding:8px 2px}
 body[data-theme="light"] .nn-item{background:rgba(255,255,255,.72)}
 
+/* ---------- Inbox (P4-01) ---------- */
+.inbox-view{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow:auto;padding-inline-end:4px;scrollbar-gutter:stable}
+.inbox-composer{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:16px;border:1px solid var(--line);background:linear-gradient(135deg,var(--accent-soft),transparent 72%)}
+.inbox-composer-title{margin:0;font-size:13px;font-weight:600;color:var(--accent)}
+.inbox-intro{margin:0;font-size:11.5px;color:var(--muted)}
+.inbox-input{width:100%;min-height:66px;resize:vertical;border-radius:11px;background:rgba(0,0,0,.18);border:1px solid var(--line);padding:9px 10px;line-height:1.8;user-select:text}
+.inbox-input:focus{outline:none;box-shadow:var(--focus);border-color:var(--line-strong)}
+body[data-theme="light"] .inbox-input{background:#fff}
+.inbox-composer-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.inbox-kinds{display:flex;gap:5px;flex-wrap:wrap}
+.inbox-kind-chip{padding:4px 10px;border-radius:999px;font-size:11px;color:var(--muted);border:1px solid var(--line);background:var(--surface)}
+.inbox-kind-chip:hover{background:var(--surface-hover)}
+.inbox-kind-chip.on{background:var(--accent-soft);color:var(--accent);border-color:rgba(111,157,255,.4);font-weight:600}
+.inbox-kind-chip:focus-visible{outline:none;box-shadow:var(--focus)}
+.inbox-hint{margin:0;font-size:10px;color:var(--faint)}
+.inbox-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--muted);border-block:1px solid var(--line);padding-block:6px}
+.inbox-count{font-weight:600;color:var(--text)}
+.inbox-count-detail{font-size:10px;color:var(--faint);flex:1;min-width:0}
+.inbox-toolbar .text-btn{margin-inline-start:auto}
+.inbox-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.inbox-item{display:flex;flex-direction:column;gap:5px;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--glass-strong)}
+.inbox-item-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:10px}
+.inbox-kind{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface)}
+.inbox-kind .inbox-kind-value{font-weight:600;font-size:10.5px}
+.inbox-kind .inbox-kind-origin{font-size:9px;color:var(--faint)}
+.inbox-kind.confirmed{background:rgba(87,214,141,.14);border-color:rgba(87,214,141,.4);color:var(--green)}
+.inbox-kind.confirmed .inbox-kind-origin{color:var(--green)}
+.inbox-kind.suggested{border-style:dashed;color:var(--muted)}
+.inbox-state{font-size:9.5px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.inbox-state.state-draft{color:var(--gold);border-color:rgba(243,194,101,.35)}
+.inbox-state.state-open{color:var(--accent);border-color:rgba(111,157,255,.35)}
+.inbox-state.state-converted{color:var(--green);border-color:rgba(87,214,141,.35)}
+.inbox-state.state-deleted{color:var(--red);border-color:rgba(255,127,146,.35)}
+.inbox-time{margin-inline-start:auto;font-size:10px;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap}
+.inbox-text{margin:0;font-size:12.5px;line-height:1.85;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text}
+.inbox-trace{margin:0;font-size:10px;color:var(--muted)}
+.inbox-item.state-deleted{opacity:.72;border-style:dashed}
+.inbox-item.state-deleted .inbox-text{text-decoration:line-through;text-decoration-color:var(--faint)}
+.inbox-item-actions{display:flex;justify-content:flex-end;gap:6px}
+.inbox-item-actions .text-btn.danger{color:var(--red)}
+.inbox-empty{display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;padding:34px 18px;border-radius:16px;border:1px dashed var(--line-strong);color:var(--muted)}
+.inbox-empty strong{font-size:13px;color:var(--text)}
+.inbox-empty span{font-size:11.5px;text-align:center;max-width:46ch}
+body[data-theme="light"] .inbox-item{background:rgba(255,255,255,.78)}
+
 /* ---------- Quick context menu (DCK-06) ---------- */
 /* The menu is a body child with fixed positioning: the popup clips its own
    overflow and its backdrop-filter would otherwise become its containing

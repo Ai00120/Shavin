@@ -101,6 +101,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "day timeline integration test failed" }
             node tests-js/browser/companion-clocks.mjs
             if ($LASTEXITCODE -ne 0) { throw "companion clocks integration test failed" }
+            node tests-js/browser/inbox.mjs
+            if ($LASTEXITCODE -ne 0) { throw "inbox integration test failed" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

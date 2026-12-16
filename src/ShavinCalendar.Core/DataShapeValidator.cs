@@ -37,6 +37,13 @@ public static class DataShapeValidator
 
         if (data.TryGetProperty("tasks", out var tasks) && tasks.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Calendar tasks must be an array.");
+
+        // The inbox is an optional, additive section: a v3 document written
+        // before it existed must keep loading, and a damaged inbox must be
+        // normalised by the UI (quarantined per item) instead of blocking
+        // startup, so only the container type is checked here.
+        if (data.TryGetProperty("inbox", out var inbox) && inbox.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("Calendar inbox must be an array.");
     }
 
     public static JsonElement Parse(string json)

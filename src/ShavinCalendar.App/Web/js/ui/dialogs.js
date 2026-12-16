@@ -242,14 +242,23 @@ export function openTaskEditor(state, { task = null, date } = {}) {
 
 export function openConfirm(state, message, { okLabel, danger = false, title } = {}) {
   return new Promise((resolve) => {
+    // `openModal` calls `onClose` from `close()`, so closing the modal from a
+    // button would settle the promise with `false` before the button's own
+    // answer.  The first settlement wins and later ones are ignored.
+    let settled = false;
+    const settle = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
     const modal = openModal(h('div', {}, [
       h('h3', {}, title || state.t('delete')),
       h('p', {}, message),
       h('div', { class: 'modal-actions' }, [
-        button(state.t('cancel'), 'subtle-btn', () => { modal.close(); resolve(false); }),
-        button(okLabel || state.t('ok'), danger ? 'danger-btn' : 'primary-btn', () => { modal.close(); resolve(true); })
+        button(state.t('cancel'), 'subtle-btn', () => { settle(false); modal.close(); }),
+        button(okLabel || state.t('ok'), danger ? 'danger-btn' : 'primary-btn', () => { settle(true); modal.close(); })
       ])
-    ]), { onClose: () => resolve(false) });
+    ]), { onClose: () => settle(false) });
   });
 }
 

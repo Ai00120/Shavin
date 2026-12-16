@@ -9,7 +9,7 @@ import {
   quickMenuItems, menuIndexFor, clampMenuBox, wheelStepsMonth,
   createWheelMonthStepper, normalizeWheelDelta
 } from './quick-menu.js';
-import { renderMonth, renderWeek, renderDay, renderYear, renderAgenda, renderNowNext } from './views.js';
+import { renderMonth, renderWeek, renderDay, renderYear, renderAgenda, renderNowNext, renderInbox } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
 import { openSettings } from './settings.js';
 import {
@@ -22,6 +22,10 @@ import {
   MAX_JSON_IMPORT_BYTES, MAX_ICS_IMPORT_BYTES
 } from '../core/storage.js';
 import { normalizeEvent, normalizeTask, duplicateEvent, searchEvents, eventInstants } from '../core/model.js';
+import {
+  createInboxItem, markInboxDeleted, inboxCounts,
+  INBOX_KINDS, INBOX_DEFAULT_KIND, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX
+} from '../core/inbox.js';
 import { expandOccurrences, eventDurationMinutes } from '../core/recurrence.js';
 import { selectNowNext, NOW_NEXT_HORIZON_DAYS } from '../core/now-next.js';
 import { isoToJalali, jalaliDateKey } from '../core/jalali.js';
@@ -76,6 +80,10 @@ export class ShavinApp {
       closeDelayMs: this.prefs.hoverCloseDelayMs,
       onClose: () => this.closePopupFromHover()
     });
+    // The inbox composer keeps a half-typed capture in memory and in the
+    // `inboxDraftText` preference, so a reload or a window close cannot lose it.
+    this._inboxDraft = { text: this.prefs.inboxDraftText || '', kind: INBOX_DEFAULT_KIND };
+    this._inboxShowDeleted = false;
     this._quickMenuOpen = false;
     this._quickMenuIndex = -1;
     this._quickMenuIso = this.selectedISO;
@@ -104,6 +112,7 @@ export class ShavinApp {
     this._fired = new Set(this.data.meta?.firedReminders || []);
     this._migrationPending = Boolean(this.data.meta?.migratedFrom && !this.data.meta?.migrationBackedUp);
     this._readOnlyReason = this.data.meta?.readOnlyReason || null;
+    this.syncInboxDraftFromDocument();
     this.rebuildSystems();
     this.todayISO = this.localTodayISO();
     this.selectedISO = this.todayISO;
@@ -306,7 +315,7 @@ export class ShavinApp {
   }
 
   setView(mode) {
-    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext'].includes(mode)) return;
+    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox'].includes(mode)) return;
     this.viewMode = mode;
     if (mode === 'week' || mode === 'day') this.syncViewToSelection();
     this.refresh();
@@ -320,9 +329,9 @@ export class ShavinApp {
   }
 
   navigate(delta) {
-    // "Now & Next" is always relative to the current instant, so there is
-    // nothing to page through.
-    if (this.viewMode === 'nownext') return;
+    // "Now & Next" is always relative to the current instant and the inbox is a
+    // flat list, so neither has a period to page through.
+    if (this.viewMode === 'nownext' || this.viewMode === 'inbox') return;
     if (this.viewMode === 'month' || this.viewMode === 'year') {
       this.navigateMonth(delta * (this.viewMode === 'year' ? 12 : 1));
       return;
@@ -720,6 +729,7 @@ export class ShavinApp {
   replaceData(data) {
     this.data = upgradeData(data);
     this._readOnlyReason = this.data.meta?.readOnlyReason || null;
+    this.syncInboxDraftFromDocument();
     this.rebuildSystems();
     this.applyDocumentPreferences();
     this.invalidate();
@@ -1155,6 +1165,111 @@ export class ShavinApp {
     bridge.mode('full');
   }
 
+  // ---------- inbox (P4-01) ----------
+  // The composer buffer lives in the `inboxDraftText` preference, so a reload
+  // or a window close keeps a half-typed capture.  An item is only created when
+  // the user adds it, and the view never forces a kind, date or duration.
+  inboxDraft() {
+    return this._inboxDraft;
+  }
+
+  get inboxShowDeleted() {
+    return this._inboxShowDeleted;
+  }
+
+  setInboxDraftText(text) {
+    const next = String(text ?? '').slice(0, INBOX_RAW_TEXT_MAX);
+    if (this._inboxDraft.text === next) return;
+    this._inboxDraft.text = next;
+    // Written directly instead of through `updatePrefs`: that path re-applies
+    // the document preferences and re-posts the dock settings to the host,
+    // which must not happen on every keystroke.  The value is already inside
+    // the validated length, so the next normalisation keeps it as is.
+    this.prefs.inboxDraftText = next;
+    this.scheduleSave();
+  }
+
+  setInboxDraftKind(kind) {
+    this._inboxDraft.kind = INBOX_KINDS.includes(kind) ? kind : INBOX_DEFAULT_KIND;
+  }
+
+  // A replaced document (startup, import, restore) owns its own composer text.
+  syncInboxDraftFromDocument() {
+    const stored = this.data?.preferences?.inboxDraftText;
+    this._inboxDraft = {
+      text: typeof stored === 'string' ? stored : '',
+      kind: INBOX_KINDS.includes(this._inboxDraft?.kind) ? this._inboxDraft.kind : INBOX_DEFAULT_KIND
+    };
+  }
+
+  toggleInboxDeleted() {
+    this._inboxShowDeleted = !this._inboxShowDeleted;
+    if (this.viewMode === 'inbox') this.refresh();
+  }
+
+  addInboxItem() {
+    if (this._readOnlyReason) {
+      showToast(this.t('inboxReadOnly'), 'error');
+      return null;
+    }
+    const text = String(this._inboxDraft.text ?? '').trim();
+    if (!text) {
+      showToast(this.t('inboxEmptyText'), 'error');
+      return null;
+    }
+    if (text.length > INBOX_RAW_TEXT_MAX) {
+      showToast(this.t('inboxTooLong', { n: this.localize(INBOX_RAW_TEXT_MAX) }), 'error');
+      return null;
+    }
+    if (this.data.inbox.length >= INBOX_MAX_ITEMS) {
+      showToast(this.t('inboxFull', { n: this.localize(INBOX_MAX_ITEMS) }), 'error');
+      return null;
+    }
+    let item;
+    try {
+      item = createInboxItem({ rawText: text, kind: this._inboxDraft.kind });
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+      return null;
+    }
+    this.data.inbox.push(item);
+    this._inboxDraft = { text: '', kind: INBOX_DEFAULT_KIND };
+    this.prefs.inboxDraftText = '';
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t('inboxSaved'), 'success');
+    return item;
+  }
+
+  deleteInboxItem(id) {
+    const index = this.data.inbox.findIndex((entry) => entry?.id === id);
+    if (index < 0) return null;
+    let next;
+    try {
+      next = markInboxDeleted(this.data.inbox[index]);
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+      return null;
+    }
+    this.data.inbox[index] = next;
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t('inboxDeleted'), 'success');
+    return next;
+  }
+
+  async confirmDeleteInboxItem(id) {
+    const item = this.data.inbox.find((entry) => entry?.id === id);
+    if (!item || item.state === 'deleted') return false;
+    const ok = await openConfirm(this, this.t('inboxDeleteConfirm'), {
+      okLabel: this.t('delete'),
+      title: this.t('inboxDeleteTitle'),
+      danger: true
+    });
+    if (!ok) return false;
+    return Boolean(this.deleteInboxItem(id));
+  }
+
   renderPopupSummaryOnly() {
     if (!byId('popupSummary')) return;
     const info = this.dayInfo(this.selectedISO);
@@ -1206,6 +1321,7 @@ export class ShavinApp {
     else if (this.viewMode === 'day') content = renderDay(this);
     else if (this.viewMode === 'year') content = renderYear(this);
     else if (this.viewMode === 'nownext') content = renderNowNext(this);
+    else if (this.viewMode === 'inbox') content = renderInbox(this);
     else content = renderAgenda(this);
     replace(stage, content);
 
@@ -1218,7 +1334,9 @@ export class ShavinApp {
           ? this.formatDate(this.selectedISO)
           : this.viewMode === 'nownext'
             ? this.t('nowNext')
-            : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
+            : this.viewMode === 'inbox'
+              ? this.t('inbox')
+              : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
     byId('periodLabel').textContent = label;
     byId('todayBtn').textContent = this.t('today');
     byId('fullAddEvent').textContent = `+ ${this.t('addEvent')}`;
@@ -1235,7 +1353,8 @@ export class ShavinApp {
     byId('companionClocksTitle').textContent = this.t('companionClocks');
     byId('tradingSessionsTitle').textContent = this.t('tradingSessions');
     byId('statusZone').textContent = `${this.prefs.timeZoneId} · ${this.formatSecondaryAll(this.selectedISO)}`;
-    byId('statusCounts').textContent = `${this.data.events.length} ${this.t('eventCount')} · ${this.data.tasks.length} ${this.t('taskCount')} · ${Object.keys(this.data.notes).length} ${this.t('noteCount')}`;
+    const inboxActive = inboxCounts(this.data.inbox).active;
+    byId('statusCounts').textContent = `${this.data.events.length} ${this.t('eventCount')} · ${this.data.tasks.length} ${this.t('taskCount')} · ${Object.keys(this.data.notes).length} ${this.t('noteCount')} · ${this.t('inboxCountSummary', { n: this.localize(inboxActive) })}`;
     byId('statusData').textContent = this.t('dataSafe');
   }
 
@@ -1585,7 +1704,7 @@ export class ShavinApp {
       else if (event.key === 'PageDown') this.navigate(1);
       else if (event.key === 'ArrowDown') this.select(addDaysToISO(this.selectedISO, 7));
       else if (event.key === 'ArrowUp') this.select(addDaysToISO(this.selectedISO, -7));
-      else if (/^[1-6]$/.test(event.key)) this.setView(['month', 'week', 'day', 'year', 'agenda', 'nownext'][Number(event.key) - 1]);
+      else if (/^[1-7]$/.test(event.key)) this.setView(['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox'][Number(event.key) - 1]);
     });
 
     window.addEventListener('online', () => {});
