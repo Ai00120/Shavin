@@ -4,6 +4,7 @@ import { h } from './dom.js';
 import { monthGrid, weekdayOrder, weekdayName } from '../core/calendar-system.js';
 import { addDaysToISO, compareISO } from '../core/civil.js';
 import { describeDistance, REASON_KEYS } from '../core/now-next.js';
+import { buildDayTimeline, MIN_VISIBLE_GAP_MINUTES, PX_PER_HOUR } from '../core/day-timeline.js';
 
 function dots(entries) {
   const wrap = h('span', { class: 'dots', 'aria-hidden': 'true' });
@@ -126,9 +127,107 @@ function timedEvent(entry, state, iso) {
   }, [h('span', { class: 't' }, occurrence.time || ''), entry.event.title]);
 }
 
+// ---------- Day timeline (P3-02 / CAL-06) ----------
+// The geometry comes from the pure selector; this layer only draws it.  A
+// concurrent event keeps its own column so nothing is hidden behind another
+// block, an all-day value stays in its own row above the clock axis, and the
+// free gaps are the exact complement of the timed events.
+const pxOfMinutes = (minutes) => (minutes / 60) * PX_PER_HOUR;
+
+function dayAllDayCell(state, iso, allDay) {
+  const cell = h('div', {
+    class: 'all-day-cell',
+    onclick: () => state.addEvent(iso),
+    title: state.t('addEvent')
+  });
+  for (const entry of allDay) {
+    cell.append(h('button', {
+      type: 'button',
+      class: 'all-day-chip',
+      title: entry.event.title,
+      onclick: (event) => {
+        event.stopPropagation();
+        state.openEvent(entry.event, entry.occurrence);
+      }
+    }, [
+      h('i', { class: 'swatch', 'aria-hidden': 'true', style: { background: entry.event.color || state.categoryColor(entry.event.category) } }),
+      h('span', { class: 'label' }, entry.event.title)
+    ]));
+  }
+  return cell;
+}
+
+function dayEventBlock(state, block) {
+  const { event, occurrence } = block;
+  const columns = Math.max(1, block.columns);
+  const width = 100 / columns;
+  const notes = [];
+  if (block.concurrent > 0) notes.push(state.t('overlapsOtherEvents', { n: state.localize(block.concurrent) }));
+  if (block.continuesBefore) notes.push(state.t('continuesFromPreviousDay'));
+  if (block.continuesAfter) notes.push(state.t('continuesToNextDay'));
+  const label = `${state.formatTime(occurrence.time)} ${event.title}`;
+  return h('button', {
+    type: 'button',
+    class: `timed-event${block.concurrent > 0 ? ' overlapping' : ''}${block.continuesBefore ? ' continues-before' : ''}${block.continuesAfter ? ' continues-after' : ''}`,
+    style: {
+      top: `${pxOfMinutes(block.startMinute)}px`,
+      height: `${pxOfMinutes(block.endMinute - block.startMinute)}px`,
+      insetInlineStart: `${block.column * width}%`,
+      inlineSize: `calc(${width}% - 2px)`,
+      background: event.color ? `linear-gradient(135deg, ${event.color}, ${event.color}bb)` : ''
+    },
+    title: [label, ...notes].join(' · '),
+    'aria-label': [label, ...notes].join('، '),
+    onclick: (event_) => {
+      event_.stopPropagation();
+      state.openEvent(event, occurrence);
+    }
+  }, [
+    h('span', { class: 't' }, state.formatTime(occurrence.time)),
+    h('span', { class: 'n' }, event.title)
+  ]);
+}
+
+function dayTaskMarker(state, marker) {
+  const { task } = marker;
+  // A task stores a due time but no duration, so it is a marker and the missing
+  // duration is said out loud instead of being guessed.
+  const label = `${state.formatTime(task.dueTime)} ${task.title}`;
+  return h('button', {
+    type: 'button',
+    class: 'timeline-task',
+    style: { top: `${pxOfMinutes(marker.minute)}px` },
+    title: [label, state.t('durationUnknown')].join(' · '),
+    'aria-label': [label, state.t('durationUnknown')].join('، '),
+    onclick: (event) => {
+      event.stopPropagation();
+      state.openTask(task);
+    }
+  }, [
+    h('span', { class: 'marker', 'aria-hidden': 'true' }),
+    h('span', { class: 't' }, state.formatTime(task.dueTime)),
+    h('span', { class: 'n' }, task.title),
+    h('span', { class: 'hint' }, state.t('durationUnknown'))
+  ]);
+}
+
+function dayFreeGap(state, gap) {
+  return h('div', {
+    class: 'free-gap',
+    style: { top: `${pxOfMinutes(gap.startMinute)}px`, height: `${pxOfMinutes(gap.minutes)}px` }
+  }, h('span', { class: 'free-gap-label' }, `${state.t('freeTime')} · ${unitText(state, gap.minutes)}`));
+}
+
 export function renderDay(state) {
   const iso = state.selectedISO;
   const parts = state.dateParts(iso);
+  const info = state.dayInfo(iso);
+  const model = buildDayTimeline({
+    occurrences: info.events,
+    tasks: info.tasks,
+    date: iso,
+    timeZoneId: state.prefs.timeZoneId
+  });
   const head = h('div', { class: 'day-head' }, [
     h('span', { class: 'col-head' }, ''),
     h('button', { type: 'button', class: `col-head${iso === state.todayISO ? ' today' : ''}`, onclick: () => state.select(iso), ondblclick: () => state.addEvent(iso) }, [
@@ -136,18 +235,32 @@ export function renderDay(state) {
       h('span', { class: 'dnum' }, state.localize(parts.day))
     ])
   ]);
-  const allDay = state.dayInfo(iso).events.filter((entry) => entry.occurrence.allDay);
+  const allDay = info.events.filter((entry) => entry.occurrence.allDay);
   const allDayRow = h('div', { class: 'all-day-row' }, [
     h('span', { class: 'col-head' }, state.t('allDay')),
-    h('div', { class: 'all-day-cell', onclick: () => state.addEvent(iso), title: state.t('addEvent') }, allDay.map((entry) => entry.event.title).join(' · '))
+    dayAllDayCell(state, iso, allDay)
   ]);
-  const grid = h('div', { class: 'time-grid' });
-  grid.append(h('div', { class: 'time-axis' }, Array.from({ length: 24 }, (_, hour) => h('span', {}, state.localize(String(hour).padStart(2, '0'))))));
-  const col = h('div', { class: 'day-col', dataset: { date: iso } });
-  for (let hour = 0; hour < 24; hour += 1) {
-    col.append(h('div', { class: 'hour-line', style: { top: `${hour * 44}px` }, onclick: (event) => { event.stopPropagation(); state.addEvent(iso, `${String(hour).padStart(2, '0')}:00`); } }));
+
+  const dayHeight = pxOfMinutes(model.dayMinutes);
+  const grid = h('div', { class: 'time-grid', role: 'group', 'aria-label': state.t('dayTimeline') });
+  grid.append(h('div', { class: 'time-axis', style: { height: `${dayHeight}px` } },
+    model.hourMarks
+      .filter((mark) => mark.exists)
+      .map((mark) => h('span', {
+        class: mark.ambiguous ? 'ambiguous' : '',
+        style: { top: `${pxOfMinutes(mark.offsetMinutes)}px` },
+        title: mark.ambiguous ? state.t('timezoneAmbiguous') : null
+      }, state.localize(mark.wall.slice(0, 2))))));
+
+  const col = h('div', { class: 'day-col', dataset: { date: iso }, style: { height: `${dayHeight}px` } });
+  for (const mark of model.hourMarks.filter((item) => item.exists)) {
+    col.append(h('div', { class: 'hour-line', style: { top: `${pxOfMinutes(mark.offsetMinutes)}px` } }));
   }
-  for (const entry of state.dayInfo(iso).events.filter((item) => !item.occurrence.allDay)) col.append(timedEvent(entry, state, iso));
+  for (const gap of model.gaps) {
+    if (gap.minutes >= MIN_VISIBLE_GAP_MINUTES) col.append(dayFreeGap(state, gap));
+  }
+  for (const block of model.blocks) col.append(dayEventBlock(state, block));
+  for (const marker of model.tasks) col.append(dayTaskMarker(state, marker));
   grid.append(col);
   return h('div', { class: 'day-view' }, [head, allDayRow, grid]);
 }
