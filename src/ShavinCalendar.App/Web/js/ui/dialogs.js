@@ -1,7 +1,9 @@
 // Modal forms: event editor, task editor, settings, search, import preview.
 import { h, openModal, button, iconButton, formRow, field, select, showToast } from './dom.js';
 import { COMMON_TIME_ZONES } from '../core/timezone.js';
-import { PRIORITIES, STATUSES, normalizeEvent, normalizeTask, eventEditInitial, buildEventEditPayload } from '../core/model.js';
+import { PRIORITIES, STATUSES, TASK_LINK_KINDS, TASK_NEXT_ACTION_MAX, TASK_ESTIMATE_MAX_MINUTES,
+  allowedTaskTransitions, normalizeEvent, normalizeTask, eventEditInitial, buildEventEditPayload } from '../core/model.js';
+import { TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import { WEEKDAY_TOKENS } from '../core/recurrence.js';
 
 export const REMINDER_OPTIONS = (t) => [
@@ -191,6 +193,10 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
   }
 }
 
+// A task is linked to at most one event and one note through the editor; the
+// model keeps a list so a later import can carry more without a rewrite.
+const TASK_LINK_OPTION_LIMIT = 200;
+
 export function openTaskEditor(state, { task = null, date } = {}) {
   const t = state.t;
   const isEdit = Boolean(task);
@@ -198,22 +204,62 @@ export function openTaskEditor(state, { task = null, date } = {}) {
   const titleInput = field('text', { value: source.title, maxlength: '200', required: true });
   const dateInput = field('date', { value: source.dueDate || '' });
   const timeInput = field('time', { value: source.dueTime || '' });
+  // Only the current status and the moves the transition table allows are
+  // offered, so an illegal transition cannot even be selected.
+  const allowedStatuses = allowedTaskTransitions(source.status);
+  const statusSelect = select(
+    allowedStatuses.map((status) => ({ value: status, label: t(TASK_STATUS_LABEL_KEYS[status]) })),
+    source.status,
+    { id: 'taskStatusInput' }
+  );
   const prioritySelect = select(PRIORITIES.map((p) => ({ value: p, label: t(p) })), source.priority);
   const categorySelect = select([{ value: '', label: t('none') }, ...state.data.categories.map((c) => ({ value: c.id, label: state.locale === 'fa' ? c.nameFa : c.nameEn }))], source.category || '');
-  const doneInput = h('input', { type: 'checkbox', checked: source.done });
+  const estimateInput = field('number', {
+    id: 'taskEstimateInput',
+    value: source.estimateMinutes == null ? '' : source.estimateMinutes,
+    min: '0', max: String(TASK_ESTIMATE_MAX_MINUTES), step: '5', placeholder: t('none')
+  });
+  const nextActionInput = field('text', {
+    id: 'taskNextActionInput',
+    value: source.nextAction || '', maxlength: String(TASK_NEXT_ACTION_MAX), placeholder: t('taskNextActionHint')
+  });
   const notesInput = h('textarea', { maxlength: '5000' }, source.notes || '');
   const reminderSelect = select(REMINDER_OPTIONS(t), source.reminderMinutes != null ? String(source.reminderMinutes) : '');
+  const links = Array.isArray(source.links) ? source.links : [];
+  const eventLinkSelect = select([
+    { value: '', label: t('taskLinkNone') },
+    ...state.data.events
+      .slice()
+      .sort((a, b) => String(b.start?.date || '').localeCompare(String(a.start?.date || '')))
+      .slice(0, TASK_LINK_OPTION_LIMIT)
+      .map((event) => ({ value: event.id, label: `${state.formatDate(event.start.date)} · ${event.title}` }))
+  ], links.find((link) => link.kind === 'event')?.id || '', { id: 'taskEventLink' });
+  const noteKeys = Object.keys(state.data.notes || {})
+    .filter((key) => String(state.data.notes[key] || '').trim())
+    .sort()
+    .reverse()
+    .slice(0, TASK_LINK_OPTION_LIMIT);
+  const noteLinkSelect = select([
+    { value: '', label: t('taskLinkNone') },
+    ...noteKeys.map((key) => ({ value: key, label: `${key} · ${String(state.data.notes[key]).trim().slice(0, 40)}` }))
+  ], links.find((link) => link.kind === 'note')?.id || '', { id: 'taskNoteLink' });
+  // Links of a kind the form does not edit are kept, never dropped on save.
+  const keptLinks = links.filter((link) => !TASK_LINK_KINDS.includes(link.kind));
 
   const card = h('div', {}, [
     h('h3', {}, isEdit ? t('edit') : t('addTask')),
     h('div', { class: 'form-grid' }, [
       formRow(t('title'), titleInput, { full: true }),
+      formRow(t('status'), statusSelect),
+      formRow(t('priority'), prioritySelect),
       formRow(t('start'), dateInput),
       formRow(t('timeFormat'), timeInput),
-      formRow(t('priority'), prioritySelect),
+      formRow(t('taskEstimate'), estimateInput),
       formRow(t('category'), categorySelect),
       formRow(t('reminders'), reminderSelect),
-      formRow(t('done'), h('label', { class: 'check-row' }, [doneInput, h('span', {}, t('done'))])),
+      formRow(t('taskNextAction'), nextActionInput, { full: true }),
+      formRow(t('taskLinkEvent'), eventLinkSelect),
+      formRow(t('taskLinkNote'), noteLinkSelect),
       formRow(t('notes'), notesInput, { full: true })
     ]),
     h('div', { class: 'modal-actions' }, [
@@ -221,14 +267,30 @@ export function openTaskEditor(state, { task = null, date } = {}) {
       button(t('cancel'), 'subtle-btn', () => modal.close()),
       button(t('save'), 'primary-btn', () => {
         if (!titleInput.value.trim()) { showToast(t('required'), 'error'); return; }
+        const nextStatus = statusSelect.value;
+        if (!allowedStatuses.includes(nextStatus)) {
+          showToast(t('taskStatusBlocked', {
+            from: t(TASK_STATUS_LABEL_KEYS[source.status]),
+            to: t(TASK_STATUS_LABEL_KEYS[nextStatus] || nextStatus)
+          }), 'error');
+          return;
+        }
         const payload = normalizeTask({
           ...(isEdit ? source : {}),
           title: titleInput.value,
           dueDate: dateInput.value || null,
           dueTime: timeInput.value || null,
+          status: nextStatus,
+          completedAt: nextStatus === 'done' ? source.completedAt : null,
           priority: prioritySelect.value,
           category: categorySelect.value || null,
-          done: doneInput.checked,
+          estimateMinutes: estimateInput.value === '' ? null : Number(estimateInput.value),
+          nextAction: nextActionInput.value,
+          links: [
+            ...keptLinks,
+            ...(eventLinkSelect.value ? [{ kind: 'event', id: eventLinkSelect.value }] : []),
+            ...(noteLinkSelect.value ? [{ kind: 'note', id: noteLinkSelect.value }] : [])
+          ],
           reminderMinutes: reminderSelect.value === '' ? null : Number(reminderSelect.value),
           notes: notesInput.value
         });

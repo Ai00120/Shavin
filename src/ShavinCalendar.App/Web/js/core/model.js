@@ -5,6 +5,22 @@ import { eventDurationMinutes, parseRRule, buildRRule } from './recurrence.js';
 
 export const PRIORITIES = Object.freeze(['none', 'low', 'normal', 'high', 'urgent']);
 export const STATUSES = Object.freeze(['confirmed', 'tentative', 'cancelled']);
+// Task lifecycle.  `done` is no longer the whole state: a task moves through
+// these statuses, and only the moves listed in the table are allowed.
+export const TASK_STATUSES = Object.freeze(['todo', 'in_progress', 'done', 'cancelled']);
+export const TASK_STATUS_TRANSITIONS = Object.freeze({
+  todo: Object.freeze(['in_progress', 'done', 'cancelled']),
+  in_progress: Object.freeze(['todo', 'done', 'cancelled']),
+  // A finished or dropped task is reopened first; it never jumps straight back
+  // into progress, so the reopening is an explicit user decision.
+  done: Object.freeze(['todo']),
+  cancelled: Object.freeze(['todo'])
+});
+export const TASK_LINK_KINDS = Object.freeze(['event', 'note']);
+export const TASK_LINK_MAX = 8;
+export const TASK_LINK_ID_MAX = 200;
+export const TASK_NEXT_ACTION_MAX = 500;
+export const TASK_ESTIMATE_MAX_MINUTES = 7 * 24 * 60;
 export const DEFAULT_CATEGORIES = Object.freeze([
   { id: 'work', nameFa: 'کاری', nameEn: 'Work', color: '#4f8cff' },
   { id: 'personal', nameFa: 'شخصی', nameEn: 'Personal', color: '#22c55e' },
@@ -273,20 +289,105 @@ export function eventInstants(event, timeZoneId = event.timeZoneId) {
 
 export function normalizeTask(input = {}, context = {}) {
   const now = context.now || new Date().toISOString();
+  const status = taskStatus(input);
   return {
     id: input.id || generateId('task'),
     title: String(input.title ?? '').trim().slice(0, 200) || '(بدون عنوان)',
     notes: String(input.notes ?? '').slice(0, 5000),
+    status,
+    // `done` mirrors `status` so a build that only knows the v3 boolean still
+    // shows the right completion state; `status` is the source of truth.
+    done: status === 'done',
+    // completedAt is derived from the status, never independent of it.
+    completedAt: status === 'done' ? (input.completedAt || now) : null,
     dueDate: input.dueDate && isValidISO(input.dueDate) ? input.dueDate : null,
     dueTime: isTime(input.dueTime) ? input.dueTime : null,
-    done: Boolean(input.done),
-    completedAt: input.done ? (input.completedAt || now) : null,
     priority: PRIORITIES.includes(input.priority) ? input.priority : 'normal',
     category: input.category || null,
+    estimateMinutes: normalizeTaskEstimate(input.estimateMinutes),
+    // The next action is its own field: it must stay free to describe the step
+    // without renaming the task.
+    nextAction: String(input.nextAction ?? '').trim().slice(0, TASK_NEXT_ACTION_MAX),
+    links: normalizeTaskLinks(input.links),
     reminderMinutes: Number.isFinite(input.reminderMinutes) ? input.reminderMinutes : null,
     createdAt: input.createdAt || now,
     updatedAt: now
   };
+}
+
+// `status` is canonical.  A task written before the lifecycle existed carries
+// only the boolean, so the status is derived from it on load (idempotent, no
+// schema bump and no rewrite of the stored record until the user saves).
+export function taskStatus(task) {
+  if (TASK_STATUSES.includes(task?.status)) return task.status;
+  return task?.done ? 'done' : 'todo';
+}
+
+export function isTaskOpen(task) {
+  const status = taskStatus(task);
+  return status === 'todo' || status === 'in_progress';
+}
+
+export function canTransitionTask(from, to) {
+  const allowed = TASK_STATUS_TRANSITIONS[from];
+  return Boolean(allowed && allowed.includes(to));
+}
+
+// The editor offers the current status plus every status reachable from it, so
+// an illegal move is not even selectable and the model still refuses one.
+export function allowedTaskTransitions(status) {
+  const current = TASK_STATUSES.includes(status) ? status : 'todo';
+  return [current, ...TASK_STATUS_TRANSITIONS[current]];
+}
+
+export function transitionTask(task, nextStatus, context = {}) {
+  const now = context.now || new Date().toISOString();
+  const current = taskStatus(task);
+  if (!TASK_STATUSES.includes(nextStatus)) {
+    throw new RangeError(`Unknown task status: ${nextStatus}`);
+  }
+  if (nextStatus !== current && !canTransitionTask(current, nextStatus)) {
+    throw new RangeError(`Task status cannot move from ${current} to ${nextStatus}`);
+  }
+  return normalizeTask({
+    ...task,
+    status: nextStatus,
+    // Reopening clears the completion time; completing stamps it once.
+    completedAt: nextStatus === 'done' ? (current === 'done' ? task?.completedAt : now) : null
+  }, { now });
+}
+
+export function filterTasks(tasks, { status = '', priority = '' } = {}) {
+  return (Array.isArray(tasks) ? tasks : []).filter((task) => {
+    if (status === 'open') {
+      if (!isTaskOpen(task)) return false;
+    } else if (status && taskStatus(task) !== status) {
+      return false;
+    }
+    return !priority || task?.priority === priority;
+  });
+}
+
+function normalizeTaskEstimate(value) {
+  if (!Number.isFinite(value) || value < 0) return null;
+  return Math.min(Math.round(value), TASK_ESTIMATE_MAX_MINUTES);
+}
+
+function normalizeTaskLinks(links) {
+  if (!Array.isArray(links)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of links) {
+    const kind = raw?.kind;
+    const id = String(raw?.id ?? '').trim().slice(0, TASK_LINK_ID_MAX);
+    if (!TASK_LINK_KINDS.includes(kind) || !id) continue;
+    const key = `${kind}:${id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ kind, id });
+    if (out.length >= TASK_LINK_MAX) break;
+  }
+  return out;
 }
 
 export function validateTask(task) {
@@ -294,6 +395,15 @@ export function validateTask(task) {
   if (!task?.title) errors.push('title');
   if (task?.dueDate && !isValidISO(task.dueDate)) errors.push('dueDate');
   if (task?.dueTime && !isTime(task.dueTime)) errors.push('dueTime');
+  const status = taskStatus(task);
+  if (task?.status != null && !TASK_STATUSES.includes(task.status)) errors.push('status');
+  if (task?.done != null && Boolean(task.done) !== (status === 'done')) errors.push('done');
+  if ((status === 'done') !== Boolean(task?.completedAt)) errors.push('completedAt');
+  if (task?.estimateMinutes != null && !(Number.isFinite(task.estimateMinutes) && task.estimateMinutes >= 0)) {
+    errors.push('estimateMinutes');
+  }
+  if (task?.nextAction != null && typeof task.nextAction !== 'string') errors.push('nextAction');
+  if (task?.links != null && !Array.isArray(task.links)) errors.push('links');
   return { ok: errors.length === 0, errors };
 }
 

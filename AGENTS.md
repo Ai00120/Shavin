@@ -164,6 +164,20 @@ python3 scripts/make_manifest.py --final
   `PX_PER_HOUR` mirrors `--hour-h` in `style.css`, so change them together.
   Guarded by `tests-js/day-timeline.test.js` and
   `tests-js/browser/day-timeline.mjs`; docs live in `docs/DAY_TIMELINE_FA.md`.
+- The task lifecycle is additive inside schema v3 (ADR-006): `status`
+  (`todo`/`in_progress`/`done`/`cancelled`) with the explicit
+  `TASK_STATUS_TRANSITIONS` table in `model.js`, `estimateMinutes`, `nextAction`
+  and `links` (`event`/`note` references, never copies) live on the existing
+  task, while `done` is only a derived mirror of `status === 'done'` for older
+  readers and `completedAt` exists only for `done`. `normalizeTask` derives the
+  status from a legacy `done` on load (idempotent, no schema bump and no forced
+  migration); `validateData` refuses a stored task whose status, `done` and
+  `completedAt` disagree. The day list and the editor offer only
+  `allowedTaskTransitions`, the status/priority filters are session view state
+  (never a preference), and a cancelled task is not open work for now-next, the
+  day timeline or reminders. Guarded by `tests-js/task-lifecycle.test.js`,
+  `tests-js/browser/task-lifecycle.mjs` and the Core validator/store tests; docs
+  live in `docs/TASK_LIFECYCLE_FA.md`.
 - The inbox (`viewMode = 'inbox'`, tab `data-view="inbox"`) keeps raw captures
   in the shared document as an additive, optional `inbox` array:
   `schemaVersion` stays 3 and no migration runs, and a document without the key

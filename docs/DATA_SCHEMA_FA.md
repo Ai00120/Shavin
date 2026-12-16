@@ -90,17 +90,32 @@
   "id": "task_...",
   "title": "خرید کتاب",
   "notes": "",
-  "dueDate": "2026-12-13",
-  "dueTime": null,
+  "status": "todo",
   "done": false,
   "completedAt": null,
+  "dueDate": "2026-12-13",
+  "dueTime": null,
   "priority": "normal",
   "category": null,
+  "estimateMinutes": 45,
+  "nextAction": "سفارش از کتاب‌فروشی",
+  "links": [{ "kind": "event", "id": "evt_..." }, { "kind": "note", "id": "1405/09/25" }],
   "reminderMinutes": null,
   "createdAt": "...",
   "updatedAt": "..."
 }
 ```
+
+قواعد:
+
+- `status` یکی از `todo`، `in_progress`، `done`، `cancelled` است و منبع حقیقت وضعیت. جدول transition در `docs/TASK_LIFECYCLE_FA.md` آمده است.
+- `done` آینه‌ی سازگاری `status === 'done'` است تا نسخه‌ای که فقط boolean v3 را می‌شناسد همان وضعیت را نشان دهد؛ هرگز مستقل از `status` خوانده نمی‌شود.
+- `completedAt` با `status` سازگار است: فقط برای `done` مقدار دارد، در `todo`/`in_progress`/`cancelled` برابر `null` است و `validateData` سند ناسازگار را رد می‌کند.
+- `estimateMinutes` عدد صحیح ۰ تا ۱۰۰۸۰ (یک هفته) یا `null`؛ مدت واقعی نیست، تخمین است.
+- `nextAction` (حداکثر ۵۰۰ نویسه) قدم بعدی را مستقل از `title` نگه می‌دارد.
+- `links` حداکثر ۸ ارجاع `{ kind, id }` با `kind` برابر `event` یا `note` است؛ ارجاع است نه کپی (ADR-002). `id` رویداد `evt_...` و `id` یادداشت کلید جلالی `YYYY/MM/DD` است.
+- وظیفه‌ای که پیش از این مدل نوشته شده فقط `done` دارد؛ هنگام بارگذاری `status` از آن مشتق می‌شود (idempotent) و `schemaVersion` روی `3` می‌ماند. جزئیات در `docs/TASK_LIFECYCLE_FA.md`.
+- رویداد و وظیفه دو مدل جدا می‌مانند: فیلدهای رویداد (`start`، `durationMinutes`، `recurrence`، `uid`، `attendees`) در وظیفه وجود ندارد و برعکس.
 
 ## صندوق ورودی (Inbox)
 

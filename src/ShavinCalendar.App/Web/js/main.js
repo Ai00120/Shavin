@@ -1,6 +1,8 @@
 import { ShavinApp } from './ui/app.js';
 import { bridge } from './ui/bridge.js';
-import { normalizeEvent, normalizeTask } from './core/model.js';
+import {
+  normalizeEvent, normalizeTask, transitionTask, filterTasks, taskStatus, isTaskOpen, TASK_STATUSES
+} from './core/model.js';
 import {
   normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted, inboxCounts
 } from './core/inbox.js';
@@ -12,6 +14,7 @@ window.ShavinApp = app;
 window.ShavinBridge = bridge;
 window.ShavinCore = {
   normalizeEvent, normalizeTask,
+  transitionTask, filterTasks, taskStatus, isTaskOpen, TASK_STATUSES,
   normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted, inboxCounts,
   buildActivityMemory, activityRangeFor
 };

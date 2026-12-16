@@ -75,6 +75,41 @@ public sealed class DataFileStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Task_lifecycle_fields_survive_a_save_and_load_round_trip()
+    {
+        var json = """
+        {
+          "schemaVersion": 3,
+          "preferences": {},
+          "notes": {},
+          "events": [],
+          "tasks": [{
+            "id": "task_1", "title": "خرید کتاب", "status": "in_progress", "done": false,
+            "completedAt": null, "priority": "high", "dueDate": "2026-12-16", "dueTime": "18:00",
+            "estimateMinutes": 45, "nextAction": "سفارش از کتاب‌فروشی",
+            "links": [{ "kind": "event", "id": "evt_1" }, { "kind": "note", "id": "1405/09/25" }]
+          }]
+        }
+        """;
+        var saved = await _store.SaveAsync(DataShapeValidator.Parse(json));
+        Assert.True(saved.Ok, saved.Error);
+
+        var loaded = await _store.LoadAsync();
+        Assert.False(loaded.LoadedFromBackup);
+        var task = loaded.Data.GetProperty("tasks")[0];
+        Assert.Equal("in_progress", task.GetProperty("status").GetString());
+        Assert.False(task.GetProperty("done").GetBoolean());
+        Assert.Equal(45, task.GetProperty("estimateMinutes").GetInt32());
+        Assert.Equal("سفارش از کتاب‌فروشی", task.GetProperty("nextAction").GetString());
+        Assert.Equal("event", task.GetProperty("links")[0].GetProperty("kind").GetString());
+        Assert.Equal("1405/09/25", task.GetProperty("links")[1].GetProperty("id").GetString());
+
+        // The stored bytes are not rewritten by the host: the UI owns the shape.
+        var onDisk = DataShapeValidator.Parse(await File.ReadAllTextAsync(_dataPath));
+        Assert.Equal(2, onDisk.GetProperty("tasks")[0].GetProperty("links").GetArrayLength());
+    }
+
+    [Fact]
     public async Task Unreadable_preferences_load_with_their_events_instead_of_being_quarantined()
     {
         var json = """
