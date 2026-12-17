@@ -1,0 +1,24 @@
+$ node --test tests-js/search.test.js
+✔ an empty query lists what the filters allow, and the real total is reported (1.92865ms)
+✔ a date filter keeps dated records and reports the undated ones it left out (0.72647ms)
+✔ sorting: relevance, date both ways and title, with stable ties (2.05332ms)
+✔ invalid input is refused instead of being silently repaired (0.94941ms)
+✔ an update rewrites the indexed text and a remove drops it (0.43958ms)
+✔ a record that is emptied or damaged leaves no stale entry (0.347839ms)
+✔ the index rebuilds identically after a restore, without touching the document (0.9262ms)
+✔ the covered kinds and fields are the documented ones (0.21071ms)
+✔ AC-2: a query over 5000 records answers well inside one second (165.716971ms)
+✔ the same query scales to 50000 records without a separate index format (1052.054408ms)
+✔ AC-4: the search module cannot log, store or send record text (0.53982ms)
+✔ every search string exists in both locales (0.27786ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1346.012351
+
+$ node tests-js/browser/search.mjs
+search browser OK; screenshots: 2

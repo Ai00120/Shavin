@@ -507,3 +507,28 @@ python3 scripts/make_manifest.py --final
   anchor are session view state, never preferences, and `schemaVersion` stays 3.
   Guarded by `tests-js/review.test.js` and `tests-js/browser/review.mjs`; docs
   live in `docs/REVIEW_FA.md`.
+- Unified exact local search (P4-07 / CAP-07) is a derived index, not a store:
+  `viewMode = 'search'` (tab `data-view="search"`, digit shortcut `0`) and the
+  pure `js/core/search.js` cover events, tasks, daily notes, inbox captures and
+  trades (`trades` exists, so every kind the document holds is covered). One
+  `normalizeSearchText` serves both the index and the query: Arabic letter
+  variants fold to Persian, harakat/tatweel/bidi marks drop, ZWNJ/ZWJ are word
+  separators (so «نیم‌فاصله» matches «نیم فاصله»), Persian/Arabic-Indic digits
+  map to Latin and Latin text is lower-cased. Matching is exact (every query
+  token must appear, substrings only — no synonyms, no semantic layer; ADR-008
+  keeps that for P4-08). The index is an in-memory `Map` keyed `kind:id`:
+  `upsertSearchRecord` replaces a record and drops its entry when the record
+  loses its last text, `removeSearchRecord` deletes it, and `buildSearchIndex`/
+  `rebuildSearchIndex` reproduce it from the document after a restore, so no
+  index data and no new field ever reaches the file and `schemaVersion` stays 3.
+  Filters are the five kinds, a `from`/`to` date range and
+  `relevance|date-desc|date-asc|title`; a record without a date is excluded from
+  a date filter and counted (`excludedUndated`) instead of being given a date,
+  results cap at `SEARCH_MAX_RESULTS` (500) with `total`/`truncated` reported,
+  and each row carries `kind`, its own date and `source: { kind, id }` so
+  `openSearchResult` hands the stored record to its own editor (ADR-002).
+  `js/ui/search.js` renders text only through `textContent` and the core has no
+  console/fetch/storage, so no record text can reach a log. The query, kinds,
+  range and sort are session view state, never preferences. Guarded by
+  `tests-js/search.test.js`, `tests-js/fixtures/search/` and
+  `tests-js/browser/search.mjs`; docs live in `docs/SEARCH_FA.md`.
