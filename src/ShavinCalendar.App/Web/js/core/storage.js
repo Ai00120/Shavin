@@ -31,6 +31,15 @@ import { createFocusDocument, normalizeFocusDocument } from './focus.js';
 import { CALENDAR_IDS, WEEK_START_INDEX } from './calendar-system.js';
 import { HIJRI_PROVIDERS } from './hijri.js';
 import { HOLIDAY_CATEGORIES } from './holidays.js';
+// Appearance tokens (P7-01): accent, font, text size, density, popup size and
+// window opacity are additive preference keys with one shared validator set,
+// so the document stays schema v3 and a damaged value defaults per key.
+import {
+  ACCENT_THEME, FONT_FAMILY_DEFAULT, TEXT_SIZE_DEFAULT, DENSITY_DEFAULT,
+  POPUP_SIZE_DEFAULT, WINDOW_OPACITY_DEFAULT_PERCENT,
+  normalizeAccentPreference, normalizeFontFamily, normalizeTextSize,
+  normalizeDensity, normalizePopupSize, normalizeWindowOpacity
+} from './appearance.js';
 
 export const SCHEMA_VERSION = 3;
 export const APP_VERSION = '4.0.0-preview.1';
@@ -116,7 +125,14 @@ export function defaultPreferences(overrides = {}) {
     numberingSystem: 'arabext',
     hourCycle: 'h23',
     theme: 'dark',
-    density: 'comfortable',
+    density: DENSITY_DEFAULT,
+    // Appearance (P7-01).  `accent: ''` means "the theme's own accent", which
+    // is exactly what every document rendered before the control existed.
+    accent: ACCENT_THEME,
+    fontFamily: FONT_FAMILY_DEFAULT,
+    textSize: TEXT_SIZE_DEFAULT,
+    popupSize: POPUP_SIZE_DEFAULT,
+    windowOpacity: WINDOW_OPACITY_DEFAULT_PERCENT,
     dockSize: 'medium',
     dockSnapDistance: DOCK_SNAP_DISTANCE_DEFAULT_PX,
     hoverOpenEnabled: true,
@@ -163,7 +179,6 @@ export function defaultPreferences(overrides = {}) {
     startupEnabled: false,
     notificationsEnabled: true,
     reducedMotion: false,
-    accent: '#5b8cff',
     ...overrides
   };
 }
@@ -173,7 +188,6 @@ export function defaultPreferences(overrides = {}) {
 // returns the normalised value, or `undefined` when the stored value is
 // unusable and the documented default must be used instead.
 const isBoolean = (value) => (typeof value === 'boolean' ? value : undefined);
-const isHexColor = (value) => (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : undefined);
 
 function cleanLabel(value) {
   return typeof value === 'string' ? value.trim().slice(0, LABEL_MAX_LENGTH) : '';
@@ -250,7 +264,15 @@ const PREFERENCE_RULES = Object.freeze({
   numberingSystem: (value) => (value === 'arabext' || value === 'latn' ? value : undefined),
   hourCycle: (value) => (value === 'h23' || value === 'h12' ? value : undefined),
   theme: (value) => (value === 'dark' || value === 'light' || value === 'high-contrast' ? value : undefined),
-  density: (value) => (value === 'comfortable' || value === 'compact' ? value : undefined),
+  density: normalizeDensity,
+  // Appearance (P7-01).  A stored accent that is not `#rrggbb` is reported as
+  // an invalid key and falls back to the theme accent; the legacy shipped
+  // default is accepted and folded back to "theme".
+  accent: normalizeAccentPreference,
+  fontFamily: normalizeFontFamily,
+  textSize: normalizeTextSize,
+  popupSize: normalizePopupSize,
+  windowOpacity: normalizeWindowOpacity,
   dockSize: (value) => (value === 'small' || value === 'medium' || value === 'large' ? value : undefined),
   dockSnapDistance: (value) => (Number.isInteger(value) &&
     value >= DOCK_SNAP_DISTANCE_MIN_PX && value <= DOCK_SNAP_DISTANCE_MAX_PX ? value : undefined),
@@ -293,8 +315,7 @@ const PREFERENCE_RULES = Object.freeze({
   focusDndEnabled: isBoolean,
   startupEnabled: isBoolean,
   notificationsEnabled: isBoolean,
-  reducedMotion: isBoolean,
-  accent: isHexColor
+  reducedMotion: isBoolean
 });
 
 /**

@@ -9,6 +9,10 @@ import { SESSION_EXCEPTIONS_MAX, isValidSessionDate } from '../core/trading-sess
 import { HOLIDAY_CATEGORIES } from '../core/holidays.js';
 import { HOTKEY_DEFAULT_GESTURE, HOTKEY_MAX_LENGTH, normalizeHotkeyGesture } from '../core/hotkey.js';
 import {
+  resolveAccent, TEXT_SIZES, DENSITIES, POPUP_SIZES,
+  WINDOW_OPACITY_MIN_PERCENT, WINDOW_OPACITY_MAX_PERCENT
+} from '../core/appearance.js';
+import {
   REMINDER_REPEAT_INTERVAL_MIN_MINUTES, REMINDER_REPEAT_INTERVAL_MAX_MINUTES,
   REMINDER_REPEAT_MAX_REPEATS_MIN, REMINDER_REPEAT_MAX_REPEATS_MAX
 } from '../core/reminders.js';
@@ -75,6 +79,109 @@ export function openSettings(state) {
     { value: 'large', label: t('large') }
   ], prefs.dockSize || 'medium', {
     onchange: (event) => apply({ dockSize: event.target.value })
+  });
+
+  // Appearance (P7-01).  Every control writes one documented preference key
+  // through the same validated path; the reset button restores that key alone.
+  const resetButton = (key, labelKey) => h('button', {
+    type: 'button',
+    class: 'icon-btn appearance-reset',
+    title: t('resetSetting'),
+    'aria-label': `${t('resetSetting')}: ${t(labelKey)}`,
+    dataset: { resetSetting: key },
+    onclick: () => {
+      state.resetPreference(key);
+      modal.close();
+      openSettings(state);
+    }
+  }, '⟲');
+
+  const accentNote = (resolved) => {
+    if (state.prefs.theme === 'high-contrast') return t('appearanceHighContrast');
+    if (resolved.source === 'adjusted' || resolved.source === 'theme-fallback') return t('accentContrastAdjusted');
+    return '';
+  };
+  const accent = resolveAccent(prefs.accent, prefs.theme);
+  const accentHint = h('div', { class: 'hint', id: 'accentHint', role: 'status', 'aria-live': 'polite' }, accentNote(accent));
+  const accentInput = h('input', {
+    type: 'color',
+    class: 'accent-input',
+    id: 'accentColor',
+    value: accent.accent,
+    'aria-label': t('accent'),
+    onchange: (event) => {
+      state.updatePrefs({ accent: event.target.value });
+      const resolved = resolveAccent(state.prefs.accent, state.prefs.theme);
+      // A value the validator folds back to the theme is shown as the theme
+      // colour, so the swatch never disagrees with what is painted.
+      accentInput.value = resolved.accent;
+      accentHint.textContent = accentNote(resolved);
+    }
+  });
+  const themeAccentBtn = button(t('accentThemeDefault'), 'subtle-btn', () => {
+    state.updatePrefs({ accent: '' });
+    modal.close();
+    openSettings(state);
+  });
+
+  const fontSelect = select([
+    { value: 'auto', label: t('fontAuto') },
+    { value: 'vazirmatn', label: t('fontVazirmatn') },
+    { value: 'segoe', label: 'Segoe UI' },
+    { value: 'tahoma', label: 'Tahoma' }
+  ], prefs.fontFamily, {
+    id: 'fontFamilySelect',
+    'aria-label': t('fontFamily'),
+    onchange: (event) => state.updatePrefs({ fontFamily: event.target.value })
+  });
+
+  const segmented = (key, values, labels) => {
+    const box = h('div', {
+      class: 'segmented appearance-segmented',
+      id: `${key}Control`,
+      role: 'group',
+      'aria-label': labels.group,
+      dataset: { appearanceControl: key }
+    }, values.map((value) => h('button', {
+      type: 'button',
+      class: prefs[key] === value ? 'on' : '',
+      dataset: { value },
+      'aria-pressed': prefs[key] === value ? 'true' : 'false',
+      onclick: (event) => {
+        state.updatePrefs({ [key]: value });
+        for (const button of box.children) {
+          button.classList.toggle('on', button === event.currentTarget);
+          button.setAttribute('aria-pressed', button === event.currentTarget ? 'true' : 'false');
+        }
+      }
+    }, labels.value(value))));
+    return box;
+  };
+
+  const textSizeControl = segmented('textSize', Object.keys(TEXT_SIZES), {
+    group: t('fontSize'), value: (value) => t(value)
+  });
+  const densityControl = segmented('density', Object.keys(DENSITIES), {
+    group: t('density'), value: (value) => t(value)
+  });
+
+  const popupSizeSelect = select(Object.keys(POPUP_SIZES).map((value) => ({ value, label: t(value) })), prefs.popupSize, {
+    id: 'popupSizeSelect',
+    'aria-label': t('popupSize'),
+    onchange: (event) => state.updatePrefs({ popupSize: event.target.value })
+  });
+
+  // A hand-edited opacity outside the presets must stay visible; the validator
+  // keeps it inside 60..100, so the list is always a real value.
+  const opacityValues = [...new Set([60, 70, 80, 90, WINDOW_OPACITY_MAX_PERCENT, prefs.windowOpacity])]
+    .filter((value) => value >= WINDOW_OPACITY_MIN_PERCENT && value <= WINDOW_OPACITY_MAX_PERCENT)
+    .sort((a, b) => a - b);
+  const opacitySelect = select(opacityValues.map((value) => ({
+    value: String(value), label: t('opacityPercent', { n: state.localize(value) })
+  })), String(prefs.windowOpacity), {
+    id: 'windowOpacitySelect',
+    'aria-label': t('windowOpacity'),
+    onchange: (event) => state.updatePrefs({ windowOpacity: Number(event.target.value) })
   });
 
   // 0 disables snapping; the host still keeps the dock inside the work area.
@@ -624,7 +731,6 @@ export function openSettings(state) {
       formRow(t('firstDayOfWeek'), firstDaySelect),
       formRow(t('digits'), digitsSelect),
       formRow(t('timeFormat'), hourCycleSelect),
-      formRow(t('dockSize'), dockSizeSelect),
       formRow(t('dockSnapDistance'), dockSnapSelect),
       formRow(t('hoverOpen'), h('label', { class: 'check-row' }, [hoverOpenEnabled, h('span', {}, t('hoverOpen'))])),
       formRow(t('hoverOpenDelay'), hoverDelaySelect),
@@ -633,6 +739,33 @@ export function openSettings(state) {
       formRow(t('timeZone'), timezoneSelect),
       formRow(t('weekNumbers'), h('label', { class: 'check-row' }, [weekNumbers, h('span', {}, t('weekNumbers'))])),
       formRow(t('reducedMotion'), h('label', { class: 'check-row' }, [reducedMotion, h('span', {}, t('reducedMotion'))]))
+    ]),
+    h('div', { class: 'settings-section', id: 'appearanceSection' }, [
+      h('h4', {}, t('appearance')),
+      h('p', { class: 'hint' }, t('appearanceHint')),
+      h('div', { class: 'settings-grid' }, [
+        formRow(t('accent'), h('div', { class: 'appearance-control' }, [
+          accentInput, themeAccentBtn, resetButton('accent', 'accent')
+        ]), { hint: accentHint }),
+        formRow(t('fontFamily'), h('div', { class: 'appearance-control' }, [
+          fontSelect, resetButton('fontFamily', 'fontFamily')
+        ])),
+        formRow(t('fontSize'), h('div', { class: 'appearance-control' }, [
+          textSizeControl, resetButton('textSize', 'fontSize')
+        ]), { hint: t('textSizeHint') }),
+        formRow(t('density'), h('div', { class: 'appearance-control' }, [
+          densityControl, resetButton('density', 'density')
+        ]), { hint: t('densityHint') }),
+        formRow(t('dockSize'), h('div', { class: 'appearance-control' }, [
+          dockSizeSelect, resetButton('dockSize', 'dockSize')
+        ])),
+        formRow(t('popupSize'), h('div', { class: 'appearance-control' }, [
+          popupSizeSelect, resetButton('popupSize', 'popupSize')
+        ])),
+        formRow(t('windowOpacity'), h('div', { class: 'appearance-control' }, [
+          opacitySelect, resetButton('windowOpacity', 'windowOpacity')
+        ]), { hint: t('opacityHint') })
+      ])
     ]),
     h('div', { class: 'settings-section' }, [
       h('h4', {}, t('companionClocks')),

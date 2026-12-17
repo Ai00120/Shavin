@@ -58,6 +58,23 @@ python3 scripts/make_manifest.py --final
   (clock > day > month); the UI posts the `dockSize` bridge action after load
   and on change. `tests-js/dock-readability.test.js` keeps both declarations in
   sync, so change them together.
+- Appearance is one additive preference group (P7-01, ADR-011): `accent`
+  (`#rrggbb`, or `''` for the theme's own accent; the legacy `#5b8cff` default
+  also means "theme"), `fontFamily` (`auto|vazirmatn|segoe|tahoma`), `textSize`
+  (`small|medium|large`), `density` (`comfortable|compact`), `popupSize`
+  (`small|medium|large`) and `windowOpacity` (60–100 percent). `js/core/appearance.js`
+  is pure and owns the validators, the theme accent/background tables, the
+  contrast floor (`ACCENT_CONTRAST_MIN` 4.5 with a bounded adjustment and a theme
+  fallback) and the CSS variable map; high contrast always owns its accent and a
+  fully opaque window, and the stored choice returns with the theme. Every
+  `font-size` in `style.css` reads an `--fs-*` token
+  (`calc(<n>px * var(--font-scale))`) except the dock, which keeps its own
+  `--dock-*` scale (DCK-01); density only scales list/card spacing. `MainWindow`
+  owns `PopupWidth/HeightSmall|Medium|Large` (mirrored in `POPUP_SIZES`) and
+  `ApplyWindowOpacity` clamps 0.6–1 while `AnimateIn` fades to the stored value.
+  Each key has one settings control and its own reset (`data-reset-setting`).
+  Guarded by `tests-js/appearance.test.js` and `tests-js/browser/appearance.mjs`;
+  docs live in `docs/APPEARANCE_FA.md`.
 - Dock hover-open is a pure state machine (`ui/dock-hover.js`) gated to dock
   mode, no open modal, and `hoverOpenEnabled`; `hoverOpenDelayMs` is 100–2000 ms
   (default 300). Hover posts `mode` with `activate:false` so the popup never

@@ -25,10 +25,11 @@ import {
 } from '../core/calendar-system.js';
 import { createI18n, TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import {
-  createDefaultData, normalizePreferences, resetPreferences, upgradeData, serializeData,
-  exportDocument, importDocument, mergeEvents, parseDataJson, APP_VERSION,
+  createDefaultData, defaultPreferences, normalizePreferences, resetPreferences, upgradeData,
+  serializeData, exportDocument, importDocument, mergeEvents, parseDataJson, APP_VERSION,
   MAX_JSON_IMPORT_BYTES, MAX_ICS_IMPORT_BYTES
 } from '../core/storage.js';
+import { resolveAccent, appearanceCssVariables, ACCENT_VARIABLES } from '../core/appearance.js';
 import {
   PRIORITIES, TASK_STATUSES, normalizeEvent, normalizeTask, duplicateEvent, searchEvents, eventInstants,
   filterTasks, transitionTask, taskStatus, isTaskOpen, generateId
@@ -340,8 +341,29 @@ export class ShavinApp {
     // The host also owns edge snapping, so the persisted distance is sent on
     // load and on every settings change.
     bridge.dockSnap(this.prefs.dockSnapDistance);
+    this.applyAppearance(theme);
     document.body.classList.toggle('show-week-numbers', Boolean(this.prefs.weekNumbers));
     document.body.classList.toggle('reduced-motion', Boolean(this.prefs.reducedMotion));
+  }
+
+  // Appearance (P7-01).  The accent keeps its contrast floor, the font, text
+  // size and density are attribute switches on the CSS token layer, and the
+  // popup size plus window opacity are host-owned native effects.  High
+  // contrast owns its accent and needs an opaque window, so the transparency
+  // choice is suspended there instead of undercutting the contrast floor.
+  applyAppearance(theme = this.prefs.theme || 'dark') {
+    const resolved = resolveAccent(this.prefs.accent, theme);
+    const variables = appearanceCssVariables(resolved);
+    for (const name of ACCENT_VARIABLES) document.body.style.removeProperty(name);
+    document.body.dataset.accent = variables ? 'custom' : 'theme';
+    if (variables) {
+      for (const [name, value] of Object.entries(variables)) document.body.style.setProperty(name, value);
+    }
+    document.body.dataset.font = this.prefs.fontFamily || 'auto';
+    document.documentElement.dataset.textSize = this.prefs.textSize || 'medium';
+    document.documentElement.dataset.density = this.prefs.density || 'comfortable';
+    bridge.popupSize(this.prefs.popupSize || 'medium');
+    bridge.opacity(theme === 'high-contrast' ? 100 : this.prefs.windowOpacity);
   }
 
   localize(value) {
@@ -1053,6 +1075,13 @@ export class ShavinApp {
     this.locale = this.i18n.locale;
     this.applyDocumentPreferences();
     this.refresh();
+  }
+
+  resetPreference(key) {
+    const defaults = defaultPreferences();
+    if (!Object.hasOwn(defaults, key)) return false;
+    this.updatePrefs({ [key]: defaults[key] });
+    return true;
   }
 
   resetSettings() {
