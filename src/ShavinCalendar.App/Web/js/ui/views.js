@@ -28,6 +28,10 @@ import {
   tradeStateLabelKey, sortedTradeEntries, tradeEntryCounts, tradeOutcomeStatus,
   tradeOutcomeLabelKey, tradePnlUnitLabelKey, tradeAdherenceLabelKey, evaluateTradeRules
 } from '../core/trade-journal.js';
+import {
+  TRADE_REPORT_DEFINITIONS, TRADE_REPORT_LIMITATION_KEYS, TRADE_REPORT_REPEAT_MIN,
+  TRADE_REPORT_UNSPECIFIED_SESSION
+} from '../core/trade-report.js';
 
 function dots(entries) {
   const wrap = h('span', { class: 'dots', 'aria-hidden': 'true' });
@@ -1771,6 +1775,257 @@ function byIdValue(id) {
   return document.getElementById(id)?.value ?? '';
 }
 
+// ---------- behaviour and adherence report (P6-05 / TRD-05) ----------
+// A read-only projection of the records above.  Every number shows its own
+// definition, its sample size and, when a record could not be classified, the
+// count that stayed unknown; a period without a decided plan says so instead of
+// drawing a 0 %.  Nothing here suggests a time, a side or a direction.
+function tradeReportPercent(state, share) {
+  return state.t('tradeReportPercent', { value: state.localize(Math.round(share * 1000) / 10) });
+}
+
+function tradeReportSessionName(state, bucket) {
+  if (bucket.sessionId === TRADE_REPORT_UNSPECIFIED_SESSION) return state.t('tradeSessionNone');
+  return bucket.label || state.t('tradeSessionMissing');
+}
+
+function tradeReportMetricCard(state, model, key, labelKey) {
+  const metric = model.rates[key];
+  const definition = TRADE_REPORT_DEFINITIONS[key];
+  return h('div', {
+    class: 'trade-report-metric',
+    dataset: {
+      metric: key,
+      state: metric.state,
+      numerator: String(metric.numerator),
+      denominator: String(metric.denominator)
+    }
+  }, [
+    h('span', { class: 'trade-report-metric-label' }, state.t(labelKey)),
+    h('strong', { class: 'trade-report-metric-value' },
+      metric.percent === null
+        ? state.t('tradeReportNoData')
+        : state.t('tradeReportPercent', { value: state.localize(metric.percent) })),
+    h('span', { class: 'trade-report-metric-fraction' }, state.t('tradeReportFraction', {
+      n: state.localize(metric.numerator),
+      d: state.localize(metric.denominator)
+    })),
+    h('span', { class: 'trade-report-metric-sample' },
+      state.t('tradeReportSampleShort', { n: state.localize(metric.sampleSize) })),
+    metric.unknown
+      ? h('span', { class: 'trade-report-metric-unknown' },
+        state.t('tradeReportUnknown', { n: state.localize(metric.unknown) }))
+      : null,
+    metric.state === 'low-sample'
+      ? h('span', { class: 'trade-report-badge' }, state.t('tradeReportLowSample'))
+      : null,
+    metric.state === 'no-data'
+      ? h('span', { class: 'trade-report-muted' }, state.t('tradeReportNoDataHint'))
+      : null,
+    h('p', { class: 'trade-report-def' }, `${state.t(definition.numerator)} ${state.t(definition.denominator)}`)
+  ]);
+}
+
+function tradeReportRow(state, dataset, label, detail, repeated = false) {
+  return h('li', { class: 'trade-report-row', dataset: { ...dataset, repeated: String(repeated) } }, [
+    h('span', { class: 'trade-report-row-label' }, label),
+    h('span', { class: 'trade-report-row-detail' }, detail),
+    repeated ? h('span', { class: 'trade-report-badge' }, state.t('tradeReportPatternRepeat')) : null
+  ]);
+}
+
+function tradeReportDistribution(state, model) {
+  const weekday = h('ul', { class: 'trade-report-rows', id: 'tradeReportWeekday' },
+    model.distributions.weekday.map((bucket) => tradeReportRow(
+      state,
+      { weekday: String(bucket.weekday), count: String(bucket.count) },
+      weekdayName(bucket.weekday, state.locale, false),
+      bucket.share === null
+        ? state.t('tradeReportNoData')
+        : `${state.localize(bucket.count)} · ${tradeReportPercent(state, bucket.share)}`
+    )));
+  const session = model.distributions.session.length
+    ? h('ul', { class: 'trade-report-rows', id: 'tradeReportSession' },
+      model.distributions.session.map((bucket) => tradeReportRow(
+        state,
+        { sessionId: bucket.sessionId, count: String(bucket.count), known: String(bucket.known) },
+        tradeReportSessionName(state, bucket),
+        `${state.localize(bucket.count)} · ${tradeReportPercent(state, bucket.share)}`
+      )))
+    : h('p', { class: 'trade-report-muted', id: 'tradeReportSession' }, state.t('tradeReportDistEmpty'));
+  return h('div', { class: 'trade-report-grid' }, [
+    h('section', { class: 'trade-report-block' }, [
+      h('h4', {}, state.t('tradeReportDistWeekday')),
+      h('p', { class: 'trade-report-def' },
+        `${state.t(TRADE_REPORT_DEFINITIONS.weekday.numerator)} ${state.t(TRADE_REPORT_DEFINITIONS.weekday.denominator)}`),
+      weekday
+    ]),
+    h('section', { class: 'trade-report-block' }, [
+      h('h4', {}, state.t('tradeReportDistSession')),
+      h('p', { class: 'trade-report-def' },
+        `${state.t(TRADE_REPORT_DEFINITIONS.session.numerator)} ${state.t(TRADE_REPORT_DEFINITIONS.session.denominator)}`),
+      session
+    ])
+  ]);
+}
+
+function tradeReportPatterns(state, model) {
+  const rows = [];
+  for (const rule of model.patterns.rules) {
+    rows.push(tradeReportRow(
+      state,
+      { ruleId: rule.ruleId, violated: String(rule.violated), reviewed: String(rule.reviewed) },
+      rule.text,
+      state.t('tradeReportPatternRuleRow', {
+        violated: state.localize(rule.violated),
+        reviewed: state.localize(rule.reviewed)
+      }),
+      rule.repeated
+    ));
+  }
+  for (const session of model.patterns.offPlanSessions) {
+    if (!session.offPlan) continue;
+    rows.push(tradeReportRow(
+      state,
+      { patternSession: session.sessionId, offPlan: String(session.offPlan), recorded: String(session.recorded) },
+      tradeReportSessionName(state, session),
+      state.t('tradeReportPatternSessionRow', {
+        offPlan: state.localize(session.offPlan),
+        recorded: state.localize(session.recorded)
+      }),
+      session.repeated
+    ));
+  }
+  for (const bucket of model.patterns.repeatedWeekdays) {
+    rows.push(tradeReportRow(
+      state,
+      { patternWeekday: String(bucket.weekday), count: String(bucket.count) },
+      weekdayName(bucket.weekday, state.locale, false),
+      state.t('tradeReportPatternWeekdayRow', { n: state.localize(bucket.count) }),
+      bucket.repeated
+    ));
+  }
+  return h('section', { class: 'trade-report-block' }, [
+    h('h4', {}, state.t('tradeReportPatternsTitle')),
+    h('p', { class: 'trade-report-def' },
+      `${state.t(TRADE_REPORT_DEFINITIONS.rulePattern.numerator)} ${state.t(TRADE_REPORT_DEFINITIONS.rulePattern.denominator)}`),
+    h('p', { class: 'trade-report-muted', id: 'tradeReportThreshold' },
+      state.t('tradeReportRepeatThreshold', { n: state.localize(TRADE_REPORT_REPEAT_MIN) })),
+    rows.length
+      ? h('ul', { class: 'trade-report-rows', id: 'tradeReportPatterns' }, rows)
+      : h('p', { class: 'trade-report-muted', id: 'tradeReportPatterns' }, state.t('tradeReportPatternsEmpty'))
+  ]);
+}
+
+function tradeReportOutcomes(state, model) {
+  const chips = [];
+  for (const outcome of ['win', 'loss', 'breakeven']) {
+    if (!model.outcomes[outcome]) continue;
+    chips.push(h('span', { class: 'trade-report-chip', dataset: { outcome } },
+      `${state.t(tradeOutcomeLabelKey(outcome))}: ${state.localize(model.outcomes[outcome])}`));
+  }
+  if (model.outcomes.notRecorded) {
+    chips.push(h('span', { class: 'trade-report-chip', dataset: { outcome: 'not-recorded' } },
+      `${state.t('tradeReportOutcomeNotRecorded')}: ${state.localize(model.outcomes.notRecorded)}`));
+  }
+  const pnl = [];
+  for (const unit of ['percent', 'amount', 'pip', 'r']) {
+    if (!model.pnlUnits[unit]) continue;
+    pnl.push(h('span', { class: 'trade-report-chip', dataset: { pnlUnit: unit } },
+      `${state.t(tradePnlUnitLabelKey(unit))}: ${state.localize(model.pnlUnits[unit])}`));
+  }
+  if (model.pnlUnits.none) {
+    pnl.push(h('span', { class: 'trade-report-chip', dataset: { pnlUnit: 'none' } },
+      `${state.t('tradeReportPnlNone')}: ${state.localize(model.pnlUnits.none)}`));
+  }
+  return h('section', { class: 'trade-report-block' }, [
+    h('h4', {}, state.t('tradeReportOutcomesTitle')),
+    h('div', { class: 'trade-report-chips', id: 'tradeReportOutcomes' }, chips),
+    h('h4', {}, state.t('tradeReportPnlUnitsTitle')),
+    h('div', { class: 'trade-report-chips', id: 'tradeReportPnlUnits' }, pnl)
+  ]);
+}
+
+function tradeReportDefinitions(state) {
+  const list = h('ul', { class: 'trade-report-rows', id: 'tradeReportDefinitions' },
+    Object.values(TRADE_REPORT_DEFINITIONS).map((definition) => h('li', { class: 'trade-report-def' },
+      `${state.t(definition.numerator)} ${state.t(definition.denominator)}`)));
+  return h('details', { class: 'trade-report-definitions' }, [
+    h('summary', {}, state.t('tradeReportDefinitionsTitle')),
+    list
+  ]);
+}
+
+function tradeReportSection(state) {
+  const model = state.tradeReportModel();
+  const periodButton = (period, labelKey) => h('button', {
+    type: 'button',
+    class: `trade-report-period-btn${model.period === period ? ' active' : ''}`,
+    'aria-pressed': String(model.period === period),
+    dataset: { period },
+    onclick: () => state.setTradeReportPeriod(period)
+  }, state.t(labelKey));
+
+  const controls = h('div', { class: 'trade-report-controls' }, [
+    h('div', { class: 'trade-report-periods', role: 'group', 'aria-label': state.t('tradeReportPeriodLabel') }, [
+      periodButton('all', 'tradeReportPeriodAll'),
+      periodButton('30d', 'tradeReportPeriod30'),
+      periodButton('90d', 'tradeReportPeriod90'),
+      periodButton('365d', 'tradeReportPeriod365')
+    ]),
+    h('p', { class: 'trade-report-sample', id: 'tradeReportSample' }, [
+      h('span', { id: 'tradeReportSampleCount' },
+        state.t('tradeReportSampleLine', { n: state.localize(model.sample.inRange) })),
+      h('span', { class: 'trade-report-sample-detail', id: 'tradeReportSampleDetail' },
+        state.t('tradeReportSampleDetail', {
+          decided: state.localize(model.sample.decided),
+          approved: state.localize(model.sample.approved),
+          skipped: state.localize(model.sample.skipped),
+          draft: state.localize(model.sample.draft)
+        }))
+    ])
+  ]);
+
+  const body = [];
+  if (model.noDecided) {
+    body.push(h('div', { class: 'trade-report-empty', id: 'tradeReportEmpty', role: 'status' }, [
+      h('strong', {}, state.t('tradeReportEmptyTitle')),
+      h('p', {}, state.t('tradeReportEmptyBody')),
+      model.sample.draft
+        ? h('p', { class: 'trade-report-muted' }, state.t('tradeReportDraftOnly'))
+        : null
+    ]));
+  } else {
+    body.push(h('div', { class: 'trade-report-metrics', id: 'tradeReportMetrics' }, [
+      tradeReportMetricCard(state, model, 'adherence', 'tradeReportMetricAdherence'),
+      tradeReportMetricCard(state, model, 'offPlan', 'tradeReportMetricOffPlan'),
+      tradeReportMetricCard(state, model, 'ruleAdherence', 'tradeReportMetricRule')
+    ]));
+    body.push(tradeReportDistribution(state, model));
+    body.push(tradeReportPatterns(state, model));
+    body.push(tradeReportOutcomes(state, model));
+  }
+
+  return h('section', {
+    class: 'trade-report',
+    id: 'tradeReport',
+    'aria-labelledby': 'tradeReportTitle'
+  }, [
+    h('header', { class: 'trade-report-head' }, [
+      h('h3', { id: 'tradeReportTitle', class: 'trade-report-title' }, state.t('tradeReportTitle')),
+      h('p', { class: 'trade-report-intro' }, state.t('tradeReportIntro'))
+    ]),
+    controls,
+    ...body,
+    tradeReportDefinitions(state),
+    h('section', { class: 'trade-report-block' }, [
+      h('h4', {}, state.t('tradeReportLimitsTitle')),
+      h('ul', { class: 'trade-report-limitations', id: 'tradeReportLimits' },
+        model.limitations.map((code) => h('li', {}, state.t(TRADE_REPORT_LIMITATION_KEYS[code] || code))))
+    ])
+  ]);
+}
+
 export function renderTrades(state) {
   const counts = tradeEntryCounts(state.data.trades);
   const list = sortedTradeEntries(state.data.trades);
@@ -1794,6 +2049,7 @@ export function renderTrades(state) {
       h('h2', { class: 'trade-title-head' }, state.t('tradesTitle')),
       h('p', { class: 'trade-intro' }, state.t('tradesIntro'))
     ]),
+    tradeReportSection(state),
     tradeForm(state),
     tradeTemplateSection(state),
     listSection

@@ -53,6 +53,9 @@ import {
   buildSearchIndex, searchIndex as runSearchIndex, SEARCH_KINDS, SEARCH_SORT_MODES, SEARCH_QUERY_MAX
 } from '../core/search.js';
 import {
+  TRADE_REPORT_PERIODS, TRADE_REPORT_DEFAULT_PERIOD, buildTradeReport
+} from '../core/trade-report.js';
+import {
   createTradeEntry, updateTradeEntry, applyTradeTemplate, approveTradePlan as approveTradePlanEntry,
   skipTradePlan as skipTradePlanEntry, tradePlanStatus, sortedTradeEntries, normalizeTradeTemplate,
   defaultTradeTemplate, tradeFieldLabelKey, TRADE_FIELDS, TRADE_RISK_MODES, TRADE_RISK_MAX,
@@ -150,6 +153,9 @@ export class ShavinApp {
     // a reload restores a half-written plan without storing a second copy of it.
     this._tradeDraftId = null;
     this._tradeNewDraft = false;
+    // The trade report period is view state: it is not a preference and it is
+    // never written to the document.
+    this._tradeReportPeriod = TRADE_REPORT_DEFAULT_PERIOD;
     this._inboxShowDeleted = false;
     // Activity memory (P3-04): the page is derived from the document, so its
     // controls live in memory only — no preference key, no document field and
@@ -2171,13 +2177,18 @@ export class ShavinApp {
     return this._reviewAnchor;
   }
 
+  /** The persisted week start as a 0 = Sunday … 6 = Saturday index. */
+  get weekStartsOn() {
+    return { saturday: 6, sunday: 0, monday: 1 }[this.prefs.firstDayOfWeek] ?? 6;
+  }
+
   reviewModel() {
     return buildReview({
       period: this._reviewPeriod,
       anchorISO: this._reviewAnchor,
       now: new Date(),
       timeZoneId: this.prefs.timeZoneId,
-      weekStartsOn: { saturday: 6, sunday: 0, monday: 1 }[this.prefs.firstDayOfWeek] ?? 6,
+      weekStartsOn: this.weekStartsOn,
       tasks: this.data.tasks,
       notes: this.data.notes,
       focus: this.data.focus
@@ -2727,6 +2738,32 @@ export class ShavinApp {
     this.refresh();
     showToast(this.t('tradeOutcomeSaved'), 'success');
     return next;
+  }
+
+  // ---------- behaviour and adherence report (P6-05 / TRD-05) ----------
+  // The report is a query over the records the page already owns.  It writes
+  // nothing, stores nothing and interprets nothing: it counts what the user
+  // recorded and hands every number its own denominator and sample size.
+  get tradeReportPeriod() {
+    return this._tradeReportPeriod;
+  }
+
+  tradeReportModel() {
+    return buildTradeReport({
+      trades: this.data.trades,
+      sessions: this.prefs.tradingSessions,
+      period: this._tradeReportPeriod,
+      now: new Date(),
+      timeZoneId: this.prefs.timeZoneId,
+      weekStartsOn: this.weekStartsOn
+    });
+  }
+
+  setTradeReportPeriod(period) {
+    if (!TRADE_REPORT_PERIODS.includes(period) || period === this._tradeReportPeriod) return;
+    this._tradeReportPeriod = period;
+    this.refresh();
+    document.querySelector(`.trade-report-period-btn[data-period="${period}"]`)?.focus();
   }
 
   // Editing the template never rewrites a decided plan: a draft follows the
