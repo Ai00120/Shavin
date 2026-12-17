@@ -32,6 +32,23 @@ python3 scripts/make_manifest.py --final
   calls the heavy tier, then publishes, builds the NSIS installer, portable
   ZIP, manifest, and uploads artifacts.
 
+- Schema v4 (P8-02 / DAT-02, DAT-04, DAT-09, ADR-014) is the current document
+  contract: `SCHEMA_VERSION` is 4, `inbox`/`trades`/`focus` are explicit sections
+  and `meta.schemaMigrations` is the append-only ledger
+  (`{ key, from, to, at, backup, unknownTopLevelKeys, unknownRecordKeys }`).
+  `migrateV3ToV4` in `storage.js` is pure and a fixed point (a second run changes
+  no byte), `upgradeData` chains v2→v3→v4 one step at a time, an unknown
+  top-level key is carried through verbatim with its name reported (values are
+  never copied into the report), an unsupported RRULE part is re-emitted, and a
+  damaged record is quarantined in `meta.invalid*` with its raw form. The first
+  write after a migration goes out with `reason=migration` so the host creates
+  the verified `pre-migration` backup before replacing the file;
+  `hasPendingMigrationBackup`/`confirmMigrationBackup` drive that state and are
+  idempotent. A document newer than v4 stays read-only and gets no ledger entry.
+  Guarded by `tests-js/schema-migration.test.js`, `tests-js/fixtures/schema/`
+  and the Core `DataFileStore`/`DataShapeValidator` tests; docs live in
+  `docs/DATA_SCHEMA_FA.md`, `docs/MIGRATION_GUIDE_FA.md` and ADR-014.
+
 ## Layout
 - `src/ShavinCalendar.App` — WPF host, WebView2 bridge, window modes.
 - `src/ShavinCalendar.Core` — data store, validators, logging, ICS/holidays.

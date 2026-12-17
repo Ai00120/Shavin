@@ -2,7 +2,7 @@
 // suggested and a confirmed kind, a timestamp and a state; an incomplete draft
 // is stored without being forced to completion; conversion and deletion leave a
 // trace.  Storage stays additive: a v3 document without an inbox keeps loading,
-// `schemaVersion` stays 3 and no migration step is required.
+// the inbox needs no migration step of its own (P8-02 later raised the version for all of them).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -106,8 +106,8 @@ test('a v3 document written before the inbox existed still loads unchanged', () 
   const before = fixture('v3-without-inbox.json');
   const upgraded = upgradeData(clone(before));
 
-  assert.equal(upgraded.schemaVersion, SCHEMA_VERSION, 'no schema version bump');
-  assert.equal(SCHEMA_VERSION, 3);
+  assert.equal(upgraded.schemaVersion, SCHEMA_VERSION, 'the document claims the current contract');
+  assert.equal(SCHEMA_VERSION, 4, 'the inbox stayed additive inside the current schema contract');
   assert.deepEqual(upgraded.inbox, [], 'the missing section becomes an empty list');
   assert.deepEqual(upgraded.events.map((event) => event.id), ['evt-fixture-1', 'evt-fixture-2']);
   assert.deepEqual(upgraded.tasks.map((task) => task.id), ['task-fixture-1']);

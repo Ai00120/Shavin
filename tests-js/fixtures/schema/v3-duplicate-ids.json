@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 3,
+  "preferences": {
+    "uiLocale": "fa",
+    "primaryCalendar": "jalali",
+    "timeZoneId": "Asia/Tehran"
+  },
+  "notes": {},
+  "events": [
+    {
+      "id": "evt_fixture_dup",
+      "uid": "evt_fixture_dup@shavin.calendar",
+      "title": "نسخه اول",
+      "allDay": false,
+      "start": { "date": "2026-12-14", "time": "09:00", "tz": "Asia/Tehran" },
+      "durationMinutes": 60,
+      "createdAt": "2026-12-14T00:00:00.000Z",
+      "updatedAt": "2026-12-14T00:00:00.000Z"
+    },
+    {
+      "id": "evt_fixture_dup",
+      "uid": "evt_fixture_dup_2@shavin.calendar",
+      "title": "نسخه دوم",
+      "allDay": false,
+      "start": { "date": "2026-12-14", "time": "11:00", "tz": "Asia/Tehran" },
+      "durationMinutes": 60,
+      "createdAt": "2026-12-14T00:00:00.000Z",
+      "updatedAt": "2026-12-14T00:00:00.000Z"
+    }
+  ],
+  "tasks": [
+    { "id": "task_fixture_dup", "title": "کار اول", "done": false },
+    { "id": "task_fixture_dup", "title": "کار دوم", "done": false }
+  ],
+  "inbox": [
+    {
+      "id": "inbox_fixture_dup",
+      "rawText": "آیتم اول",
+      "suggestedKind": "idea",
+      "kind": null,
+      "state": "draft",
+      "createdAt": "2026-12-16T09:00:00.000Z",
+      "updatedAt": "2026-12-16T09:00:00.000Z",
+      "convertedTo": null,
+      "deletedAt": null
+    },
+    {
+      "id": "inbox_fixture_dup",
+      "rawText": "آیتم دوم",
+      "suggestedKind": "idea",
+      "kind": null,
+      "state": "draft",
+      "createdAt": "2026-12-16T10:00:00.000Z",
+      "updatedAt": "2026-12-16T10:00:00.000Z",
+      "convertedTo": null,
+      "deletedAt": null
+    }
+  ],
+  "meta": { "createdAt": "2026-12-14T00:00:00.000Z", "updatedAt": "2026-12-16T10:00:00.000Z" }
+}

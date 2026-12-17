@@ -5,6 +5,7 @@
 // template is editable; and nothing on the page recommends a direction.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -194,7 +195,7 @@ for (const forbidden of ['signal', 'recommendation', 'action', 'side', 'directio
 // ---------- screenshot + storage shape ----------
 await page.screenshot({ path: path.join(OUT, 'trades-pretrade-plan-fa-dark.png'), fullPage: false });
 const document_ = await page.evaluate(() => JSON.parse(localStorage.getItem('shavin.calendar.v3')));
-assert.equal(document_.schemaVersion, 3, 'the document stays schema v3');
+assert.equal(document_.schemaVersion, SCHEMA_VERSION, 'the document stays on the current schema');
 assert.equal(document_.trades.length, 3);
 assert.equal(document_.preferences.tradeTemplate.requiredFields.includes('invalidation'), false);
 

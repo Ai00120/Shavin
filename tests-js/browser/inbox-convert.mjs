@@ -7,6 +7,7 @@
 // step survives a reload.  Windows/WebView2 behaviour is NOT exercised here.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -119,7 +120,7 @@ assert.equal(afterEvent.kind, 'event', 'the conversion confirms the kind');
 assert.equal(afterEvent.rawText, eventText, 'the raw text is kept');
 assert.equal(afterEvent.convertedTo.type, 'event');
 assert.equal(afterEvent.convertedTo.id, `evt_${eventId}`, 'the source keeps a reference, not a copy');
-assert.equal(afterEvent.schemaVersion, 3, 'the schema version is unchanged');
+assert.equal(afterEvent.schemaVersion, SCHEMA_VERSION, 'the schema version is unchanged');
 
 const convertedRow = page.locator(`.inbox-item[data-inbox-id="${eventId}"]`);
 assert.equal(await convertedRow.locator('.inbox-state').textContent(), 'تبدیل‌شده');
@@ -286,7 +287,7 @@ assert.equal(final.tasks, 0, 'the undone task is gone');
 assert.equal(final.notes, 0, 'the undone note is gone');
 assert.equal(final.counts.converted, 1, 'only the event item stays converted');
 assert.equal(final.uniqueIds, true);
-assert.equal(final.schemaVersion, 3);
+assert.equal(final.schemaVersion, SCHEMA_VERSION);
 
 const overflow = await page.evaluate(() => {
   const view = document.querySelector('.inbox-view');

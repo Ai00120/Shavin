@@ -7,6 +7,7 @@
 // reported instead of being half-read.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -164,7 +165,7 @@ assert.match(files[0].mime, /application\/json/);
 const exported = JSON.parse(files[0].content);
 assert.equal(exported.format, 'shavin-trade-journal');
 assert.equal(exported.version, 1);
-assert.equal(exported.schemaVersion, 3, 'the document schema is named in the file');
+assert.equal(exported.schemaVersion, SCHEMA_VERSION, 'the document schema is named in the file');
 assert.equal(typeof exported.appVersion, 'string');
 assert.match(exported.exportedAt, /^\d{4}-\d{2}-\d{2}T/);
 assert.equal(exported.count, 1);
@@ -179,7 +180,7 @@ assert.equal(files.length, 2);
 assert.equal(files[1].name, 'ShavinTrades.csv');
 assert.match(files[1].mime, /text\/csv/);
 assert.match(files[1].content, /^# format=shavin-trade-journal\r\n/);
-assert.match(files[1].content, /^# schemaVersion=3$/m);
+assert.match(files[1].content, new RegExp(`^# schemaVersion=${SCHEMA_VERSION}$`, 'm'));
 assert.match(files[1].content, /^id,state,date,sessionId,setup,/m);
 assert.equal(files[1].content.includes(`task:${TASK_ID}`), true, 'the CSV names the reference too');
 assert.equal(files[1].content.includes('path'), false, 'no filesystem path is written');
@@ -225,7 +226,7 @@ assert.equal(MAX_BYTES, 5 * 1024 * 1024);
 
 // ---------- the document shape stays v3 and nothing recommends a direction ----------
 const document_ = await page.evaluate(() => JSON.parse(localStorage.getItem('shavin.calendar.v3')));
-assert.equal(document_.schemaVersion, 3, 'the document stays schema v3');
+assert.equal(document_.schemaVersion, SCHEMA_VERSION, 'the document stays on the current schema');
 assert.deepEqual(document_.trades.find((entry) => entry.id === TRADE_ID).links, [{ kind: 'task', id: TASK_ID }]);
 assert.deepEqual(document_.trades.find((entry) => entry.id === 'trade_imported').links,
   [{ kind: 'task', id: TASK_ID }], 'the imported references were preserved');

@@ -892,7 +892,9 @@ public partial class MainWindow : Window
             {
                 payload = new
                 {
-                    schemaVersion = 3,
+                    // Kept in sync with `SCHEMA_VERSION` in Web/js/core/storage.js
+                    // by tests-js/bridge-contract.test.js.
+                    schemaVersion = 4,
                     preferences = new { uiLocale = "fa" },
                     notes = new Dictionary<string, string>(),
                     events = Array.Empty<object>(),

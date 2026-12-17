@@ -85,7 +85,7 @@ test('a document from a newer schema opens read-only instead of being downgraded
   const upgraded = upgradeData(fixture);
   assert.equal(upgraded.events.length, 2, 'events are still readable');
   assert.equal(upgraded.meta.readOnlyReason, 'future-schema');
-  assert.equal(upgraded.meta.futureSchemaVersion, 4);
+  assert.equal(upgraded.meta.futureSchemaVersion, SCHEMA_VERSION + 1);
   assert.equal(upgraded.preferences.theme, 'high-contrast', 'valid settings are still applied');
   assert.equal(upgraded.preferences.futureToggle, true, 'newer preference keys are preserved');
   assert.equal(upgradeData(createDefaultData()).meta.readOnlyReason, undefined, 'current documents stay writable');

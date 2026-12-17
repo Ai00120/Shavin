@@ -263,7 +263,7 @@ test('the base parameters validate per key and fall back to the documented defau
 });
 
 test('the base is an additive preference: no schema bump and a save round-trip', () => {
-  assert.equal(SCHEMA_VERSION, 3);
+  assert.equal(SCHEMA_VERSION, 4, 'capacity stayed additive inside the current schema contract');
   assert.deepEqual(defaultPreferences().capacityParams, { ...CAPACITY_DEFAULTS });
 
   const stored = normalizePreferences({

@@ -27,6 +27,7 @@ import { createI18n, TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import {
   createDefaultData, defaultPreferences, normalizePreferences, resetPreferences, upgradeData,
   serializeData, exportDocument, importDocument, mergeEvents, parseDataJson, APP_VERSION,
+  hasPendingMigrationBackup, confirmMigrationBackup,
   MAX_JSON_IMPORT_BYTES, MAX_ICS_IMPORT_BYTES
 } from '../core/storage.js';
 import {
@@ -136,7 +137,7 @@ export class ShavinApp {
       t: (key, params) => this.t(key, params),
       onAction: (payload) => this.applyReminderAction(payload)
     });
-    this._migrationPending = Boolean(this.data.meta?.migratedFrom && !this.data.meta?.migrationBackedUp);
+    this._migrationPending = hasPendingMigrationBackup(this.data);
     this._saveDebounced = debounce(() => this.persist(), 350);
     this._noteDebounced = debounce((iso, text) => this.setNote(iso, text), 500);
     this._onSaveResult = null;
@@ -251,7 +252,7 @@ export class ShavinApp {
     this.applyDocumentPreferences();
     this._fired = new Set(this.data.meta?.firedReminders || []);
     this._reminderState = normalizeReminderActionState(this.data.meta?.reminderActions);
-    this._migrationPending = Boolean(this.data.meta?.migratedFrom && !this.data.meta?.migrationBackedUp);
+    this._migrationPending = hasPendingMigrationBackup(this.data);
     this._readOnlyReason = this.data.meta?.readOnlyReason || null;
     this.syncInboxDraftFromDocument();
     this.rebuildSystems();
@@ -758,7 +759,9 @@ export class ShavinApp {
       if (!payload?.ok) showToast(`${this.t('saveFailed')}: ${payload?.info || ''}`, 'error');
       if (payload?.ok && this._migrationPending) {
         this._migrationPending = false;
-        this.data.meta = { ...(this.data.meta || {}), migrationBackedUp: true };
+        // The host confirmed the verified `pre-migration` backup, so the ledger
+        // entry can leave its pending state.  Idempotent by construction.
+        this.data = confirmMigrationBackup(this.data);
         this._changeSeq += 1;
         this._dirty = true;
         this._saveDebounced();

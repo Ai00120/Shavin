@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createDefaultData } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
+import { createDefaultData, SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import { createTradeEntry } from '../../src/ShavinCalendar.App/Web/js/core/trade-journal.js';
 import {
   PROFILE_FORMAT, PROFILE_FORMAT_VERSION, BUILTIN_PROFILES
@@ -201,7 +201,7 @@ try {
   assert.match(state.toast, /کار/, 'the switch is confirmed on screen');
   let saved = lastSave(state.messages);
   assert.equal(saved.preferences.activeProfileId, 'preset-work');
-  assert.equal(saved.schemaVersion, 3, 'the document stays schema v3');
+  assert.equal(saved.schemaVersion, SCHEMA_VERSION, 'the document stays on the current schema');
   assert.deepEqual(saved.events.map((event) => event.title), ['رویداد نمونه']);
   assert.deepEqual(saved.tasks.map((task) => task.title), ['کار نمونه']);
   assert.deepEqual(saved.trades.map((trade) => trade.setup), ['الگوی نمونه']);

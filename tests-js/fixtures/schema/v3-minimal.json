@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 3,
+  "preferences": {
+    "uiLocale": "fa",
+    "primaryCalendar": "jalali",
+    "timeZoneId": "Asia/Tehran"
+  },
+  "notes": {},
+  "events": [
+    {
+      "id": "evt_fixture_allday",
+      "uid": "evt_fixture_allday@shavin.calendar",
+      "title": "رویداد تمام‌روز",
+      "allDay": true,
+      "start": { "date": "2026-12-13", "time": null, "tz": "Asia/Tehran" },
+      "durationMinutes": 1440,
+      "createdAt": "2026-12-13T00:00:00.000Z",
+      "updatedAt": "2026-12-13T00:00:00.000Z"
+    }
+  ],
+  "tasks": [],
+  "meta": { "createdAt": "2026-12-13T00:00:00.000Z", "updatedAt": "2026-12-13T00:00:00.000Z" }
+}

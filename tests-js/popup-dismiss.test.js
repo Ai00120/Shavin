@@ -12,7 +12,7 @@ import {
 import {
   defaultPreferences, normalizePreferences, describePreferenceIssues,
   createDefaultData, serializeData, parseDataJson, upgradeData,
-  HOVER_CLOSE_DELAY_MIN_MS, HOVER_CLOSE_DELAY_MAX_MS, HOVER_CLOSE_DELAY_DEFAULT_MS
+  HOVER_CLOSE_DELAY_MIN_MS, HOVER_CLOSE_DELAY_MAX_MS, HOVER_CLOSE_DELAY_DEFAULT_MS, SCHEMA_VERSION
 } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -194,7 +194,7 @@ test('dismiss preferences survive a save/load round-trip without a schema change
   data.preferences.hoverCloseDelayMs = 1200;
   data.preferences.popupPinSticky = true;
   const restored = upgradeData(parseDataJson(serializeData(data)));
-  assert.equal(restored.schemaVersion, 3);
+  assert.equal(restored.schemaVersion, SCHEMA_VERSION);
   assert.equal(restored.preferences.hoverCloseDelayMs, 1200);
   assert.equal(restored.preferences.popupPinSticky, true);
 });

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 3,
+  "preferences": {
+    "uiLocale": "fa",
+    "primaryCalendar": "jalali",
+    "timeZoneId": "Asia/Tehran"
+  },
+  "notes": {},
+  "events": [
+    {
+      "id": "evt_fixture_rrule",
+      "uid": "evt_fixture_rrule@shavin.calendar",
+      "title": "رویداد با RRULE پشتیبانی‌نشده",
+      "allDay": false,
+      "start": { "date": "2026-12-01", "time": "08:30", "tz": "Asia/Tehran" },
+      "durationMinutes": 30,
+      "recurrence": {
+        "freq": "MONTHLY",
+        "interval": 1,
+        "count": 6,
+        "until": null,
+        "byDay": [{ "day": "MO", "ordinal": null }],
+        "byMonth": [],
+        "byMonthDay": [],
+        "wkst": "MO",
+        "unsupported": ["BYSETPOS=1", "X-SHAVIN-EXTRA=keep-me"]
+      },
+      "unsupportedProperties": ["ATTENDEE", "SEQUENCE"],
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "updatedAt": "2026-12-01T00:00:00.000Z"
+    }
+  ],
+  "tasks": [],
+  "meta": { "createdAt": "2026-12-01T00:00:00.000Z", "updatedAt": "2026-12-01T00:00:00.000Z" }
+}

@@ -5,6 +5,7 @@
 // document is untouched.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -78,7 +79,7 @@ assert.equal(firstStored.state, 'draft');
 assert.match(firstStored.createdAt, /^\d{4}-\d{2}-\d{2}T/);
 assert.equal(firstStored.convertedTo, null);
 assert.equal(firstStored.deletedAt, null);
-assert.equal(firstStored.schemaVersion, 3, 'the schema version is unchanged');
+assert.equal(firstStored.schemaVersion, SCHEMA_VERSION, 'the schema version is unchanged');
 
 // ---------- a second capture with no kind at all, added with Enter ----------
 const second = 'فقط یک یادداشت ناقص';

@@ -29,13 +29,22 @@ await page.addInitScript(() => {
   window.__saved = null;
   window.__hotkeyAnswer = { ok: true, enabled: true, registered: true, gesture: 'Ctrl+Alt+S', status: 'Registered', reason: 'None', errorCode: 0 };
   window.__mockData = {
-    schemaVersion: 3,
+    // The host now delivers a v4 document (ADR-014); the v3 -> v4 upgrade path
+    // has its own coverage in preferences-recovery.mjs and schema-migration.test.js.
+    schemaVersion: 4,
     preferences: { uiLocale: 'fa', theme: 'dark', primaryCalendar: 'jalali', timeZoneId: 'Asia/Tehran' },
     notes: {},
     events: [],
     tasks: [],
     inbox: [],
-    meta: {}
+    // A steady-state v4 document: its migration is already backed up, so the
+    // page has nothing to migrate and must not schedule a save on its own.
+    meta: {
+      schemaMigrations: [{
+        key: 'v3-to-v4', from: 3, to: 4, at: '2026-12-17T09:00:00.000Z', backup: 'verified',
+        unknownTopLevelKeys: [], unknownRecordKeys: { events: [], tasks: [], inbox: [], trades: [] }
+      }]
+    }
   };
   window.chrome = window.chrome || {};
   window.chrome.webview = {

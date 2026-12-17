@@ -2,7 +2,7 @@
 // its own metadata, format version and document schema; importing it twice adds
 // nothing; the size cap and the entry cap are reported instead of exceeded; and
 // the shared references survive the round-trip without ever becoming a copy of
-// the calendar record.  The document stays schema v3 and no migration runs.
+// the calendar record.  The trade section needs no migration of its own.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -59,7 +59,7 @@ test('the export carries its format, format version, document schema and app ver
   assert.equal(payload.format, TRADE_JOURNAL_FORMAT);
   assert.equal(payload.version, TRADE_JOURNAL_VERSION);
   assert.equal(payload.schemaVersion, SCHEMA_VERSION);
-  assert.equal(payload.schemaVersion, 3, 'the document schema is still v3');
+  assert.equal(payload.schemaVersion, SCHEMA_VERSION, 'the payload carries the current document schema');
   assert.equal(payload.appVersion, APP_VERSION);
   assert.equal(payload.exportedAt, '2026-12-17T08:00:00.000Z');
   assert.equal(payload.timeZone, 'Asia/Tehran');
@@ -82,7 +82,7 @@ test('a journal round-trip keeps every field, the links and the recorded outcome
   assert.deepEqual(parsed.trades[0].links, entry.links, 'references survive the round-trip');
   assert.equal(parsed.trades[0].postTrade.outcome, 'win');
   assert.equal(parsed.trades[0].postTrade.pnl.unit, 'r');
-  assert.equal(parsed.metadata.schemaVersion, 3);
+  assert.equal(parsed.metadata.schemaVersion, SCHEMA_VERSION);
   assert.equal(parsed.metadata.count, 1);
 });
 
@@ -292,18 +292,18 @@ test('a malformed link list is a document error and a missing target is a warnin
   assert.deepEqual(tradeLinkErrors({ links: 'nope' }), ['trade.links']);
 });
 
-test('the document stays schema v3 and a v3 document without links keeps loading', () => {
+test('the document stays on the current schema and a v3 document without links keeps loading', () => {
   const data = createDefaultData();
   data.trades = [updateTradeLinks(draft(), [{ kind: 'event', id: 'evt_1' }], { now: NOW })];
   const saved = serializeData(data);
   const reloaded = parseDataJson(saved);
-  assert.equal(reloaded.schemaVersion, 3);
+  assert.equal(reloaded.schemaVersion, SCHEMA_VERSION);
   assert.equal(reloaded.trades[0].links[0].id, 'evt_1');
 
   const legacy = createDefaultData();
   legacy.trades = [draft()];
   const upgraded = upgradeData(clone(legacy));
-  assert.equal(upgraded.schemaVersion, 3);
+  assert.equal(upgraded.schemaVersion, SCHEMA_VERSION);
   assert.equal(Object.hasOwn(upgraded.trades[0], 'links'), false);
 
   const withoutTrades = createDefaultData();

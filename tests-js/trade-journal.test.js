@@ -4,7 +4,7 @@
 // is recorded on the same record; the template is editable; and the record has
 // no field that could carry a buy/sell recommendation (ADR-010).  Storage stays
 // additive: a v3 document without the section keeps loading, `schemaVersion`
-// stays 3 and no migration step is required.
+// needs no migration step of its own (P8-02 owns the version).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -224,7 +224,7 @@ test('a record has no field that could carry a recommendation', () => {
   assert.deepEqual([...TRADE_RISK_MODES], ['percent', 'amount']);
 });
 
-test('the section is additive: v3 stays v3 and a damaged plan is quarantined', () => {
+test('the section is additive: a v3 document still loads and a damaged plan is quarantined', () => {
   const document_ = createDefaultData();
   assert.deepEqual(document_.trades, []);
   assert.deepEqual(document_.preferences.tradeTemplate, defaultTradeTemplate());
@@ -234,7 +234,7 @@ test('the section is additive: v3 stays v3 and a damaged plan is quarantined', (
   document_.trades.push(entry);
   const json = serializeData(document_);
   const restored = parseDataJson(json);
-  assert.equal(restored.schemaVersion, 3);
+  assert.equal(restored.schemaVersion, SCHEMA_VERSION);
   assert.deepEqual(restored.trades, [entry], 'the plan round-trips unchanged');
   assert.equal(restored.trades[0].setup, 'شکست ساختار در ناحیه‌ی تقاضا', 'Persian text is kept verbatim');
 
@@ -528,7 +528,7 @@ test('a missing or changed copy is reported after a restore, never hidden', () =
 
   const restored = parseDataJson(serializeData(document_));
   const entry = restored.trades[0];
-  assert.equal(restored.schemaVersion, 3, 'the outcome stays inside schema v3');
+  assert.equal(restored.schemaVersion, SCHEMA_VERSION, 'the outcome stayed additive inside the current schema');
   assert.equal(entry.postTrade.attachments[0].sha256, CHART_SHA, 'the integrity digest survives the round-trip');
   assert.equal(entry.postTrade.attachments[0].name, 'نمودار ورود.png');
   assert.deepEqual(entry.postTrade.pnl, { unit: 'percent', value: -1.2 });
@@ -847,7 +847,7 @@ test('rules and their review survive a round-trip and an import never rewrites t
   document_.trades.push(recorded);
 
   const restored = parseDataJson(serializeData(document_));
-  assert.equal(restored.schemaVersion, 3, 'strategy rules stay inside schema v3');
+  assert.equal(restored.schemaVersion, SCHEMA_VERSION, 'strategy rules stayed additive inside the current schema');
   assert.equal(restored.trades[0].templateVersion, 7);
   assert.deepEqual(restored.trades[0].rules, recorded.rules);
   assert.deepEqual(restored.trades[0].postTrade.ruleReview, recorded.postTrade.ruleReview);

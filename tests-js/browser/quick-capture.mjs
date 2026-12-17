@@ -6,6 +6,7 @@
 // here; that needs a Windows host and is reported as NOT TESTED.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -135,7 +136,7 @@ assert.equal(stored.convertedTo, null);
 assert.equal(stored.events, 0, 'no event is created');
 assert.equal(stored.tasks, 0, 'no task is created');
 assert.equal(stored.notes, 0, 'no note is created');
-assert.equal(stored.schemaVersion, 3, 'the schema version is unchanged');
+assert.equal(stored.schemaVersion, SCHEMA_VERSION, 'the schema version is unchanged');
 assert.match(await page.locator('#toast').textContent(), /صندوق ورودی/);
 
 // ---------- Escape keeps a half-typed capture ----------
