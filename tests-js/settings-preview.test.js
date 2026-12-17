@@ -204,7 +204,8 @@ test('the settings surface exposes preview, cancel, apply and the scoped reset',
   assert.match(settingsJs, /title: t\('resetSettings'\)/, 'reset all names itself in the confirm');
   assert.match(settingsJs, /event\.key !== 'Enter'/, 'Enter applies a preview');
   assert.match(settingsJs, /state\.cancelSettingsPreview\(\)/, 'closing restores the snapshot');
-  assert.match(domJs, /event\.key === 'Escape' && backdrop\.isConnected/, 'only the top dialog answers Escape');
+  assert.match(domJs, /if \(!backdrop\.isConnected\) return;/, 'only the top dialog answers keys');
+  assert.match(domJs, /event\.key === 'Escape'/, 'Escape closes the top dialog');
 });
 
 test('the preview strings exist in both locales', () => {

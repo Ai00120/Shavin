@@ -118,7 +118,7 @@ test('a modal, the context menu or a focused text field suspends the close', () 
   const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
   machine.opened({ source: 'hover' });
   machine.enter();
-  for (const gate of [{ modalOpen: true }, { contextMenuOpen: true }, { inputFocused: true }, { pin: 'sticky' }]) {
+  for (const gate of [{ modalOpen: true }, { modalClosing: true }, { contextMenuOpen: true }, { inputFocused: true }, { pin: 'sticky' }]) {
     assert.equal(dismissSuppressed(gate), true);
     machine.setSuppressed(dismissSuppressed(gate));
     assert.equal(machine.leave(), false, `${Object.keys(gate)[0]} must block the close`);

@@ -87,34 +87,88 @@ export function showToast(message, kind = '') {
 // nested one (a confirm opened from settings) keeps no key handler, so Escape
 // can never close a dialog the user is no longer looking at.
 let activeModalKeyHandler = null;
+let modalSequence = 0;
 
+const MODAL_FOCUSABLE = [
+  'a[href]', 'button:not([disabled])', 'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])', 'textarea:not([disabled])', '[tabindex]:not([tabindex="-1"])'
+].join(',');
+
+function focusableIn(card) {
+  return [...card.querySelectorAll(MODAL_FOCUSABLE)]
+    .filter((el) => !el.closest('.hidden') && el.getClientRects().length > 0);
+}
+
+// A dialog owns the keyboard while it is open: it is named by its heading,
+// takes focus on open, keeps Tab inside itself and returns focus to the opener
+// on close.  Without the trap, Tab reaches the calendar behind the modal.
 export function openModal(content, { wide = false, onClose } = {}) {
   const root = byId('modalRoot');
   if (activeModalKeyHandler) document.removeEventListener('keydown', activeModalKeyHandler);
+  const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  let closed = false;
+  const card = h('div', {
+    class: `modal-card${wide ? ' wide' : ''}`,
+    role: 'dialog',
+    'aria-modal': 'true',
+    tabindex: '-1'
+  }, [content]);
+  const backdrop = h('div', { class: 'modal-backdrop', role: 'presentation' }, [card]);
   const close = () => {
+    if (closed) return;
+    closed = true;
+    // Blur before removal: detaching the focused node makes Chromium fire
+    // pointer boundary events for the surface revealed underneath.
+    if (card.contains(document.activeElement)) document.activeElement.blur();
+    document.dispatchEvent(new CustomEvent('shavin:modal-closing'));
     root.replaceChildren();
     document.removeEventListener('keydown', onKey);
     if (activeModalKeyHandler === onKey) activeModalKeyHandler = null;
     bridge.overlay(false);
+    if (previousFocus?.isConnected && previousFocus !== document.body) previousFocus.focus();
     onClose?.();
+    document.dispatchEvent(new CustomEvent('shavin:modal-closed'));
   };
   const onKey = (event) => {
-    if (event.key === 'Escape' && backdrop.isConnected) {
+    if (!backdrop.isConnected) return;
+    if (event.key === 'Escape') {
       event.stopPropagation();
       close();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusables = focusableIn(card);
+    if (!focusables.length) {
+      event.preventDefault();
+      card.focus();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    const inside = card.contains(active);
+    if (event.shiftKey && (active === first || active === card || !inside)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !inside)) {
+      event.preventDefault();
+      first.focus();
     }
   };
   activeModalKeyHandler = onKey;
-  const backdrop = h('div', { class: 'modal-backdrop', role: 'presentation' }, [
-    h('div', { class: `modal-card${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true' }, [content])
-  ]);
   backdrop.addEventListener('mousedown', (event) => {
     if (event.target === backdrop) close();
   });
   document.addEventListener('keydown', onKey);
   bridge.overlay(true);
   root.replaceChildren(backdrop);
-  return { close, backdrop };
+  const heading = card.querySelector('h1,h2,h3,h4');
+  if (heading) {
+    if (!heading.id) heading.id = `shavin-dialog-title-${++modalSequence}`;
+    card.setAttribute('aria-labelledby', heading.id);
+  }
+  card.focus();
+  return { close, backdrop, card };
 }
 
 export function button(label, className, onClick, extra = {}) {
@@ -125,12 +179,29 @@ export function iconButton(label, title, onClick) {
   return h('button', { type: 'button', class: 'icon-btn', title, 'aria-label': title, onclick: onClick }, label);
 }
 
+const LABELABLE_TAGS = new Set(['INPUT', 'SELECT', 'TEXTAREA']);
+let formFieldSequence = 0;
+
+// One label pattern for every form: a real label for a single control, and a
+// named group for a composite block (reminder list, attachments, weekday
+// picker).  Without this the visible text was never associated with the input.
 export function formRow(label, control, { full = false, hint } = {}) {
-  return h('div', { class: `form-row${full ? ' full' : ''}` }, [
-    h('label', {}, label),
-    control,
-    hint ? h('span', { class: 'hint' }, hint) : null
-  ]);
+  const row = h('div', { class: `form-row${full ? ' full' : ''}` });
+  const labelText = typeof label === 'string' ? label : String(label ?? '');
+  if (LABELABLE_TAGS.has(control.tagName)) {
+    if (!control.id) control.id = `shavin-field-${++formFieldSequence}`;
+    row.append(h('label', { for: control.id }, labelText), control);
+  } else if (control.tagName === 'LABEL') {
+    // The control already wraps its own input and carries its own label.
+    row.append(h('span', { class: 'form-label' }, labelText), control);
+  } else {
+    const labelId = `shavin-field-label-${++formFieldSequence}`;
+    if (!control.getAttribute('role')) control.setAttribute('role', 'group');
+    control.setAttribute('aria-labelledby', labelId);
+    row.append(h('label', { class: 'form-label', id: labelId }, labelText), control);
+  }
+  if (hint) row.append(h('span', { class: 'hint' }, hint));
+  return row;
 }
 
 export function field(type, attrs = {}) {

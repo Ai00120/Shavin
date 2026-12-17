@@ -54,15 +54,31 @@ function eventChip(entry, state, maxChars = 18) {
   ]);
 }
 
+// The day cell's name carries what the colour and the dots only imply: the
+// weekday, weekend/holiday state and how many records the day holds.
+function dayAccessibleLabel(state, iso, info) {
+  const parts = [state.formatDate(iso), weekdayName(state.weekdayIndex(iso), state.locale)];
+  if (iso === state.todayISO) parts.push(state.t('today'));
+  if (iso === state.selectedISO) parts.push(state.t('selectedDay'));
+  if (state.isWeekend(iso)) parts.push(state.t('weekend'));
+  if (info.isHoliday) parts.push(state.t('holiday'));
+  if (info.events.length) parts.push(state.t('eventCountLabel', { n: state.localize(info.events.length) }));
+  if (info.tasks.length) parts.push(state.t('taskCountLabel', { n: state.localize(info.tasks.length) }));
+  if (info.hasNote) parts.push(state.t('noteCountLabel'));
+  return labelJoin(state, parts);
+}
+
+const labelJoin = (state, parts) => parts.filter(Boolean).join(state.locale === 'fa' ? '، ' : ', ');
+
 export function renderMonth(state) {
   const { prefs, system, selectedISO, todayISO } = state;
   const order = weekdayOrder(prefs.firstDayOfWeek);
   const grid = monthGrid(system, state.viewYear, state.viewMonth, { firstDayOfWeek: prefs.firstDayOfWeek, todayISO, weeks: 6 });
-  const head = h('div', { class: 'weekdays', role: 'row' });
+  const head = h('div', { class: 'weekdays' });
   if (prefs.weekNumbers) head.append(h('span', { class: 'weeknum-col' }, '#'));
   for (const index of order) head.append(h('span', { class: state.isWeekendWeekday(index) ? 'weekend' : '' }, weekdayName(index, state.locale, true)));
 
-  const body = h('div', { class: 'days-grid', role: 'grid' });
+  const body = h('div', { class: 'days-grid', role: 'group', 'aria-label': state.t('daysOfMonth') });
   grid.weeks.forEach((cell, index) => {
     if (index % 7 === 0 && prefs.weekNumbers) body.append(h('span', { class: 'weeknum-col weeknum' }, state.localize(grid.weekNumbers[index / 7])));
     const info = state.dayInfo(cell.iso);
@@ -70,7 +86,7 @@ export function renderMonth(state) {
       type: 'button',
       class: ['day', cell.inMonth ? '' : 'outside', state.isWeekend(cell.iso) ? 'weekend' : '', cell.iso === todayISO ? 'today' : '', cell.iso === selectedISO ? 'selected' : '', info.isHoliday ? 'holiday' : ''].filter(Boolean).join(' '),
       title: `${state.formatDate(cell.iso)} — ${state.formatSecondary(cell.iso)}`,
-      'aria-label': `${state.formatDate(cell.iso)}${cell.iso === todayISO ? `, ${state.t('today')}` : ''}`,
+      'aria-label': dayAccessibleLabel(state, cell.iso, info),
       onclick: () => state.select(cell.iso),
       ondblclick: () => state.addEvent(cell.iso),
       oncontextmenu: (event) => {
@@ -82,6 +98,7 @@ export function renderMonth(state) {
         state.addEvent(cell.iso);
       }
     }, [
+      info.isHoliday ? h('span', { class: 'day-mark', 'aria-hidden': 'true' }, '◆') : null,
       h('span', { class: 'num' }, state.localize(cell.day)),
       h('span', { class: 'greg' }, state.localize(state.secondaryDay(cell.iso))),
       h('span', { class: 'day-events' }, info.events.slice(0, 2).map((entry) => eventChip(entry, state, 14))),
@@ -117,7 +134,13 @@ export function renderWeek(state) {
   const allDayRow = h('div', { class: 'all-day-row' }, [h('span', { class: 'col-head' }, state.t('allDay'))]);
   for (const iso of ordered) {
     const allDay = state.dayInfo(iso).events.filter((entry) => entry.occurrence.allDay);
-    allDayRow.append(h('div', { class: 'all-day-cell', onclick: () => state.addEvent(iso), title: state.t('addEvent') }, allDay.map((entry) => entry.event.title).join(' · ')));
+    allDayRow.append(h('button', {
+      type: 'button',
+      class: 'all-day-cell',
+      'aria-label': `${state.t('addEvent')} — ${state.formatDate(iso)}`,
+      title: state.t('addEvent'),
+      onclick: () => state.addEvent(iso)
+    }, allDay.map((entry) => entry.event.title).join(' · ')));
   }
 
   const grid = h('div', { class: 'time-grid' });
@@ -143,14 +166,17 @@ function timedEvent(entry, state, iso) {
   const duration = Math.max(30, state.occurrenceDuration(occurrence));
   const height = Math.max(18, (duration / 60) * 44);
   const top = (startMinutes / 60) * 44;
-  return h('div', {
+  const label = `${occurrence.time || state.t('allDay')} ${entry.event.title}`;
+  return h('button', {
+    type: 'button',
     class: 'timed-event',
     style: {
       top: `${top}px`,
       height: `${height}px`,
       background: entry.event.color ? `linear-gradient(135deg, ${entry.event.color}, ${entry.event.color}bb)` : ''
     },
-    title: `${occurrence.time || ''} ${entry.event.title}`,
+    title: label,
+    'aria-label': label,
     onclick: (event) => { event.stopPropagation(); state.openEvent(entry.event, occurrence); }
   }, [h('span', { class: 't' }, occurrence.time || ''), entry.event.title]);
 }
@@ -163,11 +189,18 @@ function timedEvent(entry, state, iso) {
 const pxOfMinutes = (minutes) => (minutes / 60) * PX_PER_HOUR;
 
 function dayAllDayCell(state, iso, allDay) {
-  const cell = h('div', {
-    class: 'all-day-cell',
-    onclick: () => state.addEvent(iso),
-    title: state.t('addEvent')
-  });
+  // An empty cell is a real button so "add an all-day event here" is reachable
+  // without a pointer; a populated cell is a group of chips, and nesting a
+  // button inside a button would be invalid.
+  const cell = allDay.length
+    ? h('div', { class: 'all-day-cell' })
+    : h('button', {
+      type: 'button',
+      class: 'all-day-cell',
+      'aria-label': `${state.t('addEvent')} — ${state.formatDate(iso)}`,
+      onclick: () => state.addEvent(iso),
+      title: state.t('addEvent')
+    });
   for (const entry of allDay) {
     cell.append(h('button', {
       type: 'button',
@@ -205,7 +238,7 @@ function dayEventBlock(state, block) {
       background: event.color ? `linear-gradient(135deg, ${event.color}, ${event.color}bb)` : ''
     },
     title: [label, ...notes].join(' · '),
-    'aria-label': [label, ...notes].join('، '),
+    'aria-label': labelJoin(state, [label, ...notes]),
     onclick: (event_) => {
       event_.stopPropagation();
       state.openEvent(event, occurrence);
@@ -226,7 +259,7 @@ function dayTaskMarker(state, marker) {
     class: 'timeline-task',
     style: { top: `${pxOfMinutes(marker.minute)}px` },
     title: [label, state.t('durationUnknown')].join(' · '),
-    'aria-label': [label, state.t('durationUnknown')].join('، '),
+    'aria-label': labelJoin(state, [label, state.t('durationUnknown')]),
     onclick: (event) => {
       event.stopPropagation();
       state.openTask(task);
@@ -262,7 +295,7 @@ function daySessionBand(state, band) {
     },
     dataset: { session: band.sessionId },
     title: [label, ...notes].join(' · '),
-    'aria-label': [label, ...notes].join('، ')
+    'aria-label': labelJoin(state, [label, ...notes])
   }, h('span', { class: 'session-band-label' }, [
     h('span', {}, band.label),
     ' · ',
@@ -374,6 +407,7 @@ export function renderYear(state) {
         type: 'button',
         class: ['mini-day', cell.inMonth ? '' : 'outside', state.isWeekend(cell.iso) ? 'weekend' : '', cell.iso === state.todayISO ? 'today' : '', cell.iso === state.selectedISO ? 'selected' : '', info.isHoliday ? 'holiday' : ''].filter(Boolean).join(' '),
         title: state.formatDate(cell.iso),
+        'aria-label': dayAccessibleLabel(state, cell.iso, info),
         onclick: () => { state.select(cell.iso); state.setView('month'); }
       }, state.localize(cell.day)));
     }
@@ -414,8 +448,10 @@ export function renderAgenda(state) {
     }
     const group = groups.get(iso);
     for (const item of group.events) {
-      root.append(h('div', {
+      root.append(h('button', {
+        type: 'button',
         class: 'agenda-item',
+        'aria-label': `${state.formatDate(iso)}, ${item.occurrence.time || state.t('allDay')}, ${item.event.title}`,
         onclick: () => state.openEvent(item.event, item.occurrence)
       }, [
         h('span', { class: 'when' }, state.formatDate(iso)),
@@ -437,7 +473,7 @@ export function renderAgenda(state) {
         task.priority !== 'none' ? state.t(task.priority) : null,
         task.nextAction || null
       ].filter(Boolean).join(' · ');
-      root.append(h('div', { class: `agenda-item task-status-${status}`, dataset: { taskId: task.id }, onclick: () => state.openTask(task) }, [
+      root.append(h('button', { type: 'button', class: `agenda-item task-status-${status}`, dataset: { taskId: task.id }, 'aria-label': `${state.formatDate(iso)}, ${task.title}, ${meta}`, onclick: () => state.openTask(task) }, [
         h('span', { class: 'when' }, state.formatDate(iso)),
         h('span', { class: 'label' }, [h('strong', {}, task.title), h('span', { class: 'meta' }, meta)]),
         h('span', {
@@ -480,7 +516,7 @@ function nowNextItem(state, { when, title, meta, reasons = [], color, onClick })
   return h('button', {
     type: 'button',
     class: 'nn-item',
-    'aria-label': [when, title, meta, ...reasonTexts].filter(Boolean).join('، '),
+    'aria-label': labelJoin(state, [when, title, meta, ...reasonTexts]),
     onclick: onClick
   }, [
     h('span', { class: 'nn-when' }, when),
@@ -1441,6 +1477,7 @@ function tradeRiskFields(state, entry, readOnly) {
       h('select', {
         id: 'tradeRiskMode',
         class: 'trade-select',
+        'aria-label': state.t('tradeRiskMode'),
         disabled: readOnly,
         onchange: (event) => state.setTradeRiskMode(event.target.value)
       }, TRADE_RISK_MODES.map((value) => h('option', {

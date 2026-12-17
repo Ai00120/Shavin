@@ -110,6 +110,28 @@ python3 scripts/make_manifest.py --final
   `tests-js/settings-preview.test.js` and
   `tests-js/browser/settings-preview.mjs`; docs live in
   `docs/SETTINGS_PREVIEW_FA.md`.
+- Accessibility and RTL/LTR (P7-04, A11Y-01, LOC-01) are a shared pattern,
+  not per-screen patches: `js/core/a11y.js` is pure and owns the accname
+  fallback order, WCAG thresholds and contrast maths; `formRow` in
+  `js/ui/dom.js` gives every input/select/textarea a real `for` label and every
+  composite block a `role="group"` + `aria-labelledby`; `openModal` names the
+  dialog from its heading, moves focus into it, traps Tab and returns focus to
+  the opener; the global key handler ignores keys while a dialog is open, so
+  Escape only closes the top dialog. The view tabs are one Tab stop with
+  `role="tab"`/`aria-selected` and arrow/Home/End keys that respect RTL/LTR.
+  `syncStaticLabels()` gives the static markup an English accessible name in
+  English mode, and label separators follow the locale. Contrast tokens
+  (`--faint`, `--gold`, `--red`, `--green`, `--on-green`, `--purple`,
+  `--orange`, `--focus`) are checked in all three themes; weekend/holiday
+  meaning is also carried by an underline and a `◆` mark, not colour alone.
+  `prefers-reduced-motion` and the stored `reducedMotion` both cancel
+  transitions, animations and hover transforms, and `forced-colors` keeps a
+  system-colour focus ring. The dock clock keeps its 15.5/18 px typography and
+  uses a slight horizontal scale so Persian 12-hour text fits the orb. No
+  schema change and no locale-driven data write. Guarded by
+  `tests-js/a11y.test.js`, `tests-js/browser/accessibility.mjs` and the
+  existing browser suite; docs live in `docs/ACCESSIBILITY_FA.md`. NVDA/
+  Narrator and Windows high contrast are still NOT RUN.
 - Dock hover-open is a pure state machine (`ui/dock-hover.js`) gated to dock
   mode, no open modal, and `hoverOpenEnabled`; `hoverOpenDelayMs` is 100–2000 ms
   (default 300). Hover posts `mode` with `activate:false` so the popup never

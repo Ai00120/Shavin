@@ -91,6 +91,7 @@ export function openSettings(state) {
     { value: 'medium', label: t('medium') },
     { value: 'large', label: t('large') }
   ], prefs.dockSize || 'medium', {
+    'aria-label': t('dockSize'),
     onchange: (event) => apply({ dockSize: event.target.value })
   });
 
@@ -423,7 +424,7 @@ export function openSettings(state) {
     renderCompanionZoneList();
     return true;
   };
-  const zoneAddSelect = select(COMMON_TIME_ZONES.map((zone) => ({ value: zone, label: zone })), COMMON_TIME_ZONES[0]);
+  const zoneAddSelect = select(COMMON_TIME_ZONES.map((zone) => ({ value: zone, label: zone })), COMMON_TIME_ZONES[0], { 'aria-label': t('addZone') });
   const zoneAddBtn = button(t('addZone'), 'subtle-btn', () => { addCompanionZone(zoneAddSelect.value); });
   const customZoneInput = h('input', {
     type: 'text',
@@ -700,7 +701,7 @@ export function openSettings(state) {
   const dataPath = h('div', { class: 'hint' }, '...');
   bridge.dataPath().then((result) => { dataPath.textContent = result.path || '—'; });
 
-  const backupSelect = select([], '');
+  const backupSelect = select([], '', { 'aria-label': t('backup') });
   const refreshBackups = async () => {
     const result = await bridge.listBackups();
     backupSelect.replaceChildren();
