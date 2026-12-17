@@ -129,7 +129,10 @@ test('the host verifies an independent pre-migration backup before it replaces t
     'the verified backup is taken before the staged write'
   );
   const window = readText(HOST_WINDOW_FILE);
-  assert.match(window, /reason\.Equals\("migration", StringComparison\.OrdinalIgnoreCase\)/);
+  // The reason reaches the host as a bounded code, never as free text: the
+  // validator normalizes it and the host logs only that code (P8-04 / SEC-02).
+  assert.match(window, /BridgeMessageValidator\.ReadSaveReason\(message\.Root\)/);
+  assert.match(window, /var migration = reason == "migration";/);
   assert.match(window, /_store\.SaveAsync\(message\.Data\.Value, migration\)/);
 });
 

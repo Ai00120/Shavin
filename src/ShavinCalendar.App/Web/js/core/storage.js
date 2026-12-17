@@ -1011,13 +1011,33 @@ export function exportDocument(data) {
   return json;
 }
 
+// An imported file is untrusted input, so its core containers must already
+// have their documented type before `upgradeData` normalizes records.  Without
+// this check a file whose `events` is a string would be silently accepted as an
+// empty calendar, and confirming the import would replace the live document
+// with nothing (P8-04 / AC-3).  Mirrors DataShapeValidator on the host.
+function assertImportableShape(input) {
+  if (!isObject(input)) throw new TypeError('Calendar data must be a JSON object');
+  if (input.schemaVersion !== undefined && typeof input.schemaVersion !== 'number')
+    throw new TypeError('Calendar schemaVersion must be a number');
+  if (input.notes !== undefined && !isObject(input.notes)) throw new TypeError('Calendar data notes must be an object');
+  if (input.events !== undefined && !isObject(input.events) && !Array.isArray(input.events))
+    throw new TypeError('Calendar data events must be an object or array');
+  if (input.tasks !== undefined && !Array.isArray(input.tasks)) throw new TypeError('Calendar tasks must be an array');
+  if (input.inbox !== undefined && !Array.isArray(input.inbox)) throw new TypeError('Calendar inbox must be an array');
+  if (input.trades !== undefined && !Array.isArray(input.trades)) throw new TypeError('Calendar trades must be an array');
+  if (input.focus !== undefined && !isObject(input.focus)) throw new TypeError('Calendar focus must be an object');
+}
+
 export function importDocument(text, strategy = 'skip') {
   if (typeof text !== 'string') throw new TypeError('Data must be text');
   assertWithinRawImportLimit(text);
   const parsed = JSON.parse(text);
-  const incoming = upgradeData(parsed.data || parsed);
-  assertWithinCanonicalLimit(incoming);
-  return { data: incoming, strategy };
+  const incoming = parsed.data || parsed;
+  assertImportableShape(incoming);
+  const upgraded = upgradeData(incoming);
+  assertWithinCanonicalLimit(upgraded);
+  return { data: upgraded, strategy };
 }
 
 export function mergeEvents(target, incoming, strategy = 'skip') {

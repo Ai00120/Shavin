@@ -97,6 +97,25 @@ public sealed class ValidationAndLoggingTests
     }
 
     [Fact]
+    public void Bridge_normalizes_the_save_reason_to_a_bounded_code()
+    {
+        // P8-04 / SEC-02: only `migration` is a real code; anything else is a
+        // normal change.  The raw value never reaches the log.
+        static string Reason(string json) =>
+            BridgeMessageValidator.ReadSaveReason(BridgeMessageValidator.Validate(json).Root);
+
+        Assert.Equal("migration", Reason("""{"protocol":1,"action":"save","reason":"migration"}"""));
+        Assert.Equal("migration", Reason("""{"protocol":1,"action":"save","reason":"MIGRATION"}"""));
+        Assert.Equal("change", Reason("""{"protocol":1,"action":"save","reason":"change"}"""));
+        Assert.Equal("change", Reason("""{"protocol":1,"action":"save"}"""));
+        Assert.Equal("change", Reason("""{"protocol":1,"action":"save","reason":42}"""));
+        // A crafted value must not survive as itself, so it cannot be written
+        // into the diagnostic log or a support bundle.
+        Assert.Equal("change", Reason("""{"protocol":1,"action":"save","reason":"title: secret meeting"}"""));
+        Assert.Equal("change", Reason("""{"protocol":1,"action":"save","reason":"migration\nINFO fake line"}"""));
+    }
+
+    [Fact]
     public void Log_sanitizer_removes_profile_paths_and_newlines()
     {
         var text = "C:\\Users\\alice\\AppData\\Local\\ShavinCalendar\\x.log\nsecond line";

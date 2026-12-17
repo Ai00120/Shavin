@@ -664,6 +664,12 @@ public partial class MainWindow : Window
         core.NewWindowRequested += (_, args) => args.Handled = true;
         core.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
         core.DownloadStarting += (_, args) => args.Cancel = true;
+        // The CSP already refuses an off-host request; this is the host-side
+        // backstop for the same rule (ADR-004, SEC-03).  Filtering every
+        // context keeps a future page-initiated request from leaving the app
+        // even if a CSP directive is relaxed by mistake.
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += OnWebResourceRequested;
         core.ProcessFailed += (_, args) =>
         {
             AppLog.Error("WebViewProcessFailed", args.ProcessFailedKind.ToString());
@@ -703,6 +709,22 @@ public partial class MainWindow : Window
         _deliveredHandshakeId = null;
     }
 
+    // Only the local app host may serve a resource.  `data:`, `blob:` and the
+    // other non-network schemes stay untouched so a bundled asset still loads;
+    // every http(s)/ws(s)/ftp/file request to another origin is refused.
+    private void OnWebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri)) return;
+        var scheme = uri.Scheme.ToLowerInvariant();
+        var isNetworkScheme = scheme is "http" or "https" or "ws" or "wss" or "ftp" or "file";
+        if (!isNetworkScheme) return;
+        if (scheme == "https" && uri.Host.Equals(WebHost, StringComparison.OrdinalIgnoreCase)) return;
+
+        e.Response = WebView.CoreWebView2.Environment.CreateWebResourceResponse(
+            null, 403, "Blocked", "Content-Type: text/plain; charset=utf-8");
+        AppLog.Warning($"Blocked a WebView resource request to an untrusted origin. Scheme={scheme}; Host={uri.Host}");
+    }
+
     private async void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
         if (!e.IsSuccess)
@@ -719,7 +741,7 @@ public partial class MainWindow : Window
         string? requestId = null;
         try
         {
-            if (!IsTrustedWebSource())
+            if (!IsTrustedWebSource(e.Source))
             {
                 AppLog.Warning("Rejected a bridge message from an untrusted document origin.");
                 return;
@@ -874,9 +896,15 @@ public partial class MainWindow : Window
         }
     }
 
-    private bool IsTrustedWebSource()
+    /// <summary>
+    /// A bridge message is accepted only when the document that posted it is the
+    /// local app origin.  The sender URI comes from the message event; the
+    /// top-level <see cref="CoreWebView2.Source"/> is only a fallback for a
+    /// WebView2 build that reports an empty sender.
+    /// </summary>
+    private bool IsTrustedWebSource(string? senderSource)
     {
-        var source = WebView.CoreWebView2?.Source;
+        var source = string.IsNullOrEmpty(senderSource) ? WebView.CoreWebView2?.Source : senderSource;
         if (!Uri.TryCreate(source, UriKind.Absolute, out var uri)) return false;
         return uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) &&
                uri.Host.Equals(WebHost, StringComparison.OrdinalIgnoreCase);
@@ -974,8 +1002,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var reason = GetString(message.Root, "reason") ?? "change";
-        var migration = reason.Equals("migration", StringComparison.OrdinalIgnoreCase);
+        var reason = BridgeMessageValidator.ReadSaveReason(message.Root);
+        var migration = reason == "migration";
         var result = await _store.SaveAsync(message.Data.Value, migration);
         if (result.Ok)
         {
@@ -1153,6 +1181,15 @@ public partial class MainWindow : Window
             if (path is null || !File.Exists(path))
             {
                 await RespondAsync(requestId, new { ok = false, error = "missing-file" });
+                return;
+            }
+            // The store may hold a file imported before the active-content list
+            // grew, so the extension is re-checked here instead of trusting the
+            // record (R-13).
+            if (AttachmentPolicy.IsBlockedExtension(path))
+            {
+                AppLog.Warning("Refused to open a stored attachment with an active-content extension.");
+                await RespondAsync(requestId, new { ok = false, error = "unsafe-type" });
                 return;
             }
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });

@@ -31,12 +31,17 @@ public static partial class AttachmentPolicy
     /// Types the shell would execute instead of displaying.  The store is a
     /// personal attachment folder, not an installer drop box, so a copy that
     /// would only be useful as a program is refused at import time (R-13).
+    /// The list also covers active content a browser would run when the stored
+    /// copy is opened with the shell (HTML, SVG, MHTML, Office macros) and
+    /// container/installer formats that mount or install instead of opening.
     /// </summary>
     private static readonly HashSet<string> BlockedExtensions = new(StringComparer.Ordinal)
     {
         "exe", "dll", "com", "scr", "pif", "cpl", "msi", "msp", "bat", "cmd",
         "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk",
-        "url", "reg", "scf", "inf", "jar", "apk", "app", "gadget", "msc"
+        "url", "reg", "scf", "inf", "jar", "apk", "app", "gadget", "msc",
+        "html", "htm", "xhtml", "svg", "mht", "mhtml", "swf", "chm", "hlp",
+        "docm", "xlsm", "pptm", "msix", "appx", "iso", "vhd", "vhdx"
     };
 
     public static bool IsValidStoreId(string? id) =>

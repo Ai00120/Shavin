@@ -159,6 +159,7 @@ Get-FileHash .\Portable\ShavinCalendar-Portable-win-x64.zip -Algorithm SHA256
 - `DATA_AND_BACKUP_FA.md` — داده، مهاجرت، پشتیبان، بازیابی
 - `ARCHITECTURE_FA.md` — معماری و تصمیم‌ها
 - `PRIVACY_FA.md` — حریم خصوصی و امنیت
+- `THREAT_MODEL_FA.md` — مدل تهدید، سطح حمله، کنترل‌ها و ریسک‌های باقی‌مانده
 - `TEST_REPORT_FA.md` — گزارش تست با شواهد
 - `WINDOWS_VALIDATION_CHECKLIST_FA.md` — چک‌لیست اجرای ویندوز
 - `AI_AUDIT_AND_IMPROVEMENT_BRIEF_FA.md` — سند انتقال به AI برای ممیزی و بهبود UX/عملکرد

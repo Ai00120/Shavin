@@ -56,6 +56,21 @@ public static class BridgeMessageValidator
     }
 
     /// <summary>
+    /// Normalizes the optional save <c>reason</c> to one of two host codes.
+    /// The UI sends <c>migration</c> for the first write after a schema
+    /// migration; everything else is a normal change.  The host logs this code,
+    /// never the raw string, so an arbitrary value can never reach the
+    /// diagnostic log (SEC-02).
+    /// </summary>
+    public static string ReadSaveReason(JsonElement root)
+    {
+        var value = root.TryGetProperty("reason", out var element) && element.ValueKind == JsonValueKind.String
+            ? element.GetString()
+            : null;
+        return string.Equals(value, "migration", StringComparison.OrdinalIgnoreCase) ? "migration" : "change";
+    }
+
+    /// <summary>
     /// Reads the optional handshake id of a <c>ready</c> message. The host
     /// interpolates the id into a script literal, so only a short identifier
     /// alphabet is accepted; anything else is treated as "no id".
