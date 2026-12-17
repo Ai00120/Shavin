@@ -39,6 +39,7 @@
     "test:browser:dayreview": "node tests-js/browser/review.mjs",
     "test:browser:trades": "node tests-js/browser/trades.mjs",
     "test:browser:tradeoutcome": "node tests-js/browser/trade-outcome.mjs",
+    "test:browser:rules": "node tests-js/browser/strategy-rules.mjs",
     "test:all": "bash scripts/test-all.sh",
     "build:windows": "bash scripts/build-windows.sh",
     "package:portable": "python3 scripts/make_portable.py",

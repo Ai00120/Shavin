@@ -13,11 +13,14 @@ import {
   TRADE_FIELD_LABEL_KEYS, TRADE_STATE_LABEL_KEYS,
   TRADE_PNL_UNITS, TRADE_OUTCOMES, TRADE_ADHERENCE_LEVELS, TRADE_POST_TRADE_TEXT_MAX,
   TRADE_OUTCOME_LABEL_KEYS, TRADE_PNL_UNIT_LABEL_KEYS, TRADE_ADHERENCE_LABEL_KEYS,
+  TRADE_RULES_MAX, TRADE_RULE_TEXT_MAX, TRADE_RULE_REASON_MAX, TRADE_RULE_STATUSES,
+  TRADE_RULE_STATUS_LABEL_KEYS, TRADE_TEMPLATE_VERSION_DEFAULT,
   defaultTradeTemplate, normalizeTradeTemplate, normalizeTradeEntry, createTradeEntry,
   updateTradeEntry, applyTradeTemplate, approveTradePlan, skipTradePlan, tradePlanStatus,
   sortedTradeEntries, tradeEntryCounts, isTradeDecided, tradeStateLabelKey, tradeFieldLabelKey,
   tradeChecklistLabelKey, recordTradeOutcome, tradeOutcomeStatus, tradePostTradeErrors,
-  isTradePostTradeEditable, tradeOutcomeLabelKey, tradePnlUnitLabelKey, tradeAdherenceLabelKey
+  isTradePostTradeEditable, tradeOutcomeLabelKey, tradePnlUnitLabelKey, tradeAdherenceLabelKey,
+  evaluateTradeRules, tradeRuleStatusLabelKey, tradeRuleErrors
 } from '../src/ShavinCalendar.App/Web/js/core/trade-journal.js';
 import {
   attachmentState, attachmentStateMap
@@ -342,7 +345,14 @@ test('every label key exists in both locales and no string recommends a directio
     'tradeChartAdd', 'tradeChartReplace', 'tradeChartRemove', 'tradeChartNone', 'tradeChartAttached',
     'tradeChartStoredHint', 'tradeOutcomeSave', 'tradeOutcomeSaved', 'tradeOutcomeSaveFailed',
     'tradeOutcomeRecorded', 'tradeOutcomeOpen', 'tradeOutcomeEdit', 'tradeOutcomeNoPnl',
-    'tradeOutcomeAttachmentCount', 'tradeOutcomeNeedsPlan'
+    'tradeOutcomeAttachmentCount', 'tradeOutcomeNeedsPlan',
+    ...Object.values(TRADE_RULE_STATUS_LABEL_KEYS),
+    'tradeRulesTitle', 'tradeRulesIntro', 'tradeRulesEmpty', 'tradeRulesCount', 'tradeRuleText',
+    'tradeRuleAddPlaceholder', 'tradeRuleAdd', 'tradeRuleRemove', 'tradeRuleEmptyText',
+    'tradeTemplateVersion', 'tradeRulesSnapshot', 'tradeRulesSnapshotNoVersion',
+    'tradeRuleReviewTitle', 'tradeRuleReviewIntro', 'tradeRuleStatus', 'tradeRuleReason',
+    'tradeRuleReasonHint', 'tradeRuleSummaryFollowed', 'tradeRuleSummaryViolated',
+    'tradeRuleSummaryNotCompleted', 'tradeRuleSummaryUnreviewed'
   ];
   for (const key of keys) {
     assert.equal(typeof STRINGS.fa[key], 'string', `fa.${key}`);
@@ -538,7 +548,7 @@ test('an untouched outcome is omitted so an older record keeps its exact shape',
   assert.equal(Object.hasOwn(entry, 'postTrade'), false, 'a plan without an outcome has no outcome key');
   assert.deepEqual(Object.keys(entry).sort(), [
     'checklist', 'createdAt', 'date', 'id', 'invalidation', 'planDecidedAt', 'plannedRisk',
-    'rationale', 'requiredFields', 'sessionId', 'setup', 'state', 'updatedAt'
+    'rationale', 'requiredFields', 'sessionId', 'setup', 'state', 'templateVersion', 'updatedAt'
   ]);
 
   const recorded = recordTradeOutcome(approvedPlan(), { outcome: 'breakeven' }, { now: LATER });
@@ -608,4 +618,278 @@ test('a damaged outcome is quarantined and an import never rewrites a recorded o
   mergeEvents(target, incoming);
   assert.equal(target.trades.length, 1, 'the plan is merged by id, never duplicated');
   assert.equal(target.trades[0].postTrade.lessons, 'صبر بیشتر', 'an existing outcome is not rewritten by an import');
+});
+
+// ---------- strategy rules (P6-04 / TRD-04) ----------
+
+function rulesTemplate(overrides = {}) {
+  return normalizeTradeTemplate({
+    version: 7,
+    requiredFields: ['setup'],
+    checklist: [{ id: 'chk_mine', label: 'ستاپ را با قوانینم تطبیق دادم', required: false }],
+    rules: [
+      { id: 'rule_trend', text: 'فقط هم‌جهت با روند روزانه وارد می‌شوم.' },
+      { id: 'rule_news', text: 'پیش از ورود، خبر مهم امروز را بررسی می‌کنم.' }
+    ],
+    ...overrides
+  });
+}
+
+function completeEntry(entry) {
+  return updateTradeEntry(entry, {
+    setup: 'شکست ساختار',
+    rationale: 'دو بار تست شده است.',
+    invalidation: 'بسته شدن زیر کف ناحیه.',
+    plannedRisk: { mode: 'percent', value: 1 },
+    checklist: entry.checklist.map((item) => ({ ...item, checked: true }))
+  }, { now: NOW });
+}
+
+test('the template is versioned and every rule is the user\'s own text', () => {
+  const template = rulesTemplate();
+  assert.equal(template.version, 7);
+  assert.deepEqual(template.rules.map((rule) => rule.text), [
+    'فقط هم‌جهت با روند روزانه وارد می‌شوم.',
+    'پیش از ورود، خبر مهم امروز را بررسی می‌کنم.'
+  ]);
+  assert.equal(defaultTradeTemplate().version, TRADE_TEMPLATE_VERSION_DEFAULT);
+  assert.deepEqual(defaultTradeTemplate().rules, [], 'the shipped template suggests no rule');
+  assert.equal(createDefaultData().preferences.tradeTemplate.version, 1);
+
+  // Damaged template items are dropped one by one; a broken preference never
+  // blocks startup.
+  const damaged = normalizeTradeTemplate({
+    requiredFields: [],
+    version: 0,
+    rules: ['nope', { id: 'r1', text: '   ' }, { id: 'r1', text: 'x'.repeat(500) }, { id: 'r1', text: 'دوم' }]
+  });
+  assert.equal(damaged.version, 1, 'an invalid version falls back to the documented default');
+  assert.equal(damaged.rules.length, 2);
+  assert.equal(damaged.rules[0].text.length, TRADE_RULE_TEXT_MAX, 'template text is bounded');
+  assert.notEqual(damaged.rules[1].id, 'r1', 'a duplicate id is regenerated');
+
+  const many = normalizeTradeTemplate({
+    requiredFields: [],
+    rules: Array.from({ length: TRADE_RULES_MAX + 5 }, (_, index) => ({ id: `r${index}`, text: `قانون ${index}` }))
+  });
+  assert.equal(many.rules.length, TRADE_RULES_MAX, 'the rule list is capped');
+
+  const prefs = normalizePreferences({ tradeTemplate: 'broken' });
+  assert.deepEqual(prefs.tradeTemplate, defaultTradeTemplate());
+});
+
+test('a plan snapshots the template version and rules when it is created', () => {
+  const template = rulesTemplate();
+  const entry = createTradeEntry({ date: '2026-12-16', template }, { now: NOW });
+  assert.equal(entry.templateVersion, 7);
+  assert.deepEqual(entry.rules, template.rules);
+  assert.notEqual(entry.rules, template.rules, 'the snapshot is a copy, not the live template');
+  assert.notEqual(entry.rules[0], template.rules[0]);
+
+  // A draft follows the template; an ordinary edit can never rewrite the
+  // snapshot, and a decided record refuses the template outright.
+  const edited = rulesTemplate({
+    version: 8,
+    rules: [{ id: 'rule_trend', text: 'متن تازه‌ی قانون' }]
+  });
+  const draft = applyTradeTemplate(entry, edited, { now: LATER });
+  assert.equal(draft.templateVersion, 8);
+  assert.deepEqual(draft.rules, [{ id: 'rule_trend', text: 'متن تازه‌ی قانون' }]);
+
+  const patched = updateTradeEntry(draft, {
+    setup: 'ستاپ', rules: [{ id: 'ghost', text: 'قانون جعلی' }], templateVersion: 99
+  }, { now: LATER });
+  assert.equal(patched.templateVersion, 8, 'an ordinary edit cannot bump the snapshot version');
+  assert.deepEqual(patched.rules, draft.rules, 'an ordinary edit cannot rewrite the rule snapshot');
+
+  const approved = approveTradePlan(completeEntry(entry), { now: LATER });
+  assert.throws(() => applyTradeTemplate(approved, edited), Error);
+});
+
+test('editing the template later never distorts a recorded evaluation', () => {
+  const template = rulesTemplate();
+  const approved = approveTradePlan(completeEntry(createTradeEntry({ date: '2026-12-16', template }, { now: NOW })),
+    { now: LATER });
+  const recorded = recordTradeOutcome(approved, {
+    outcome: 'win',
+    ruleReview: [
+      { ruleId: 'rule_trend', status: 'followed', reason: '' },
+      { ruleId: 'rule_news', status: 'violated', reason: 'خبر را بررسی نکردم.' }
+    ]
+  }, { now: LATER });
+  const before = clone(recorded);
+
+  // The user later rewrites the template: one rule renamed, one deleted, a new
+  // version.  The saved record must still report its own snapshot.
+  const edited = rulesTemplate({ version: 12, rules: [{ id: 'rule_trend', text: 'متن کاملاً متفاوت' }] });
+  assert.equal(edited.version, 12);
+
+  const reloaded = normalizeTradeEntry(recorded);
+  assert.deepEqual(reloaded.rules, before.rules);
+  assert.equal(reloaded.templateVersion, 7);
+
+  const evaluation = evaluateTradeRules(reloaded);
+  assert.deepEqual(evaluation.items.map((item) => [item.ruleId, item.text, item.status]), [
+    ['rule_trend', 'فقط هم‌جهت با روند روزانه وارد می‌شوم.', 'followed'],
+    ['rule_news', 'پیش از ورود، خبر مهم امروز را بررسی می‌کنم.', 'violated']
+  ]);
+  assert.equal(evaluation.items[1].reason, 'خبر را بررسی نکردم.', 'the reason is kept');
+  assert.equal(evaluation.templateVersion, 7, 'the historical report keeps the version it was written with');
+});
+
+test('the rule evaluation is descriptive and never assumes adherence', () => {
+  const template = rulesTemplate();
+  const entry = createTradeEntry({ date: '2026-12-16', template }, { now: NOW });
+  const fresh = evaluateTradeRules(entry);
+  assert.deepEqual(fresh.counts, { total: 2, followed: 0, violated: 0, notCompleted: 0, unreviewed: 2 });
+  assert.deepEqual(fresh.items.map((item) => item.status), ['unreviewed', 'unreviewed'],
+    'an unrecorded rule is not assumed followed');
+
+  const approved = approveTradePlan(completeEntry(entry), { now: LATER });
+  const recorded = recordTradeOutcome(approved, {
+    ruleReview: [
+      { ruleId: 'rule_news', status: 'not-completed', reason: 'ستاپ هرگز فعال نشد.' },
+      { ruleId: 'rule_trend', status: 'followed' }
+    ]
+  }, { now: LATER });
+  const result = evaluateTradeRules(recorded);
+  assert.deepEqual(result.counts, { total: 2, followed: 1, violated: 0, notCompleted: 1, unreviewed: 0 });
+  assert.equal(result.items[1].reason, 'ستاپ هرگز فعال نشد.', 'the reason travels with its rule');
+  assert.equal(result.items[0].reason, '');
+  assert.equal(tradeRuleStatusLabelKey('violated'), 'tradeRuleViolated');
+  assert.equal(tradeRuleStatusLabelKey('nope'), 'tradeRuleUnreviewed');
+  assert.deepEqual([...TRADE_RULE_STATUSES], ['followed', 'violated', 'not-completed']);
+
+  // Nothing the evaluation returns can carry a recommendation.
+  const text = JSON.stringify(result);
+  for (const term of ['recommendation', 'signal', 'buy', 'sell']) {
+    assert.equal(text.includes(term), false, `the evaluation does not carry "${term}"`);
+  }
+});
+
+test('a rule review cannot rewrite the pre-trade snapshot or name a foreign rule', () => {
+  const approved = approveTradePlan(completeEntry(createTradeEntry({ date: '2026-12-16', template: rulesTemplate() },
+    { now: NOW })), { now: LATER });
+
+  const recorded = recordTradeOutcome(approved, {
+    rules: [{ id: 'ghost', text: 'قانون جعلی' }],
+    templateVersion: 99,
+    ruleReview: [{ ruleId: 'rule_trend', status: 'violated', reason: 'زود وارد شدم.' }]
+  }, { now: LATER });
+  assert.deepEqual(recorded.rules, approved.rules, 'a post-trade patch cannot rewrite the rules');
+  assert.equal(recorded.templateVersion, approved.templateVersion);
+
+  assert.throws(() => recordTradeOutcome(approved, {
+    ruleReview: [{ ruleId: 'rule_ghost', status: 'followed' }]
+  }, { now: LATER }), RangeError, 'a review of a rule the record does not keep is refused');
+  assert.throws(() => recordTradeOutcome(approved, {
+    ruleReview: [{ ruleId: 'rule_trend', status: 'maybe' }]
+  }, { now: LATER }), RangeError);
+  assert.throws(() => recordTradeOutcome(approved, {
+    ruleReview: [{ ruleId: 'rule_trend', status: 'violated', reason: 'x'.repeat(TRADE_RULE_REASON_MAX + 1) }]
+  }, { now: LATER }), RangeError, 'an over-long reason is refused instead of being cut');
+  assert.throws(() => recordTradeOutcome(approved, { ruleReview: 'nope' }, { now: LATER }), TypeError);
+});
+
+test('a damaged rule snapshot is quarantined and the writer refuses an unreadable one', () => {
+  const document_ = createDefaultData();
+  const entry = createTradeEntry({ date: '2026-12-16', template: rulesTemplate() }, { now: NOW });
+  document_.trades.push(entry);
+  assert.deepEqual(validateData(document_).errors, []);
+
+  const damaged = clone(document_);
+  damaged.trades[0].rules = [{ id: 'rule_trend', text: '' }];
+  const repaired = upgradeData(damaged);
+  assert.equal(repaired.trades.length, 0, 'the unreadable snapshot is not silently repaired');
+  assert.equal(repaired.meta.invalidTradeEntries.length, 1, 'it is reported instead of dropped');
+
+  const duplicated = clone(document_);
+  duplicated.trades[0].rules = [
+    { id: 'rule_trend', text: 'اول' },
+    { id: 'rule_trend', text: 'دوم' }
+  ];
+  assert.equal(upgradeData(duplicated).meta.invalidTradeEntries.length, 1);
+
+  const badVersion = createDefaultData();
+  badVersion.trades.push({ ...entry, templateVersion: 0 });
+  assert.ok(validateData(badVersion).errors.includes('trades[0].templateVersion'));
+
+  const foreign = createDefaultData();
+  foreign.trades.push({
+    ...entry,
+    postTrade: { outcome: 'win', ruleReview: [{ ruleId: 'rule_ghost', status: 'followed', reason: '' }] }
+  });
+  const errors = validateData(foreign).errors;
+  assert.ok(errors.includes('trades[0].postTrade.ruleReview[0].ruleId'));
+
+  const badStatus = createDefaultData();
+  badStatus.trades.push({
+    ...entry,
+    postTrade: { outcome: 'win', ruleReview: [{ ruleId: 'rule_trend', status: 'maybe', reason: 5 }] }
+  });
+  const statusErrors = validateData(badStatus).errors;
+  assert.ok(statusErrors.includes('trades[0].postTrade.ruleReview[0].status'));
+  assert.ok(statusErrors.includes('trades[0].postTrade.ruleReview[0].reason'));
+
+  assert.deepEqual(tradeRuleErrors(entry, 'trade'), [], 'a readable snapshot has no errors');
+  assert.deepEqual(tradeRuleErrors({ id: 'x' }, 'trade'), [], 'a legacy record without rules is valid');
+});
+
+test('rules and their review survive a round-trip and an import never rewrites them', () => {
+  const document_ = createDefaultData();
+  const approved = approveTradePlan(completeEntry(createTradeEntry({
+    date: '2026-12-16', template: rulesTemplate()
+  }, { now: NOW })), { now: LATER });
+  const recorded = recordTradeOutcome(approved, {
+    outcome: 'breakeven',
+    ruleReview: [{ ruleId: 'rule_trend', status: 'followed', reason: '' }]
+  }, { now: LATER });
+  document_.trades.push(recorded);
+
+  const restored = parseDataJson(serializeData(document_));
+  assert.equal(restored.schemaVersion, 3, 'strategy rules stay inside schema v3');
+  assert.equal(restored.trades[0].templateVersion, 7);
+  assert.deepEqual(restored.trades[0].rules, recorded.rules);
+  assert.deepEqual(restored.trades[0].postTrade.ruleReview, recorded.postTrade.ruleReview);
+  assert.deepEqual(evaluateTradeRules(restored.trades[0]), evaluateTradeRules(recorded));
+
+  const target = createDefaultData();
+  target.trades.push(recorded);
+  const incoming = createDefaultData();
+  incoming.trades.push({
+    ...recorded,
+    rules: [{ id: 'rule_trend', text: 'نسخه‌ی واردشده' }],
+    templateVersion: 50,
+    postTrade: { ...recorded.postTrade, ruleReview: [{ ruleId: 'rule_trend', status: 'violated', reason: 'واردشده' }] }
+  });
+  mergeEvents(target, incoming);
+  assert.equal(target.trades.length, 1);
+  assert.deepEqual(target.trades[0].rules, recorded.rules, 'an import never rewrites the snapshot');
+  assert.equal(target.trades[0].templateVersion, 7);
+  assert.deepEqual(target.trades[0].postTrade.ruleReview, recorded.postTrade.ruleReview);
+});
+
+test('a legacy record without a rule snapshot loads unchanged and reports no version', () => {
+  const legacy = {
+    id: 'trade_legacy',
+    state: 'draft',
+    date: '2026-12-15',
+    setup: 'قدیمی',
+    requiredFields: [...TRADE_FIELDS],
+    checklist: [],
+    plannedRisk: { mode: 'percent', value: null },
+    planDecidedAt: null,
+    createdAt: NOW,
+    updatedAt: NOW
+  };
+  const document_ = createDefaultData();
+  document_.trades.push(legacy);
+  const restored = parseDataJson(serializeData(document_));
+  const entry = restored.trades[0];
+  assert.equal(Object.hasOwn(entry, 'rules'), false, 'no rule key is invented');
+  assert.equal(Object.hasOwn(entry, 'templateVersion'), false, 'no version is invented');
+  const evaluation = evaluateTradeRules(entry);
+  assert.deepEqual(evaluation.items, []);
+  assert.equal(evaluation.templateVersion, null, 'an unknown version stays unknown, not 1');
+  assert.deepEqual(validateData(restored).errors, []);
 });

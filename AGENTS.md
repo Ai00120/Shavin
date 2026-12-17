@@ -457,8 +457,9 @@ python3 scripts/make_manifest.py --final
   writer: it refuses anything but `state: 'approved'` (`trade-not-approved`),
   accepts only `TRADE_POST_TRADE_KEYS`, and proves every pre-trade key
   (`setup`/`rationale`/`invalidation`/`plannedRisk`/`requiredFields`/`checklist`/
-  `state`/`date`/`sessionId`/`planDecidedAt`/`createdAt`) unchanged before it
-  returns, so a completion can never drop the original checklist ticks. P/L is
+  `templateVersion`/`rules`/`state`/`date`/`sessionId`/`planDecidedAt`/`createdAt`)
+  unchanged before it returns, so a completion can never drop the original
+  checklist ticks. P/L is
   always stored with an explicit `pnl.unit` (`percent|amount|pip|r`); a negative
   value is a loss, a percentage is not capped, and an unusable figure is "not
   recorded" instead of a guess. The chart is `chartAttachmentId`, a reference to
@@ -469,6 +470,26 @@ python3 scripts/make_manifest.py --final
   picker) and `tradeOutcomeStatus` feeds the row summary. Guarded by
   `tests-js/trade-journal.test.js`, `tests-js/browser/trade-outcome.mjs` and
   `tests-js/browser/trades.mjs`; docs live in `docs/TRADE_JOURNAL_FA.md`.
+- Strategy rules and discipline review (P6-04 / TRD-04) are additive inside the
+  same template and record: `preferences.tradeTemplate` gains `version` (starts
+  at 1, bumped by the settings layer on every template edit) and `rules`
+  (user-written `{ id, text }`, max 20, 300 characters each, default empty), and
+  a new plan snapshots `templateVersion` plus a copy of the rule text. Editing
+  the template never touches a decided plan, and `updateTradeEntry` ignores a
+  `rules`/`templateVersion` patch, so only `applyTradeTemplate` can refresh a
+  draft. After the trade `postTrade.ruleReview` records, per rule,
+  `followed|violated|not-completed` and an optional 500-character reason;
+  `evaluateTradeRules` is pure and returns `items` plus
+  `followed/violated/notCompleted/unreviewed` counts, and an unrecorded rule is
+  `unreviewed`, never assumed followed. A review of a rule the record does not
+  keep is refused, a damaged snapshot is quarantined in
+  `meta.invalidTradeEntries`, and a legacy record without the keys loads
+  unchanged with an unknown (`null`) version. The UI is the rules editor in the
+  template, a read-only snapshot on the plan, the per-rule review in the
+  outcome dialog and a count on the row. No rule is suggested and nothing is
+  scored or recommended (ADR-010). Guarded by
+  `tests-js/trade-journal.test.js` and `tests-js/browser/strategy-rules.mjs`;
+  docs live in `docs/STRATEGY_RULES_FA.md`.
 - The daily/weekly review (P5-06) is a derived query, not a store:
   `viewMode = 'review'` (tab `data-view="review"`) and the pure
   `js/core/review.js` turn the persisted tasks, notes and focus sessions into

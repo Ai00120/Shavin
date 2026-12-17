@@ -23,9 +23,10 @@ import {
 } from '../core/review.js';
 import {
   TRADE_FIELDS, TRADE_RISK_MODES, TRADE_RISK_MAX, TRADE_SETUP_MAX, TRADE_TEXT_MAX,
-  TRADE_CHECKLIST_LABEL_MAX, tradePlanStatus, tradeFieldLabelKey, tradeChecklistLabelKey,
+  TRADE_CHECKLIST_LABEL_MAX, TRADE_RULE_TEXT_MAX, TRADE_RULES_MAX,
+  tradePlanStatus, tradeFieldLabelKey, tradeChecklistLabelKey,
   tradeStateLabelKey, sortedTradeEntries, tradeEntryCounts, tradeOutcomeStatus,
-  tradeOutcomeLabelKey, tradePnlUnitLabelKey, tradeAdherenceLabelKey
+  tradeOutcomeLabelKey, tradePnlUnitLabelKey, tradeAdherenceLabelKey, evaluateTradeRules
 } from '../core/trade-journal.js';
 
 function dots(entries) {
@@ -1492,6 +1493,7 @@ function tradeForm(state) {
       h('span', { class: 'trade-label' }, state.t('tradeChecklistTitle')),
       tradeChecklist(state, entry, readOnly)
     ]),
+    tradePlanRules(state, entry),
     h('p', {
       id: 'tradeCompleteness',
       class: 'trade-status',
@@ -1521,6 +1523,76 @@ function tradeForm(state) {
         onclick: () => state.startNewTradePlan()
       }, state.t('tradeNewPlan'))
     ])
+  ]);
+}
+
+function tradeTemplateRules(state) {
+  const template = state.tradeTemplate;
+  const list = h('div', { class: 'trade-template-rules', id: 'tradeTemplateRules' });
+  if (!template.rules.length) list.append(h('p', { class: 'muted' }, state.t('tradeRulesEmpty')));
+  for (const rule of template.rules) {
+    list.append(h('div', { class: 'trade-template-item', dataset: { ruleId: rule.id } }, [
+      h('input', {
+        type: 'text',
+        class: 'trade-input trade-template-label',
+        maxlength: TRADE_RULE_TEXT_MAX,
+        value: rule.text,
+        'aria-label': state.t('tradeRuleText'),
+        onchange: (event) => state.renameTradeRule(rule.id, event.target.value)
+      }),
+      h('button', {
+        type: 'button',
+        class: 'text-btn trade-template-remove',
+        'aria-label': `${state.t('tradeRuleRemove')}: ${rule.text}`,
+        onclick: () => state.removeTradeRule(rule.id)
+      }, '×')
+    ]));
+  }
+  list.append(h('div', { class: 'trade-template-add' }, [
+    h('input', {
+      id: 'tradeRuleNew',
+      type: 'text',
+      class: 'trade-input',
+      maxlength: TRADE_RULE_TEXT_MAX,
+      placeholder: state.t('tradeRuleAddPlaceholder'),
+      'aria-label': state.t('tradeRuleAddPlaceholder'),
+      onkeydown: (event) => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        state.addTradeRule(event.target.value);
+      }
+    }),
+    h('button', {
+      id: 'tradeRuleAdd',
+      type: 'button',
+      class: 'subtle-btn',
+      onclick: () => state.addTradeRule(byIdValue('tradeRuleNew'))
+    }, state.t('tradeRuleAdd'))
+  ]));
+  return h('div', { class: 'trade-template-rules-section' }, [
+    h('h4', { class: 'trade-template-subtitle' }, [
+      state.t('tradeRulesTitle'),
+      h('span', { class: 'trade-list-count' }, state.t('tradeRulesCount', {
+        n: state.localize(template.rules.length), max: state.localize(TRADE_RULES_MAX)
+      }))
+    ]),
+    h('p', { class: 'muted trade-rules-intro' }, state.t('tradeRulesIntro')),
+    list
+  ]);
+}
+
+// The rules a plan was written against, read-only: the snapshot the record
+// keeps, never the current template.
+function tradePlanRules(state, entry) {
+  const rules = Array.isArray(entry.rules) ? entry.rules : [];
+  const version = Number.isInteger(entry.templateVersion) ? entry.templateVersion : null;
+  return h('div', { class: 'trade-field trade-plan-rules', id: 'tradePlanRules' }, [
+    h('span', { class: 'trade-label' }, version
+      ? state.t('tradeRulesSnapshot', { n: state.localize(version) })
+      : state.t('tradeRulesSnapshotNoVersion')),
+    rules.length
+      ? h('ul', { class: 'trade-rule-list' }, rules.map((rule) => h('li', { dataset: { ruleId: rule.id } }, rule.text)))
+      : h('p', { class: 'muted' }, state.t('tradeRulesEmpty'))
   ]);
 }
 
@@ -1594,9 +1666,12 @@ function tradeTemplateSection(state) {
   return h('section', { class: 'trade-template', 'aria-labelledby': 'tradeTemplateTitle' }, [
     h('h3', { id: 'tradeTemplateTitle' }, state.t('tradeTemplateTitle')),
     h('p', { class: 'muted' }, state.t('tradeTemplateIntro')),
+    h('p', { class: 'trade-template-version', id: 'tradeTemplateVersion' },
+      state.t('tradeTemplateVersion', { n: state.localize(template.version) })),
     fields,
     h('h4', { class: 'trade-template-subtitle' }, state.t('tradeTemplateChecklist')),
-    items
+    items,
+    tradeTemplateRules(state)
   ]);
 }
 
@@ -1631,6 +1706,30 @@ function tradeOutcomeMeta(state, entry) {
   ]);
 }
 
+function tradeRulesMeta(state, entry) {
+  const evaluation = evaluateTradeRules(entry);
+  const { counts } = evaluation;
+  if (!counts.total) return null;
+  const parts = [];
+  if (counts.followed) parts.push(state.t('tradeRuleSummaryFollowed', { n: state.localize(counts.followed) }));
+  if (counts.violated) parts.push(state.t('tradeRuleSummaryViolated', { n: state.localize(counts.violated) }));
+  if (counts.notCompleted) parts.push(state.t('tradeRuleSummaryNotCompleted', { n: state.localize(counts.notCompleted) }));
+  if (counts.unreviewed) parts.push(state.t('tradeRuleSummaryUnreviewed', { n: state.localize(counts.unreviewed) }));
+  return h('div', {
+    class: 'trade-row-rules',
+    dataset: {
+      violated: String(counts.violated),
+      notCompleted: String(counts.notCompleted),
+      unreviewed: String(counts.unreviewed)
+    }
+  }, [
+    h('span', { class: 'trade-badge trade-badge-rules' }, evaluation.templateVersion
+      ? state.t('tradeRulesSnapshot', { n: state.localize(evaluation.templateVersion) })
+      : state.t('tradeRulesSnapshotNoVersion')),
+    ...parts.map((text) => h('span', {}, text))
+  ]);
+}
+
 function tradeRow(state, entry) {
   const setup = entry.setup.trim() || '—';
   const decided = entry.planDecidedAt
@@ -1661,7 +1760,8 @@ function tradeRow(state, entry) {
         h('span', {}, tradeRiskText(state, entry)),
         decided
       ]),
-      tradeOutcomeMeta(state, entry)
+      tradeOutcomeMeta(state, entry),
+      tradeRulesMeta(state, entry)
     ]),
     action
   ]);

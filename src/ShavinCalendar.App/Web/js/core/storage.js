@@ -16,7 +16,7 @@ import { CAPACITY_DEFAULTS, normalizeCapacityParams } from './day-capacity.js';
 // additive preference key, so the document stays schema v3.
 import {
   normalizeTradeEntry, normalizeTradeTemplate, defaultTradeTemplate, tradePostTradeErrors,
-  TRADE_ENTRIES_MAX, TRADE_RISK_MODES, TRADE_STATES
+  tradeRuleErrors, TRADE_ENTRIES_MAX, TRADE_RISK_MODES, TRADE_STATES
 } from './trade-journal.js';
 // Reminder policy (P5-03): the repeat stop policy and the quiet hours window
 // are additive preference keys, and the per-reminder action state is an
@@ -686,6 +686,10 @@ export function validateData(data) {
         // The post-trade part is additive and optional; when present it must be
         // one the page can render, including its attachment references.
         errors.push(...tradePostTradeErrors(entry?.postTrade, `trades[${index}].postTrade`));
+        // The template snapshot and its rule review are part of the record's
+        // history: an unreadable snapshot or a review of an unknown rule is a
+        // writer bug, not something the page can display.
+        errors.push(...tradeRuleErrors(entry, `trades[${index}]`));
       });
     }
   }

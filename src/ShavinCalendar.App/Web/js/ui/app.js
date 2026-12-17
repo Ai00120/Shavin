@@ -53,7 +53,8 @@ import {
   skipTradePlan as skipTradePlanEntry, tradePlanStatus, sortedTradeEntries, normalizeTradeTemplate,
   defaultTradeTemplate, tradeFieldLabelKey, TRADE_FIELDS, TRADE_RISK_MODES, TRADE_RISK_MAX,
   TRADE_SETUP_MAX, TRADE_TEXT_MAX, TRADE_CHECKLIST_MAX_ITEMS, TRADE_CHECKLIST_LABEL_MAX,
-  TRADE_ENTRIES_MAX, recordTradeOutcome as recordTradeOutcomeEntry
+  TRADE_ENTRIES_MAX, TRADE_RULES_MAX, TRADE_RULE_TEXT_MAX,
+  recordTradeOutcome as recordTradeOutcomeEntry
 } from '../core/trade-journal.js';
 import { HOTKEY_DEFAULT_GESTURE, hotkeyStatusMessageKey, hotkeyStatusOk } from '../core/hotkey.js';
 import { isoToJalali, jalaliDateKey, parseJalaliDateKey, jalaliToISO } from '../core/jalali.js';
@@ -2311,6 +2312,8 @@ export class ShavinApp {
       plannedRisk: { mode: 'percent', value: null },
       requiredFields: template.requiredFields,
       checklist: template.checklist.map((item) => ({ ...item, checked: false })),
+      templateVersion: template.version,
+      rules: template.rules.map((rule) => ({ ...rule })),
       planDecidedAt: null
     };
   }
@@ -2554,7 +2557,10 @@ export class ShavinApp {
   // template, an approved or abandoned entry keeps the snapshot it was judged
   // against.
   updateTradeTemplate(patch) {
-    const template = normalizeTradeTemplate({ ...this.tradeTemplate, ...patch });
+    const current = this.tradeTemplate;
+    // Every edit is a new revision.  A plan records the revision it was written
+    // against, so bumping here never changes an earlier record's own snapshot.
+    const template = normalizeTradeTemplate({ ...current, ...patch, version: current.version + 1 });
     if (!template) return;
     this.data.preferences = normalizePreferences({ ...this.data.preferences, tradeTemplate: template });
     const draft = this.activeTradeDraft();
@@ -2612,6 +2618,45 @@ export class ShavinApp {
       }]
     });
     showToast(this.t('tradeTemplateSaved'), 'success');
+  }
+
+  // ---------- strategy rules (P6-04 / TRD-04) ----------
+  // The rules are the user's own text.  Nothing here suggests a rule, and the
+  // rule list only feeds the plan snapshot and the descriptive review.
+  addTradeRule(text) {
+    const value = String(text ?? '').trim();
+    if (!value) {
+      showToast(this.t('tradeRuleEmptyText'), 'error');
+      return;
+    }
+    if (this.tradeTemplate.rules.length >= TRADE_RULES_MAX) {
+      showToast(this.t('tradeFull', { n: this.localize(TRADE_RULES_MAX) }), 'error');
+      return;
+    }
+    this.updateTradeTemplate({
+      rules: [...this.tradeTemplate.rules, { id: generateId('rule'), text: value.slice(0, TRADE_RULE_TEXT_MAX) }]
+    });
+    showToast(this.t('tradeTemplateSaved'), 'success');
+  }
+
+  renameTradeRule(ruleId, text) {
+    const value = String(text ?? '').slice(0, TRADE_RULE_TEXT_MAX);
+    if (!value.trim()) {
+      // An empty rule is not a rule; the field is restored instead of dropping
+      // the user's rule from the template without a word.
+      showToast(this.t('tradeRuleEmptyText'), 'error');
+      this.refresh();
+      return;
+    }
+    this.updateTradeTemplate({
+      rules: this.tradeTemplate.rules.map((rule) => (rule.id === ruleId ? { ...rule, text: value } : rule))
+    });
+  }
+
+  removeTradeRule(ruleId) {
+    this.updateTradeTemplate({
+      rules: this.tradeTemplate.rules.filter((rule) => rule.id !== ruleId)
+    });
   }
 
   // ---------- quick capture (P4-02) ----------
