@@ -49,6 +49,12 @@ public partial class MainWindow : Window
     // Attachment copies live in their own store; the document only keeps the
     // metadata that the UI receives here.
     private readonly AttachmentStore _attachments = new();
+    // Backup lifecycle (P8-03). The service owns create/verify/retain/restore
+    // and the scheduler only decides whether a backup is due; both live in Core
+    // and are exercised by deterministic tests.
+    private readonly BackupService _backups = new();
+    private readonly BackupScheduler _backupScheduler = new();
+    private DispatcherTimer? _backupTimer;
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ContextMenuStrip? _trayMenu;
     private string _mode = "dock";
@@ -619,6 +625,7 @@ public partial class MainWindow : Window
             WebView.CoreWebView2.Navigate(WebAppUrl);
             SetMode("dock", force: true);
             SetupTray();
+            StartBackupScheduler();
             AppLog.Info($"WebView2 initialized. Runtime={runtimeVersion}; WebRoot={ResolveWebRoot()}");
         }
         catch (Exception error)
@@ -776,6 +783,9 @@ public partial class MainWindow : Window
                     break;
                 case "backup":
                     await HandleBackupAsync(requestId);
+                    break;
+                case "backupHealth":
+                    await HandleBackupHealthAsync(requestId);
                     break;
                 case "listBackups":
                     await HandleListBackupsAsync(requestId);
@@ -1200,13 +1210,55 @@ public partial class MainWindow : Window
     {
         try
         {
-            var path = await _store.CreateTimestampedBackupAsync();
-            await RespondAsync(requestId, new { ok = path is not null, path, error = path is null ? "no-data" : null });
+            var result = await Task.Run(() => _backups.CreateAsync(BackupPolicy.Manual));
+            RetentionOutcome? retention = null;
+            if (result.Ok)
+            {
+                retention = await Task.Run(() => _backups.ApplyRetentionAsync());
+                AppLog.Info(
+                    $"Manual backup created and verified. Retention={retention.Reason}; Deleted={retention.Deleted.Count}; Failed={retention.Failed.Count}");
+            }
+            else if (!result.Busy)
+            {
+                AppLog.Warning($"Manual backup failed. Error={result.Error ?? "unknown"}");
+            }
+            await RespondAsync(requestId, new
+            {
+                ok = result.Ok,
+                path = result.Path,
+                busy = result.Busy,
+                error = result.Error,
+                verified = result.Record?.Verified == true,
+                sha256 = result.Record?.Sha256
+            });
+            if (result.Ok) await PushBackupHealthAsync();
         }
         catch (Exception error)
         {
             AppLog.Exception("Backup", error);
-            await RespondAsync(requestId, new { ok = false, error = error.Message });
+            await RespondAsync(requestId, new { ok = false, error = "backup-failed" });
+        }
+    }
+
+    private async Task HandleBackupHealthAsync(string? requestId)
+    {
+        try
+        {
+            var inventory = await Task.Run(() => _backups.Inspect());
+            var health = BackupHealthReport.Build(inventory, _backupScheduler.State, DateTimeOffset.Now);
+            var backups = inventory.Entries.Select(BackupEntryPayload).ToArray();
+            await RespondAsync(requestId, new
+            {
+                ok = true,
+                health = BackupHealthPayload(health),
+                trusted = inventory.Trusted,
+                backups
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("BackupHealth", error);
+            await RespondAsync(requestId, new { ok = false, error = "backup-health-failed" });
         }
     }
 
@@ -1214,18 +1266,14 @@ public partial class MainWindow : Window
     {
         try
         {
-            var backups = _store.ListBackups().Select(item => new
-            {
-                name = item.Name,
-                size = item.Size,
-                modified = item.Modified
-            }).ToArray();
+            var inventory = await Task.Run(() => _backups.Inspect());
+            var backups = inventory.Entries.Select(BackupEntryPayload).ToArray();
             await RespondAsync(requestId, new { ok = true, backups });
         }
         catch (Exception error)
         {
             AppLog.Exception("ListBackups", error);
-            await RespondAsync(requestId, new { ok = false, backups = Array.Empty<object>(), error = error.Message });
+            await RespondAsync(requestId, new { ok = false, backups = Array.Empty<object>(), error = "list-failed" });
         }
     }
 
@@ -1239,19 +1287,134 @@ public partial class MainWindow : Window
                 await RespondAsync(requestId, new { ok = false, error = "missing-name" });
                 return;
             }
-            var result = await _store.RestoreAsync(name);
+            // PrepareRestoreAsync validates the backup, verifies its hash and
+            // creates + verifies a safety backup before any data is returned.
+            var result = await Task.Run(() => _backups.PrepareRestoreAsync(name));
+            if (result.Ok)
+                AppLog.Info($"Restore prepared with a verified safety backup. Attachments={result.Attachments.Count}");
+            else
+                AppLog.Warning($"Restore refused. Error={result.Error ?? "unknown"}");
             await RespondAsync(requestId, new
             {
                 ok = result.Ok,
                 data = result.Ok ? result.Data : (JsonElement?)null,
                 safetyBackup = result.SafetyBackup,
-                error = result.Error
+                error = result.Error,
+                attachments = result.Attachments.Select(item => new { storedId = item.StoredId, state = item.State }).ToArray()
             });
+            if (result.Ok) await PushBackupHealthAsync();
         }
         catch (Exception error)
         {
             AppLog.Exception("RestoreBackup", error);
-            await RespondAsync(requestId, new { ok = false, error = error.Message });
+            await RespondAsync(requestId, new { ok = false, error = "restore-failed" });
+        }
+    }
+
+    private static object BackupEntryPayload(BackupInventoryEntry entry) => new
+    {
+        name = entry.Name,
+        size = entry.SizeBytes,
+        modified = entry.CreatedAt,
+        state = entry.State,
+        reason = entry.Reason,
+        verified = entry.IsVerified,
+        managed = entry.Managed
+    };
+
+    private static object BackupHealthPayload(BackupHealth health) => new
+    {
+        state = health.State,
+        lastSuccessAt = health.LastSuccessAt?.ToString("o"),
+        lastAttemptAt = health.LastAttemptAt?.ToString("o"),
+        lastError = health.LastError,
+        running = health.Running,
+        verified = health.Verified,
+        latestName = health.LatestName,
+        nextDueAt = health.NextDueAt?.ToString("o"),
+        verifiedCount = health.VerifiedCount,
+        corruptCount = health.CorruptCount,
+        totalCount = health.TotalCount,
+        totalBytes = health.TotalBytes
+    };
+
+    // ---------- scheduled backup (P8-03) ----------
+
+    /// <summary>
+    /// One timer per process.  It only wakes the evaluation; the policy (due,
+    /// interval, retry, overlap) lives in <see cref="BackupScheduler"/> and the
+    /// newest verified backup on disk seeds it, so a relaunch inside the
+    /// interval does not create another backup.
+    /// </summary>
+    private void StartBackupScheduler()
+    {
+        if (_backupTimer is not null || _backupScheduler.Initialized) return;
+        _backupTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(15) };
+        _backupTimer.Tick += (_, _) => _ = EvaluateBackupAsync();
+        _backupTimer.Start();
+        _ = EvaluateBackupAsync();
+    }
+
+    private async Task EvaluateBackupAsync()
+    {
+        if (_reallyExit || _shutdownInProgress) return;
+        try
+        {
+            var inventory = await Task.Run(() => _backups.Inspect());
+            if (!_backupScheduler.Initialized)
+            {
+                var recovered = await Task.Run(() => _backups.RecoverIncomplete());
+                _backupScheduler.Initialize(NewestVerified(inventory)?.CreatedAt);
+                if (recovered > 0)
+                    AppLog.Info($"Backup recovery removed {recovered} incomplete artifact(s).");
+                inventory = await Task.Run(() => _backups.Inspect());
+            }
+
+            var newest = NewestVerified(inventory);
+            var now = DateTimeOffset.Now;
+            var decision = _backupScheduler.Evaluate(now, File.Exists(_store.DataPath), newest is not null);
+            if (decision.Action != BackupScheduleAction.Due) return;
+            if (!_backupScheduler.TryBegin(now)) return;
+
+            await PushBackupHealthAsync();
+            var result = await Task.Run(() => _backups.CreateAsync(BackupPolicy.Scheduled));
+            _backupScheduler.Complete(DateTimeOffset.Now, result.Ok, result.Error);
+            if (result.Ok)
+            {
+                var retention = await Task.Run(() => _backups.ApplyRetentionAsync());
+                AppLog.Info(
+                    $"Scheduled backup created and verified. Reason={decision.Reason}; Retention={retention.Reason}; Deleted={retention.Deleted.Count}; Failed={retention.Failed.Count}");
+            }
+            else
+            {
+                AppLog.Warning($"Scheduled backup failed. Reason={decision.Reason}; Error={result.Error ?? "unknown"}");
+            }
+            await PushBackupHealthAsync();
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("ScheduledBackup", error);
+        }
+    }
+
+    private static BackupInventoryEntry? NewestVerified(BackupInventory inventory) =>
+        inventory.Entries
+            .Where(entry => entry.Managed && entry.IsVerified)
+            .OrderByDescending(entry => entry.CreatedAt)
+            .FirstOrDefault();
+
+    private async Task PushBackupHealthAsync()
+    {
+        if (!_uiReady || WebView.CoreWebView2 is null) return;
+        try
+        {
+            var health = await Task.Run(() => _backups.Health(_backupScheduler.State));
+            var payload = JsonSerializer.Serialize(BackupHealthPayload(health));
+            await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.backupHealthChanged({payload});");
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("PushBackupHealth", error);
         }
     }
 
@@ -1540,6 +1703,10 @@ public partial class MainWindow : Window
         }
         catch { }
         _dockSaveTimer?.Stop();
+        // No new scheduled backup starts after the window closes; a backup that
+        // is already writing finishes or leaves a .partial that the next start
+        // removes (RecoverIncomplete).
+        _backupTimer?.Stop();
         // The global shortcut is released with the window that owns it, so a
         // relaunch starts from a clean registration.
         try { _hotkeys?.Dispose(); } catch (Exception error) { AppLog.Exception("DisposeGlobalHotkey", error); }
@@ -1560,8 +1727,14 @@ public partial class MainWindow : Window
         _trayMenu.Items.Add("ثبت سریع", null, (_, _) => Dispatcher.BeginInvoke(new Action(OpenQuickCapture)));
         _trayMenu.Items.Add("پشتیبان‌گیری اکنون", null, async (_, _) =>
         {
-            var path = await _store.CreateTimestampedBackupAsync();
-            ShowNotification("تقویم شاوین", path is null ? "داده‌ای برای پشتیبان‌گیری وجود ندارد." : "نسخه پشتیبان ساخته شد.");
+            // The tray entry uses the same verified path as the settings button,
+            // so a tray backup is hashed, recorded and counted by retention.
+            var result = await Task.Run(() => _backups.CreateAsync(BackupPolicy.Manual));
+            if (result.Ok) await Task.Run(() => _backups.ApplyRetentionAsync());
+            ShowNotification("تقویم شاوین", result.Ok
+                ? "نسخه پشتیبان ساخته و با SHA-256 تأیید شد."
+                : "ساخت نسخه پشتیبان ناموفق بود.");
+            if (result.Ok) await PushBackupHealthAsync();
         });
         _trayMenu.Items.Add("پوشه داده", null, (_, _) =>
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.RootPath}\"") { UseShellExecute = true }));

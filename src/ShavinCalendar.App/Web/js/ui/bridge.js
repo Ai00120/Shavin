@@ -176,6 +176,11 @@ if (HOST) {
     },
     hotkeyStateChanged(state) {
       notifyListeners('hotkey-state', state);
+    },
+    // The host published a new backup health snapshot (after a scheduled pass,
+    // a manual backup or a restore).  The settings surface repaints from it.
+    backupHealthChanged(payload) {
+      notifyListeners('backup-health', payload);
     }
   };
   // Signal readiness as soon as the bridge is installed.
@@ -350,6 +355,9 @@ export const bridge = {
   },
   async listBackups() {
     return HOST ? request('listBackups', {}, 30000) : { ok: false, unsupported: true, backups: [] };
+  },
+  async backupHealth() {
+    return HOST ? request('backupHealth', {}, 30000) : { ok: false, unsupported: true };
   },
   async restoreBackup(name) {
     return HOST ? request('restoreBackup', { name }, 60000) : { ok: false, unsupported: true };

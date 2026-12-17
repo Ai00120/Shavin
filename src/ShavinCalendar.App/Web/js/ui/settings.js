@@ -710,10 +710,24 @@ export function openSettings(state) {
   };
   refreshBackups();
 
+  // Backup health (P8-03).  The host owns the snapshot; the rows are painted
+  // through textContent by the shared renderer, never as markup.
+  const backupHealthBox = h('div', {
+    class: 'report-box backup-health',
+    id: 'backupHealth',
+    role: 'status',
+    'aria-live': 'polite'
+  });
+  const refreshBackupHealth = async () => {
+    await state.refreshBackupHealth();
+    state.renderBackupHealth();
+  };
+  refreshBackupHealth();
+
   const dataButtons = h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
     button(t('backupNow'), 'subtle-btn', async () => {
       const result = await bridge.backupNow();
-      if (result.ok) { showToast(`${t('backupCreated')}: ${result.path || ''}`, 'success'); refreshBackups(); }
+      if (result.ok) { showToast(`${t('backupCreated')}: ${result.path || ''}`, 'success'); refreshBackups(); refreshBackupHealth(); }
       else showToast(result.error || t('unsupported'), 'error');
     }),
     button(t('restore'), 'subtle-btn', async () => {
@@ -1023,6 +1037,7 @@ export function openSettings(state) {
     ]),
     h('div', { class: 'settings-section' }, [
       h('h4', {}, t('backup')),
+      formRow(t('backupHealth'), backupHealthBox, { full: true }),
       formRow(t('dataPath'), dataPath, { full: true }),
       formRow(t('restore'), backupSelect, { full: true }),
       dataButtons

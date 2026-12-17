@@ -122,6 +122,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "focus session integration test failed" }
             node tests-js/browser/accessibility.mjs
             if ($LASTEXITCODE -ne 0) { throw "accessibility integration test failed" }
+            node tests-js/browser/backup-health.mjs
+            if ($LASTEXITCODE -ne 0) { throw "backup health integration test failed" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }
