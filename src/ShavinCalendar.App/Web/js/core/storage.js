@@ -16,7 +16,7 @@ import { CAPACITY_DEFAULTS, normalizeCapacityParams } from './day-capacity.js';
 // additive preference key, so the document stays schema v3.
 import {
   normalizeTradeEntry, normalizeTradeTemplate, defaultTradeTemplate, tradePostTradeErrors,
-  tradeRuleErrors, TRADE_ENTRIES_MAX, TRADE_RISK_MODES, TRADE_STATES
+  tradeRuleErrors, tradeLinkErrors, TRADE_ENTRIES_MAX, TRADE_RISK_MODES, TRADE_STATES
 } from './trade-journal.js';
 // Reminder policy (P5-03): the repeat stop policy and the quiet hours window
 // are additive preference keys, and the per-reminder action state is an
@@ -591,6 +591,23 @@ function normalizeFutureSchema(input, version, context = {}) {
   return data;
 }
 
+// A shared reference resolves inside the same document: an event or task id, or
+// the Jalali day key of a note.  A day exists even when its note is still empty,
+// so a valid day key is a resolvable note target.
+function tradeLinkTargetExists(data, link) {
+  if (link?.kind === 'event') return data.events.some((event) => event?.id === link.id);
+  if (link?.kind === 'task') return data.tasks.some((task) => task?.id === link.id);
+  if (link?.kind === 'note') {
+    try {
+      const { jy, jm, jd } = parseJalaliDateKey(link.id);
+      return isValidISO(jalaliToISO(jy, jm, jd));
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export function validateData(data) {
   const errors = [];
   const warnings = [];
@@ -690,7 +707,18 @@ export function validateData(data) {
         // history: an unreadable snapshot or a review of an unknown rule is a
         // writer bug, not something the page can display.
         errors.push(...tradeRuleErrors(entry, `trades[${index}]`));
+        // A shared reference is structural only; whether the target still
+        // exists is reported below as a warning, so a deleted event never
+        // blocks the document from opening.
+        errors.push(...tradeLinkErrors(entry, `trades[${index}]`));
       });
+      for (const entry of data.trades) {
+        for (const link of Array.isArray(entry?.links) ? entry.links : []) {
+          if (!tradeLinkTargetExists(data, link)) {
+            warnings.push(`trade-link-missing:${entry?.id}:${link.kind}:${link.id}`);
+          }
+        }
+      }
     }
   }
   return { ok: errors.length === 0, errors, warnings };

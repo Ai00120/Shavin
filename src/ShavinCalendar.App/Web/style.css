@@ -774,6 +774,23 @@ body[data-theme="light"] .trade-form,body[data-theme="light"] .trade-template,bo
 .trade-badge-approved{color:var(--accent);border-color:var(--accent)}
 .trade-badge-skipped{color:var(--orange);border-color:var(--orange)}
 .trade-row-edit{flex:none}
+/* journal links and interchange (P6-06 / TRD-06) */
+.trade-transfer{display:flex;flex-direction:column;gap:7px;border:1px solid var(--line);border-radius:14px;background:var(--glass-strong);padding:12px}
+body[data-theme="light"] .trade-transfer{background:rgba(255,255,255,.72)}
+.trade-transfer h3{margin:0;font-size:12.5px;font-weight:600}
+.trade-transfer-intro,.trade-transfer-note{margin:0;font-size:10px;line-height:1.8;color:var(--muted)}
+.trade-transfer-actions{display:flex;gap:8px;flex-wrap:wrap}
+.trade-transfer-actions button:disabled{opacity:.45;cursor:not-allowed}
+.trade-links{display:flex;flex-direction:column;gap:4px;padding-block-start:4px;border-top:1px dashed var(--line);font-size:9.5px;color:var(--muted)}
+.trade-links-title{font-weight:600}
+.trade-link-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+.trade-link-item{display:flex;align-items:center;gap:6px;min-width:0}
+.trade-link-kind{flex:none;font-size:9px;border:1px solid var(--line);border-radius:7px;padding:1px 5px}
+.trade-link-open{flex:1;min-width:0;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}
+.trade-link-missing{color:var(--orange)}
+.trade-link-remove{flex:none;font-size:12px;line-height:1;padding:1px 5px}
+.trade-link-select{max-width:100%;font-size:10px;padding:4px 7px}
+.trade-link-empty{font-size:9.5px}
 /* post-trade outcome (P6-03 / TRD-03) */
 .trade-row-outcome{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:9.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .trade-badge-outcome{color:var(--text);border-color:var(--line)}

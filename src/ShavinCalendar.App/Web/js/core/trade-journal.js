@@ -36,6 +36,14 @@ export const TRADE_RISK_MODES = Object.freeze(['percent', 'amount']);
 export const TRADE_RISK_DEFAULT_MODE = 'percent';
 export const TRADE_STATES = Object.freeze(['draft', 'approved', 'skipped']);
 
+// Shared references (P6-06 / TRD-06).  A plan may point at the calendar records
+// of its own day: an event, a task or that day's note.  A link is a reference
+// (kind + id), never a copy (ADR-002), so editing the event never rewrites the
+// journal and a deleted target stays a reportable edge instead of silent text.
+export const TRADE_LINK_KINDS = Object.freeze(['event', 'task', 'note']);
+export const TRADE_LINKS_MAX = 8;
+export const TRADE_LINK_ID_MAX = 200;
+
 // Strategy rules (P6-04 / TRD-04).  The rules are written by the user; the
 // template version starts at 1 and is bumped by the settings layer on every
 // template edit, so a plan can name the exact revision it was measured against.
@@ -90,6 +98,12 @@ export const TRADE_POST_TRADE_KEYS = Object.freeze([
   'outcome', 'pnl', 'exitReason', 'adherence', 'lessons',
   'ruleReview', 'chartAttachmentId', 'attachments', 'closedAt', 'recordedAt'
 ]);
+
+export const TRADE_LINK_LABEL_KEYS = Object.freeze({
+  event: 'tradeLinkEvent',
+  task: 'tradeLinkTask',
+  note: 'tradeLinkNote'
+});
 
 const PRE_TRADE_KEYS = Object.freeze([
   'id', 'state', 'date', 'sessionId', 'setup', 'rationale', 'invalidation',
@@ -177,6 +191,23 @@ function normalizeChecklist(list, withChecked) {
     if (items.length >= TRADE_CHECKLIST_MAX_ITEMS) break;
   }
   return items;
+}
+
+function normalizeTradeLinks(links) {
+  if (!Array.isArray(links)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of links) {
+    const kind = raw?.kind;
+    const id = String(raw?.id ?? '').trim().slice(0, TRADE_LINK_ID_MAX);
+    if (!TRADE_LINK_KINDS.includes(kind) || !id) continue;
+    const key = `${kind}:${id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ kind, id });
+    if (out.length >= TRADE_LINKS_MAX) break;
+  }
+  return out;
 }
 
 function normalizeRequiredFields(value, fallback) {
@@ -426,6 +457,7 @@ export function normalizeTradeEntry(input, context = {}) {
     ? input.templateVersion
     : undefined;
   const postTrade = normalizePostTrade(input.postTrade, rules || []);
+  const links = normalizeTradeLinks(input.links);
   return {
     id,
     state,
@@ -437,6 +469,7 @@ export function normalizeTradeEntry(input, context = {}) {
     plannedRisk: normalizePlannedRisk(input.plannedRisk),
     requiredFields: normalizeRequiredFields(input.requiredFields, TRADE_FIELDS),
     checklist: normalizeChecklist(input.checklist, true),
+    ...(links.length ? { links } : {}),
     ...(templateVersion ? { templateVersion } : {}),
     ...(rules ? { rules } : {}),
     planDecidedAt: decided ? input.planDecidedAt : null,
@@ -486,6 +519,17 @@ export function updateTradeEntry(entry, patch = {}, context = {}) {
   const { rules: _rules, templateVersion: _version, ...rest } = isObject(patch) ? patch : {};
   const next = { ...entry, ...rest };
   return normalizeTradeEntry({ ...next, updatedAt: nowOf(context) }, context);
+}
+
+/**
+ * Replaces the record's shared references.  A link is a reference, not plan
+ * content, so attaching an already decided record to the calendar does not
+ * rewrite the plan it kept: the same writer serves a draft, an approved plan
+ * and an abandoned one.
+ */
+export function updateTradeLinks(entry, links, context = {}) {
+  if (!isObject(entry)) throw new TypeError('Trade entry must be an object');
+  return normalizeTradeEntry({ ...entry, links, updatedAt: nowOf(context) }, context);
 }
 
 /**
@@ -688,6 +732,37 @@ export function tradeRuleErrors(entry, label = 'trade') {
     }
   }
   return errors;
+}
+
+/**
+ * Structural problems a stored link list must not have.  A link the page cannot
+ * resolve is still renderable (it is shown as missing), but a malformed kind, a
+ * blank id or a duplicate is a writer bug, so it is a document error.
+ */
+export function tradeLinkErrors(entry, label = 'trade') {
+  const links = entry?.links;
+  if (links === undefined) return [];
+  if (!Array.isArray(links)) return [`${label}.links`];
+  const errors = [];
+  if (links.length > TRADE_LINKS_MAX) errors.push(`${label}.links`);
+  const seen = new Set();
+  links.forEach((link, index) => {
+    const at = `${label}.links[${index}]`;
+    if (!TRADE_LINK_KINDS.includes(link?.kind)) errors.push(`${at}.kind`);
+    const id = link?.id;
+    if (typeof id !== 'string' || !id.trim() || id.length > TRADE_LINK_ID_MAX) {
+      errors.push(`${at}.id`);
+      return;
+    }
+    const key = `${link.kind}:${id}`;
+    if (seen.has(key)) errors.push(`${at}.id`);
+    else seen.add(key);
+  });
+  return errors;
+}
+
+export function tradeLinkLabelKey(kind) {
+  return TRADE_LINK_LABEL_KEYS[kind] || null;
 }
 
 export function tradePnlUnitLabelKey(unit) {
