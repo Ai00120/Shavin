@@ -87,6 +87,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "preferences recovery integration test failed" }
             node tests-js/browser/dock-readability.mjs
             if ($LASTEXITCODE -ne 0) { throw "dock readability integration test failed" }
+            node tests-js/browser/profiles.mjs
+            if ($LASTEXITCODE -ne 0) { throw "profile preset integration test failed" }
             node tests-js/browser/dock-hover.mjs
             if ($LASTEXITCODE -ne 0) { throw "dock hover integration test failed" }
             node tests-js/browser/popup-dismiss.mjs

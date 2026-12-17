@@ -75,6 +75,23 @@ python3 scripts/make_manifest.py --final
   Each key has one settings control and its own reset (`data-reset-setting`).
   Guarded by `tests-js/appearance.test.js` and `tests-js/browser/appearance.mjs`;
   docs live in `docs/APPEARANCE_FA.md`.
+- Profiles and presets (P7-02) are additive preference keys: `preferences.profiles`
+  (saved looks, max 20) and `preferences.activeProfileId`, so `schemaVersion`
+  stays 3 and no migration runs. `js/core/profiles.js` is pure, imports only
+  `appearance.js` (never `storage.js`) and owns the allow-list
+  (`theme`, `accent`, `fontFamily`, `textSize`, `density`, `popupSize`,
+  `windowOpacity`, `dockSize`, `weekNumbers`): language, time zone,
+  accessibility (`reducedMotion`), pointer/timing (`hover*`, `dockSnapDistance`)
+  and every user-authored list stay out, so a profile can never carry a record
+  or a machine setting. `switchProfile`/`applyProfile` return a new preferences
+  object, the UI writes it through `updatePrefs` only, and an unknown or deleted
+  id falls back to `preset-personal` with `fellBack: true` while the stored id is
+  not rewritten; a damaged entry is dropped by `normalizeProfileList`. The
+  `preset-` id range is reserved, imports are untrusted (format/version/size
+  checked, only allow-listed keys applied, the rest reported as `ignored`) and
+  always get a fresh local id, and a settings reset keeps the saved list.
+  Guarded by `tests-js/profiles.test.js` and `tests-js/browser/profiles.mjs`;
+  docs live in `docs/PROFILES_FA.md`.
 - Dock hover-open is a pure state machine (`ui/dock-hover.js`) gated to dock
   mode, no open modal, and `hoverOpenEnabled`; `hoverOpenDelayMs` is 100–2000 ms
   (default 300). Hover posts `mode` with `activate:false` so the popup never
