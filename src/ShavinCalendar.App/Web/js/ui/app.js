@@ -24,6 +24,7 @@ import {
   getCalendarSystem, CALENDAR_IDS, weekdayName, localizeDigits, toWesternDigits
 } from '../core/calendar-system.js';
 import { createI18n, TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
+import { backupHealthView } from '../core/backup-health.js';
 import {
   createDefaultData, defaultPreferences, normalizePreferences, resetPreferences, upgradeData,
   serializeData, exportDocument, importDocument, mergeEvents, parseDataJson, APP_VERSION,
@@ -230,6 +231,9 @@ export class ShavinApp {
     this._focusIdeas = 0;
     this._focusMutedKeys = new Set();
     this._focusStaleNotice = false;
+    // Backup health (P8-03): the host owns the snapshot; this controller only
+    // keeps the last one and repaints the settings line from it.
+    this._backupHealth = null;
   }
 
   async init() {
@@ -274,6 +278,7 @@ export class ShavinApp {
     // The scheduler state is asked for immediately so the settings line is
     // populated before the first reminder poll publishes a plan.
     void this.refreshReminderSchedulerState();
+    void this.refreshBackupHealth();
     this.announceRecoveredState();
     this.persist({ silent: true });
     if (bridge.isHost) {
@@ -794,6 +799,8 @@ export class ShavinApp {
       this.openQuickCapture();
     } else if (type === 'hotkey-state') {
       this.applyHotkeyState(payload);
+    } else if (type === 'backup-health') {
+      this.applyBackupHealth(payload);
     } else if (type === 'mode') {
       this._hoverOpen.cancel();
       this.render(payload);
@@ -4162,6 +4169,44 @@ export class ShavinApp {
       const el = byId(id);
       if (el) el.textContent = this.reminderSchedulerText();
     }
+  }
+
+  // ---------- backup health (P8-03) ----------
+
+  async refreshBackupHealth() {
+    if (!bridge.isHost) {
+      this.applyBackupHealth({ unsupported: true });
+      return null;
+    }
+    try {
+      const result = await bridge.backupHealth();
+      this.applyBackupHealth(result?.ok ? result.health : { unsupported: true });
+      return result;
+    } catch {
+      return null;
+    }
+  }
+
+  applyBackupHealth(health) {
+    this._backupHealth = health && typeof health === 'object' ? health : null;
+    this.renderBackupHealth();
+  }
+
+  backupHealthView() {
+    return backupHealthView(this._backupHealth, (key) => this.t(key), (iso) => this.formatDateTime(iso));
+  }
+
+  // The settings page renders live rows; every value is written through
+  // textContent by the shared helper, never as markup.
+  renderBackupHealth() {
+    const el = byId('backupHealth');
+    if (!el) return;
+    const view = this.backupHealthView();
+    el.dataset.state = view.stateKey;
+    el.replaceChildren(...view.lines.map((line) => h('div', { class: 'backup-health-row' }, [
+      h('span', { class: 'backup-health-label' }, line.label),
+      h('span', { class: 'backup-health-value' }, line.value)
+    ])));
   }
 
   // One delivery: the policy says whether it is due, a quiet window defers it,

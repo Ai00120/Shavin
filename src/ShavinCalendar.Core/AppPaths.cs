@@ -44,6 +44,14 @@ public static class AppPaths
     /// </summary>
     public static string ReminderPlanPath => Path.Combine(RootPath, "reminders.plan.json");
 
+    /// <summary>
+    /// Managed backup set (P8-03).  Each verified backup is one file plus its
+    /// metadata sidecar and, when the document references attachments, its own
+    /// attachment copies.  The folder sits beside the document, never inside the
+    /// installation directory.
+    /// </summary>
+    public static string BackupsFolder => Path.Combine(RootPath, "Backups");
+
     public static string WebView2Folder => Path.Combine(RootPath, "WebView2");
 
     /// <summary>

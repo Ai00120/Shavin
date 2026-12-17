@@ -739,3 +739,35 @@ python3 scripts/make_manifest.py --final
   `tests-js/fixtures/ics/` and `tests-js/browser/ics-import.mjs`; docs live in
   `docs/ICALENDAR_COMPATIBILITY_FA.md`. No schema change (`schemaVersion` stays
   4, ADR-014).
+- Scheduled backups, verified retention, backup health and restore safety
+  (P8-03) live in Core. `BackupService` writes
+  `%LOCALAPPDATA%\ShavinCalendar\Backups\<name>.bak` from a staged `.partial`
+  file, reads the staged bytes back and compares SHA-256 with the source before
+  the atomic rename, and keeps one `<name>.bak.meta.json` sidecar plus a
+  `<name>.bak.attachments/` copy of every attachment the document references
+  (`BackupDocumentReferences` reads only valid `att_…` ids; each copy is
+  re-hashed after writing, and a missing/changed source is recorded, never
+  guessed). `BackupScheduler` is a pure state machine: startup check, 24 h
+  `BackupPolicy.ScheduleInterval`, 30 min `RetryInterval` after a failure, one
+  operation at a time, and a corrupt newest backup makes a backup due; the host
+  only drives it with a 15 min `DispatcherTimer`, so a relaunch inside the
+  interval creates no backup and `RecoverIncomplete` removes leftover
+  `.partial` files. `BackupRetentionPlanner` keeps everything inside 30 days
+  plus the 10 newest verified backups, always keeps the newest verified one and
+  any active recovery name, and deletes nothing at all when any managed backup
+  is corrupt/incomplete or the newest is unverified; unmanaged timestamped
+  `.bak` files from older builds are listed and restorable but never deleted.
+  `PrepareRestoreAsync` validates the name (traversal), re-hashes the backup,
+  checks the document shape and refuses a `schemaVersion` newer than
+  `DataShapeValidator.CurrentSchemaVersion`, then creates and independently
+  verifies a `pre-restore` safety backup before returning data — a failed safety
+  backup refuses the restore, and nothing in the service writes the live
+  document. `BackupRehearsal` proves create→verify→restore→compare on a
+  temporary fixture (never user data). The settings surface shows the health
+  snapshot (`js/core/backup-health.js` is pure, bridge action `backupHealth`,
+  host push `backupHealthChanged`) through `textContent`. No schema change
+  (`schemaVersion` stays 4). Guarded by `tests-js/backup-health.test.js`,
+  `tests-js/browser/backup-health.mjs`, the Core `BackupServiceTests`,
+  `BackupSchedulerTests`, `BackupRetentionTests` and `BackupHealthTests`; docs
+  live in `docs/DATA_AND_BACKUP_FA.md`. Windows runtime validation (startup
+  schedule, permission and read-only behaviour) is still NOT RUN.
