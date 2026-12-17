@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   defaultPreferences, normalizePreferences, describePreferenceIssues,
-  createDefaultData, serializeData, parseDataJson, upgradeData, resetPreferences
+  createDefaultData, serializeData, parseDataJson, upgradeData, resetPreferences, SCHEMA_VERSION
 } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
 import {
   ACCENT_THEME, ACCENT_CONTRAST_MIN, ACCENT_VARIABLES, LEGACY_ACCENT_DEFAULT,
@@ -130,7 +130,7 @@ test('the appearance keys survive a save and reload round-trip', () => {
   assert.equal(restored.preferences.density, 'compact');
   assert.equal(restored.preferences.popupSize, 'large');
   assert.equal(restored.preferences.windowOpacity, 70);
-  assert.equal(restored.schemaVersion, 3, 'appearance is additive inside schema v3');
+  assert.equal(restored.schemaVersion, SCHEMA_VERSION, 'the appearance keys stayed additive, so only the current contract is claimed');
   assert.equal(restored.meta.readOnlyReason, undefined);
 });
 

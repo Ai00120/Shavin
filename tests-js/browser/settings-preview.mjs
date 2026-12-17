@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createDefaultData } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
+import { createDefaultData, SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import { THEME_ACCENTS } from '../../src/ShavinCalendar.App/Web/js/core/appearance.js';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
@@ -234,7 +234,7 @@ try {
   assert.equal(appliedSave.preferences.accent, '#ff8800', 'the applied values are saved');
   assert.equal(appliedSave.preferences.textSize, 'large');
   assert.equal(appliedSave.preferences.weekNumbers, true);
-  assert.equal(appliedSave.schemaVersion, 3, 'the document stays schema v3');
+  assert.equal(appliedSave.schemaVersion, SCHEMA_VERSION, 'the document stays on the current schema');
   assert.deepEqual(appliedSave.events.map((event) => event.title), ['رویداد نمونه'], 'preview never touches data');
   await page.screenshot({ path: path.join(OUT, 'settings-preview-04-applied.png') });
   assert.deepEqual(errors, []);

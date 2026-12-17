@@ -11,7 +11,7 @@ import {
 import {
   defaultPreferences, normalizePreferences, describePreferenceIssues,
   createDefaultData, serializeData, parseDataJson, upgradeData,
-  HOVER_OPEN_DELAY_MIN_MS, HOVER_OPEN_DELAY_MAX_MS, HOVER_OPEN_DELAY_DEFAULT_MS
+  HOVER_OPEN_DELAY_MIN_MS, HOVER_OPEN_DELAY_MAX_MS, HOVER_OPEN_DELAY_DEFAULT_MS, SCHEMA_VERSION
 } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -140,7 +140,7 @@ test('hover preferences survive a save/load round-trip without a schema change',
   data.preferences.hoverOpenEnabled = false;
   data.preferences.hoverOpenDelayMs = 500;
   const restored = upgradeData(parseDataJson(serializeData(data)));
-  assert.equal(restored.schemaVersion, 3);
+  assert.equal(restored.schemaVersion, SCHEMA_VERSION);
   assert.equal(restored.preferences.hoverOpenEnabled, false);
   assert.equal(restored.preferences.hoverOpenDelayMs, 500);
 });

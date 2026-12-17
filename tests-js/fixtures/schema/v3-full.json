@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 3,
+  "appVersion": "4.0.0-preview.1",
+  "preferences": {
+    "uiLocale": "fa",
+    "primaryCalendar": "jalali",
+    "secondaryCalendars": ["gregorian", "hijri"],
+    "timeZoneId": "Asia/Tehran",
+    "theme": "dark",
+    "dockSize": "medium"
+  },
+  "calendars": [
+    { "id": "personal", "nameFa": "تقویم من", "nameEn": "My calendar", "color": "#5b8cff", "visible": true, "readonly": false }
+  ],
+  "categories": [
+    { "id": "work", "nameFa": "کاری", "nameEn": "Work", "color": "#4f8cff" }
+  ],
+  "events": [
+    {
+      "id": "evt_fixture_weekly",
+      "uid": "evt_fixture_weekly@shavin.calendar",
+      "calendarId": "personal",
+      "title": "جلسه هفتگی",
+      "description": "بررسی هفته",
+      "location": "اتاق جلسه",
+      "url": "",
+      "allDay": false,
+      "start": { "date": "2026-12-07", "time": "09:00", "tz": "Asia/Tehran" },
+      "end": { "date": "2026-12-07", "time": "10:00", "tz": null },
+      "durationMinutes": 60,
+      "timeZoneId": "Asia/Tehran",
+      "recurrence": {
+        "freq": "WEEKLY", "interval": 1, "count": 12, "until": null,
+        "byDay": [{ "day": "MO", "ordinal": null }],
+        "byMonth": [], "byMonthDay": [], "wkst": "MO", "unsupported": []
+      },
+      "exdates": ["2026-12-21"],
+      "rdates": [],
+      "overrides": [],
+      "recurrenceId": null,
+      "reminders": [{ "minutesBefore": 15, "method": "popup" }],
+      "category": "work",
+      "color": "#4f8cff",
+      "priority": "normal",
+      "status": "confirmed",
+      "attendees": ["تیم"],
+      "attachments": [
+        {
+          "id": "att_ref_1",
+          "type": "file",
+          "name": "minutes.pdf",
+          "storedId": "att_0123456789abcdef0123456789abcdef",
+          "extension": ".pdf",
+          "mime": "application/pdf",
+          "sizeBytes": 2048,
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "url": null,
+          "addedAt": "2026-12-07T08:00:00.000Z"
+        }
+      ],
+      "createdAt": "2026-12-01T08:00:00.000Z",
+      "updatedAt": "2026-12-01T08:00:00.000Z"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "task_fixture_open",
+      "title": "خرید کتاب",
+      "notes": "از کتاب‌فروشی محله",
+      "status": "in_progress",
+      "done": false,
+      "completedAt": null,
+      "dueDate": "2026-12-20",
+      "dueTime": null,
+      "priority": "high",
+      "category": "personal",
+      "estimateMinutes": 45,
+      "nextAction": "سفارش اینترنتی",
+      "links": [{ "kind": "event", "id": "evt_fixture_weekly" }, { "kind": "note", "id": "1405/09/22" }],
+      "dependsOn": [],
+      "waitingReason": "",
+      "dueHistory": [{ "from": "2026-12-15", "to": "2026-12-20", "at": "2026-12-16T09:00:00.000Z" }],
+      "reminders": [{ "minutesBefore": 30, "method": "popup" }],
+      "reminderMinutes": 30,
+      "createdAt": "2026-12-01T08:00:00.000Z",
+      "updatedAt": "2026-12-01T08:00:00.000Z"
+    },
+    {
+      "id": "task_fixture_legacy_done",
+      "title": "کار تمام‌شده قدیمی",
+      "notes": "",
+      "done": true,
+      "dueDate": null,
+      "priority": "normal",
+      "createdAt": "2026-12-02T08:00:00.000Z",
+      "updatedAt": "2026-12-02T08:00:00.000Z"
+    }
+  ],
+  "notes": { "1405/09/22": "یادداشت روز" },
+  "inbox": [
+    {
+      "id": "inbox_fixture_1",
+      "rawText": "زنگ به دکتر — یا فقط یک ایده خام",
+      "suggestedKind": "task",
+      "kind": null,
+      "state": "draft",
+      "createdAt": "2026-12-16T09:00:00.000Z",
+      "updatedAt": "2026-12-16T09:00:00.000Z",
+      "convertedTo": null,
+      "deletedAt": null,
+      "attachments": []
+    }
+  ],
+  "focus": {
+    "targetMinutes": 120,
+    "sessions": [
+      {
+        "id": "focus_fixture_1",
+        "startedAt": "2026-12-16T08:00:00.000Z",
+        "endedAt": "2026-12-16T08:45:00.000Z",
+        "elapsedMs": 2400000,
+        "targetMinutes": 120,
+        "pauses": 1,
+        "endReason": "ended"
+      }
+    ],
+    "active": null
+  },
+  "trades": [
+    {
+      "id": "trade_fixture_1",
+      "state": "draft",
+      "date": "2026-12-10",
+      "sessionId": null,
+      "setup": "Pullback to the daily level",
+      "rationale": "Higher-timeframe trend is up",
+      "invalidation": "Close below the level",
+      "plannedRisk": { "mode": "percent", "value": 1 },
+      "requiredFields": ["setup", "rationale", "invalidation", "plannedRisk"],
+      "checklist": [
+        { "id": "chk_fixture_1", "label": "بررسی تقویم خبری", "required": true, "checked": true }
+      ],
+      "planDecidedAt": null,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+    }
+  ],
+  "holidays": { "userOverrides": {}, "disabledDatasets": [] },
+  "meta": {
+    "createdAt": "2026-12-01T08:00:00.000Z",
+    "updatedAt": "2026-12-16T09:00:00.000Z",
+    "firedReminders": ["evt_fixture_weekly|2026-12-07|15"]
+  }
+}

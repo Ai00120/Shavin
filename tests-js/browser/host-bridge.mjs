@@ -1,5 +1,6 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
@@ -100,7 +101,7 @@ assert.ok(saves.some((m) => m.reason === 'migration'));
 await page.waitForTimeout(700);
 saves = await page.evaluate(() => window.__hostMessages.filter((m) => m.action === 'save'));
 assert.equal(saves.at(-1).reason, 'change');
-assert.equal(saves.at(-1).data.schemaVersion, 3);
+assert.equal(saves.at(-1).data.schemaVersion, SCHEMA_VERSION);
 
 // A normal edit is persisted through the host.
 await page.evaluate(() => {

@@ -47,8 +47,34 @@ import {
   DEFAULT_PROFILE_ID, normalizeProfileRef, normalizeProfileList
 } from './profiles.js';
 
-export const SCHEMA_VERSION = 3;
+// Schema v4 (ADR-014) consolidates the sections that P4-P6 added one by one
+// (`inbox`, `trades`, `focus`, record-level `attachments`) into one explicit
+// contract and adds the migration ledger.  v3 documents migrate forward through
+// `migrateV3ToV4`, which is pure, transactional (it only ever returns a new
+// candidate document) and idempotent; the native host writes it with a verified
+// `pre-migration` backup.
+export const SCHEMA_VERSION = 4;
 export const APP_VERSION = '4.0.0-preview.1';
+
+// The document keys this build understands.  Anything else at the top level is
+// carried through the migration verbatim and reported in the ledger, because a
+// key this build does not know is still the user's data (ADR-014).
+export const DOCUMENT_KEYS = Object.freeze([
+  'schemaVersion', 'appVersion', 'preferences', 'calendars', 'categories',
+  'events', 'tasks', 'notes', 'inbox', 'trades', 'focus', 'holidays', 'meta'
+]);
+
+// Record collections whose unknown field names are reported (never dropped
+// silently) when a v3 record passes through the migration.
+const MIGRATION_REPORTED_COLLECTIONS = Object.freeze(['events', 'tasks', 'inbox', 'trades']);
+// A report is a diagnostic, not a second copy of the document: only the field
+// names are kept, capped so a hand-edited file cannot grow the document.
+const MIGRATION_REPORT_KEYS_MAX = 40;
+
+export const V2_TO_V3_MIGRATION = 'v2-to-v3';
+export const V3_TO_V4_MIGRATION = 'v3-to-v4';
+export const MIGRATION_BACKUP_PENDING = 'pending';
+export const MIGRATION_BACKUP_VERIFIED = 'verified';
 
 const MIB = 1024 * 1024;
 const encoder = new TextEncoder();
@@ -436,7 +462,7 @@ function legacyTitle(item) {
 
 export function migrateV2ToV3(input, context = {}) {
   if (!isObject(input)) throw new TypeError('Legacy data root must be an object');
-  const now = new Date().toISOString();
+  const now = context.now || new Date().toISOString();
   const prefs = isObject(input.prefs) ? input.prefs : {};
   const base = createDefaultData({
     preferences: {
@@ -445,6 +471,9 @@ export function migrateV2ToV3(input, context = {}) {
       ...(isValidTimeZone(prefs.timeZoneId) ? { timeZoneId: prefs.timeZoneId } : {})
     }
   });
+  // This step produces a v3 document by definition; `upgradeData` chains the
+  // v3-to-v4 step after it, so the chain stays auditable one version at a time.
+  base.schemaVersion = 3;
   base.meta = {
     ...base.meta,
     createdAt: input.updated || now,
@@ -505,14 +534,164 @@ export function migrateV2ToV3(input, context = {}) {
   return base;
 }
 
+/**
+ * The one entry point for every document this build reads.  It detects the
+ * stored version, refuses to rewrite a newer one (read-only), and then runs the
+ * ordered migration chain one version at a time.  Each step is pure: the caller
+ * still holds the untouched source object, so a failed or interrupted step can
+ * never leave the document half-migrated.
+ */
 export function upgradeData(input, context = {}) {
   if (!isObject(input)) throw new TypeError('Calendar data must be a JSON object');
   const version = detectSchemaVersion(input);
   if (version > SCHEMA_VERSION) return normalizeFutureSchema(input, version, context);
-  if (version >= 3) {
-    return normalizeV3(input, context);
+  // One report is shared by the normaliser and the step: a field name that the
+  // normaliser does not keep has to be observed on the raw record, which only
+  // the first pass still sees.
+  const report = createMigrationReport();
+  const base = version >= 3
+    ? normalizeV3(input, { ...context, report })
+    : migrateV2ToV3(input, context);
+  return migrateV3ToV4(base, { ...context, report });
+}
+
+/**
+ * v3 -> v4 (ADR-014).  The step is a fixed point: a document that already
+ * carries the `v3-to-v4` ledger entry is returned with the same records, the
+ * same ledger entry (same `at`, never re-dated) and the same preserved unknown
+ * keys, so a second run cannot change the document.  It never mutates `input`.
+ */
+export function migrateV3ToV4(input, context = {}) {
+  if (!isObject(input)) throw new TypeError('Calendar data must be a JSON object');
+  const now = context.now || new Date().toISOString();
+  const report = context.report || createMigrationReport();
+  const data = normalizeV3(input, { ...context, report });
+  data.schemaVersion = SCHEMA_VERSION;
+
+  const ledger = normalizeMigrationLedger(data.meta?.schemaMigrations);
+  // A document that arrived through the v2 migration keeps that history in the
+  // same ledger, so the chain is readable from the document alone.
+  const migratedFrom = Number(data.meta?.migratedFrom);
+  if (Number.isFinite(migratedFrom) && migratedFrom < 3 && !ledger.some((entry) => entry.key === V2_TO_V3_MIGRATION)) {
+    ledger.push({
+      key: V2_TO_V3_MIGRATION,
+      from: migratedFrom,
+      to: 3,
+      at: now,
+      backup: data.meta?.migrationBackedUp === true ? MIGRATION_BACKUP_VERIFIED : MIGRATION_BACKUP_PENDING,
+      unknownTopLevelKeys: [],
+      unknownRecordKeys: emptyRecordKeyReport()
+    });
   }
-  return migrateV2ToV3(input, context);
+  const existing = ledger.find((entry) => entry.key === V3_TO_V4_MIGRATION);
+  const entry = existing ?? {
+    key: V3_TO_V4_MIGRATION,
+    from: 3,
+    to: 4,
+    at: now,
+    backup: MIGRATION_BACKUP_PENDING,
+    unknownTopLevelKeys: [],
+    unknownRecordKeys: emptyRecordKeyReport()
+  };
+  // The report is a union, so a key added to the file after the migration is
+  // still reported; an unchanged document produces the identical entry.
+  entry.unknownTopLevelKeys = mergeReportedKeys(entry.unknownTopLevelKeys, report.unknownTopLevelKeys);
+  entry.unknownRecordKeys = mergeRecordKeyReport(entry.unknownRecordKeys, report.unknownRecordKeys);
+  if (!existing) ledger.push(entry);
+
+  data.meta = { ...data.meta, schemaMigrations: ledger };
+  return data;
+}
+
+function emptyRecordKeyReport() {
+  return Object.fromEntries(MIGRATION_REPORTED_COLLECTIONS.map((kind) => [kind, []]));
+}
+
+function createMigrationReport() {
+  return {
+    unknownTopLevelKeys: new Set(),
+    unknownRecordKeys: Object.fromEntries(MIGRATION_REPORTED_COLLECTIONS.map((kind) => [kind, new Set()]))
+  };
+}
+
+function mergeReportedKeys(existing, incoming) {
+  const merged = new Set(Array.isArray(existing) ? existing.map(String) : []);
+  for (const key of incoming) merged.add(String(key));
+  return [...merged].sort().slice(0, MIGRATION_REPORT_KEYS_MAX);
+}
+
+function mergeRecordKeyReport(existing, incoming) {
+  const base = isObject(existing) ? existing : {};
+  const result = {};
+  for (const kind of MIGRATION_REPORTED_COLLECTIONS) {
+    result[kind] = mergeReportedKeys(base[kind], incoming[kind] ?? []);
+  }
+  return result;
+}
+
+/** Field names a record carries that the normaliser does not keep (names only). */
+function collectUnknownRecordKeys(raw, normalized, kind, report) {
+  if (!report || !isObject(raw) || !isObject(normalized)) return;
+  for (const key of Object.keys(raw)) {
+    if (!Object.hasOwn(normalized, key)) report.unknownRecordKeys[kind]?.add(key);
+  }
+}
+
+function normalizeMigrationLedger(raw) {
+  if (!Array.isArray(raw)) return [];
+  const ledger = [];
+  const seen = new Set();
+  for (const entry of raw) {
+    if (!isObject(entry) || typeof entry.key !== 'string' || !entry.key) continue;
+    if (seen.has(entry.key)) continue;
+    seen.add(entry.key);
+    ledger.push({
+      key: entry.key,
+      from: Number.isFinite(entry.from) ? entry.from : null,
+      to: Number.isFinite(entry.to) ? entry.to : null,
+      at: typeof entry.at === 'string' ? entry.at : null,
+      backup: entry.backup === MIGRATION_BACKUP_VERIFIED ? MIGRATION_BACKUP_VERIFIED : MIGRATION_BACKUP_PENDING,
+      unknownTopLevelKeys: mergeReportedKeys(entry.unknownTopLevelKeys, []),
+      unknownRecordKeys: mergeRecordKeyReport(entry.unknownRecordKeys, emptyRecordKeyReport())
+    });
+  }
+  return ledger;
+}
+
+/**
+ * True while a migration of this document has no verified backup yet.  The UI
+ * sends that first write with `reason='migration'`, which makes the host create
+ * the `pre-migration` copy and compare its SHA-256 with the source before the
+ * document is replaced (ADR-003, DAT-04).
+ */
+export function hasPendingMigrationBackup(data) {
+  const ledger = normalizeMigrationLedger(data?.meta?.schemaMigrations);
+  if (ledger.some((entry) => entry.backup !== MIGRATION_BACKUP_VERIFIED)) return true;
+  // A document migrated from v2 by an older build carries only the boolean.
+  return Boolean(data?.meta?.migratedFrom && data?.meta?.migrationBackedUp !== true);
+}
+
+/**
+ * Marks every ledger entry as backed up once the host confirmed the migration
+ * save.  Idempotent: an already confirmed document is returned unchanged (the
+ * same object), so a duplicate confirmation cannot schedule another write.
+ */
+export function confirmMigrationBackup(data) {
+  if (!isObject(data)) return data;
+  const meta = isObject(data.meta) ? data.meta : {};
+  const ledger = normalizeMigrationLedger(meta.schemaMigrations);
+  const confirmed = ledger.every((entry) => entry.backup === MIGRATION_BACKUP_VERIFIED);
+  if (confirmed && meta.migrationBackedUp === true) return data;
+  return {
+    ...data,
+    meta: {
+      ...meta,
+      migrationBackedUp: true,
+      ...(ledger.length
+        ? { schemaMigrations: ledger.map((entry) => ({ ...entry, backup: MIGRATION_BACKUP_VERIFIED })) }
+        : {})
+    }
+  };
 }
 
 // A v3 document whose schemaVersion is missing or unreadable must not be sent
@@ -534,6 +713,8 @@ function detectSchemaVersion(input) {
 }
 
 function normalizeV3(input, context = {}) {
+  const now = context.now || new Date().toISOString();
+  const report = context.report || null;
   const data = createDefaultData();
   data.schemaVersion = SCHEMA_VERSION;
   data.appVersion = input.appVersion || APP_VERSION;
@@ -547,9 +728,10 @@ function normalizeV3(input, context = {}) {
     const ids = new Set();
     for (const raw of input.events) {
       try {
-        const event = normalizeEvent(raw, { defaultTimeZone: data.preferences.timeZoneId });
+        const event = normalizeEvent(raw, { defaultTimeZone: data.preferences.timeZoneId, now });
         if (ids.has(event.id)) event.id = generateId('evt');
         ids.add(event.id);
+        collectUnknownRecordKeys(raw, event, 'events', report);
         data.events.push(event);
       } catch (error) {
         // Keep the raw record for diagnostics instead of deleting user data.
@@ -557,9 +739,21 @@ function normalizeV3(input, context = {}) {
       }
     }
   }
-  data.tasks = Array.isArray(input.tasks)
-    ? input.tasks.map((t) => normalizeTask(t)).filter((t) => t.title)
-    : [];
+  data.tasks = [];
+  const invalidTasks = [];
+  if (Array.isArray(input.tasks)) {
+    for (const raw of input.tasks) {
+      try {
+        const task = normalizeTask(raw, { now });
+        collectUnknownRecordKeys(raw, task, 'tasks', report);
+        data.tasks.push(task);
+      } catch (error) {
+        // A record the model cannot read is quarantined with its raw form, so
+        // it is never dropped without a trace.
+        invalidTasks.push({ raw, reason: String(error?.message || error) });
+      }
+    }
+  }
   // Inbox items are validated one by one, like events: a damaged item is moved
   // to `meta.invalidInboxItems` with its raw record instead of being deleted,
   // and the cap keeps the document inside its size budget.
@@ -576,6 +770,7 @@ function normalizeV3(input, context = {}) {
         const item = normalizeInboxItem(raw);
         if (ids.has(item.id)) item.id = generateId('inbox');
         ids.add(item.id);
+        collectUnknownRecordKeys(raw, item, 'inbox', report);
         data.inbox.push(item);
       } catch (error) {
         invalidInbox.push({ raw, reason: String(error?.message || error) });
@@ -597,6 +792,7 @@ function normalizeV3(input, context = {}) {
         const entry = normalizeTradeEntry(raw);
         if (ids.has(entry.id)) entry.id = generateId('trade');
         ids.add(entry.id);
+        collectUnknownRecordKeys(raw, entry, 'trades', report);
         data.trades.push(entry);
       } catch (error) {
         invalidTrades.push({ raw, reason: String(error?.message || error) });
@@ -608,7 +804,7 @@ function normalizeV3(input, context = {}) {
   // `meta.invalidFocusSessions` for diagnostics instead of blocking startup.
   const focusResult = normalizeFocusDocument(input.focus);
   data.focus = focusResult.focus;
-  data.meta = { ...createDefaultData().meta, ...(isObject(input.meta) ? input.meta : {}), updatedAt: new Date().toISOString() };
+  data.meta = { ...createDefaultData().meta, ...(isObject(input.meta) ? input.meta : {}), updatedAt: now };
   // Reminder action state is runtime state, not a record field: a damaged map
   // is repaired entry by entry instead of blocking startup, and the reminder
   // simply fires from its own schedule again.
@@ -616,11 +812,20 @@ function normalizeV3(input, context = {}) {
     data.meta.reminderActions = normalizeReminderActionState(input.meta.reminderActions);
   }
   if (invalidEvents.length) data.meta.invalidEvents = invalidEvents;
+  if (invalidTasks.length) data.meta.invalidTasks = invalidTasks;
   if (invalidInbox.length) data.meta.invalidInboxItems = invalidInbox;
   if (invalidTrades.length) data.meta.invalidTradeEntries = invalidTrades;
   if (focusResult.invalid.length) data.meta.invalidFocusSessions = focusResult.invalid;
   const issues = describePreferenceIssues(input.preferences);
   if (issues.invalid.length || issues.unknown.length) data.meta.preferenceIssues = issues;
+  // A top-level key this build does not recognise is still the user's data:
+  // it is carried through verbatim and its name is reported in the migration
+  // ledger instead of being dropped by the normaliser (ADR-014).
+  for (const [key, value] of Object.entries(input)) {
+    if (DOCUMENT_KEYS.includes(key) || Object.hasOwn(data, key)) continue;
+    data[key] = value;
+    if (report) report.unknownTopLevelKeys.add(key);
+  }
   return data;
 }
 
@@ -678,6 +883,19 @@ export function validateData(data) {
   // The reminder action map is repaired on load; a damaged one is reported and
   // never blocks the document from opening.
   if (data.meta?.reminderActions != null && !isObject(data.meta.reminderActions)) warnings.push('meta.reminderActions');
+  // The migration ledger is history, not user content: an entry the page cannot
+  // read is repaired on load, but a writer must never persist one.
+  if (data.meta?.schemaMigrations != null) {
+    if (!Array.isArray(data.meta.schemaMigrations)) errors.push('meta.schemaMigrations');
+    else {
+      data.meta.schemaMigrations.forEach((entry, index) => {
+        if (!isObject(entry) || typeof entry.key !== 'string' || !entry.key ||
+            !Number.isFinite(entry.from) || !Number.isFinite(entry.to)) {
+          errors.push(`meta.schemaMigrations[${index}]`);
+        }
+      });
+    }
+  }
   if (Array.isArray(data.events)) {
     const ids = new Set();
     data.events.forEach((event, index) => {

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 3,
+  "preferences": {
+    "uiLocale": "fa",
+    "primaryCalendar": "jalali",
+    "timeZoneId": "Asia/Tehran"
+  },
+  "notes": {},
+  "events": [
+    {
+      "id": "evt_fixture_unknown_fields",
+      "uid": "evt_fixture_unknown_fields@shavin.calendar",
+      "title": "رویداد با فیلد ناشناخته",
+      "allDay": false,
+      "start": { "date": "2026-12-14", "time": "10:00", "tz": "Asia/Tehran" },
+      "durationMinutes": 60,
+      "x-legacyColor": "#ff00ff",
+      "x-legacyWidget": { "pinned": true },
+      "createdAt": "2026-12-14T00:00:00.000Z",
+      "updatedAt": "2026-12-14T00:00:00.000Z"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "task_fixture_unknown_fields",
+      "title": "کار با فیلد ناشناخته",
+      "done": false,
+      "x-legacyFlag": 7,
+      "createdAt": "2026-12-14T00:00:00.000Z",
+      "updatedAt": "2026-12-14T00:00:00.000Z"
+    }
+  ],
+  "x-legacyWidget": {
+    "layout": "wide",
+    "savedAt": "2026-11-01T00:00:00.000Z"
+  },
+  "x-legacyCounters": [1, 2, 3],
+  "meta": { "createdAt": "2026-12-14T00:00:00.000Z", "updatedAt": "2026-12-14T00:00:00.000Z" }
+}

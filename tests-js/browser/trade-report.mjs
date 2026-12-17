@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { addDaysToISO } from '../../src/ShavinCalendar.App/Web/js/core/civil.js';
 import { weekdayIndexForISO } from '../../src/ShavinCalendar.App/Web/js/core/timezone.js';
-import { createDefaultData, serializeData } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
+import { createDefaultData, serializeData, SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import {
   TRADE_FIELDS, createTradeEntry, updateTradeEntry, approveTradePlan, skipTradePlan, recordTradeOutcome
 } from '../../src/ShavinCalendar.App/Web/js/core/trade-journal.js';
@@ -273,7 +273,7 @@ await page.waitForTimeout(700);
 const stored = await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY);
 assert.equal(stored.includes('tradeReportPeriod'), false, 'the period never reaches the document');
 const document_ = JSON.parse(stored);
-assert.equal(document_.schemaVersion, 3);
+assert.equal(document_.schemaVersion, SCHEMA_VERSION);
 assert.equal(document_.trades.length, 12);
 for (const entry of document_.trades) {
   assert.equal(Object.hasOwn(entry, 'tradeReportPeriod'), false);

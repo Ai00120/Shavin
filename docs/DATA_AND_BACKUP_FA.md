@@ -6,7 +6,7 @@
 
 | فایل/پوشه | مسیر | توضیح |
 |---|---|---|
-| سند اصلی | `%LOCALAPPDATA%\ShavinCalendar\ShavinCalendar.data.json` | JSON نسخه ۳ |
+| سند اصلی | `%LOCALAPPDATA%\ShavinCalendar\ShavinCalendar.data.json` | JSON نسخه ۴ |
 | پشتیبان چرخشی | `%LOCALAPPDATA%\ShavinCalendar\ShavinCalendar.data.json.bak` | نسخه قبلی سند |
 | پشتیبان زمان‌دار | `%LOCALAPPDATA%\ShavinCalendar\ShavinCalendar.data.json.YYYYMMDD-HHMMSS-fff.*.bak` | دستی/مهاجرت/قبل از بازیابی |
 | قرنطینه | `%LOCALAPPDATA%\ShavinCalendar\ShavinCalendar.data.json.corrupt-*` | فایل اصلی خراب؛ حذف نکنید تا بررسی شود |
@@ -24,7 +24,7 @@
 
 ```json
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "preferences": {
     "uiLocale": "fa",
     "primaryCalendar": "jalali",
@@ -40,7 +40,7 @@
   "meta": {
     "createdAt": "2026-12-13T00:00:00.000Z",
     "updatedAt": "2026-12-13T00:00:00.000Z",
-    "schemaVersion": 3
+    "schemaVersion": 4
   }
 }
 ```
@@ -48,13 +48,34 @@
 ### نکات
 
 - کلید یادداشت‌ها تاریخ جلالی `YYYY/MM/DD` است تا با تغییر تقویم اصلی پایدار بماند.
-- `schemaVersion` نسخه قرارداد داده است.
+- `schemaVersion` نسخه قرارداد داده است و نسخه‌ی جاری **۴** است (ADR-014).
 - `meta.migratedFrom` در صورت مهاجرت از نسخه ۲ ثبت می‌شود.
+- `meta.schemaMigrations` دفتر گام‌های مهاجرت اجراشده (`v2-to-v3`، `v3-to-v4`) با
+  وضعیت `backup: "pending" | "verified"` است. جزئیات در `docs/DATA_SCHEMA_FA.md` و
+  `docs/MIGRATION_GUIDE_FA.md`.
 - سقف اندازه سند ۵ مگابایت است و بر مبنای **بایت UTF-8 شکل canonical** (همان متنی که روی دیسک نوشته می‌شود) سنجیده می‌شود، نه طول رشته. جزئیات در بخش ۹.
 
 ---
 
-## ۳. مهاجرت نسخه ۲ به ۳
+## ۳. مهاجرت نسخه ۳ به ۴
+
+مهاجرت v3→v4 در JavaScript و به‌صورت pure و idempotent انجام می‌شود
+(`migrateV3ToV4`، ADR-014):
+
+1. سند v3 دست‌نخورده در حافظه می‌ماند و یک candidate تازه ساخته می‌شود.
+2. `inbox`، `trades` و `focus` به‌صورت بخش‌های صریح نرمال می‌شوند؛ سند بدون آن‌ها با
+   مقدار خالی بارگذاری می‌شود.
+3. کلید سطح‌بالای ناشناخته با مقدارش حفظ و نامش در `meta.schemaMigrations` ثبت
+   می‌شود؛ نام فیلد ناشناخته‌ی هر رکورد هم گزارش می‌شود (مقدارها نه).
+4. `validateData` روی candidate اجرا می‌شود؛ سند نامعتبر هرگز نوشته نمی‌شود.
+5. اولین ذخیره با دلیل `migration` می‌رود؛ Host فایل `pre-migration` را می‌سازد و
+   SHA-256 مبدأ و کپی را مقایسه می‌کند.
+6. پس از تأیید ذخیره، `meta.schemaMigrations[].backup` روی `verified` می‌رود.
+
+اجرای دوباره هیچ تغییری نمی‌دهد (fixed point) و بازگردانی از فایل `pre-migration`
+همان سند v3 را برمی‌گرداند که دوباره با همین مسیر مهاجرت می‌شود.
+
+## ۳.۱. مهاجرت نسخه ۲ به ۳
 
 مهاجرت در سمت JavaScript و به‌صورت idempotent انجام می‌شود:
 

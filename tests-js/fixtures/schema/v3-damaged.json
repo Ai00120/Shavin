@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 3,
+  "preferences": {
+    "uiLocale": "fa",
+    "primaryCalendar": "jalali",
+    "timeZoneId": "Asia/Tehran"
+  },
+  "notes": {},
+  "events": [
+    {
+      "id": "evt_fixture_broken_date",
+      "uid": "evt_fixture_broken_date@shavin.calendar",
+      "title": "تاریخ خراب",
+      "allDay": false,
+      "start": { "date": "2026-02-30", "time": "09:00", "tz": "Asia/Tehran" },
+      "durationMinutes": 60
+    },
+    {
+      "id": "evt_fixture_bad_zone",
+      "uid": "evt_fixture_bad_zone@shavin.calendar",
+      "title": "منطقه زمانی نامعتبر",
+      "allDay": false,
+      "start": { "date": "2026-12-14", "time": "09:00", "tz": "Mars/Olympus" },
+      "durationMinutes": 60
+    },
+    {
+      "id": "evt_fixture_healthy",
+      "uid": "evt_fixture_healthy@shavin.calendar",
+      "title": "رویداد سالم",
+      "allDay": false,
+      "start": { "date": "2026-12-14", "time": "11:00", "tz": "Asia/Tehran" },
+      "durationMinutes": 30,
+      "createdAt": "2026-12-14T00:00:00.000Z",
+      "updatedAt": "2026-12-14T00:00:00.000Z"
+    }
+  ],
+  "tasks": [
+    { "id": "task_fixture_untitled", "title": "", "done": false, "x-only-field": "kept" },
+    { "id": "task_fixture_healthy", "title": "کار سالم", "done": false }
+  ],
+  "inbox": [
+    "این یک رشته است، نه آیتم صندوق ورودی",
+    {
+      "id": "inbox_fixture_healthy",
+      "rawText": "آیتم سالم",
+      "suggestedKind": "idea",
+      "kind": null,
+      "state": "draft",
+      "createdAt": "2026-12-16T09:00:00.000Z",
+      "updatedAt": "2026-12-16T09:00:00.000Z",
+      "convertedTo": null,
+      "deletedAt": null
+    }
+  ],
+  "trades": [
+    42,
+    {
+      "id": "trade_fixture_healthy",
+      "state": "draft",
+      "date": "2026-12-10",
+      "setup": "",
+      "rationale": "",
+      "invalidation": "",
+      "plannedRisk": { "mode": "percent", "value": null },
+      "requiredFields": ["setup", "rationale", "invalidation", "plannedRisk"],
+      "checklist": [],
+      "planDecidedAt": null,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+    }
+  ],
+  "focus": {
+    "targetMinutes": 90,
+    "sessions": [
+      { "id": "focus_fixture_broken", "startedAt": "not-a-timestamp" },
+      {
+        "id": "focus_fixture_healthy",
+        "startedAt": "2026-12-16T08:00:00.000Z",
+        "endedAt": "2026-12-16T08:30:00.000Z",
+        "elapsedMs": 1800000,
+        "targetMinutes": 90,
+        "pauses": 0,
+        "endReason": "ended"
+      }
+    ],
+    "active": null
+  },
+  "meta": { "createdAt": "2026-12-14T00:00:00.000Z", "updatedAt": "2026-12-16T09:00:00.000Z" }
+}

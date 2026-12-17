@@ -360,7 +360,7 @@ test('the built-in presets are valid, distinct and readable', () => {
   assert.equal(TEXT_SIZES[BUILTIN_PROFILES[2].preferences.textSize], TEXT_SIZES.medium);
 });
 
-test('the document stays schema v3 and the profiles survive a save and reload', () => {
+test('the document stays on the current schema and the profiles survive a save and reload', () => {
   const data = documentWithRecords();
   const profile = createProfile({
     id: 'usr_reload', name: 'ذخیره‌شده', kind: 'trading',
@@ -372,7 +372,7 @@ test('the document stays schema v3 and the profiles survive a save and reload', 
   assert.equal(data.schemaVersion, SCHEMA_VERSION);
 
   const reloaded = parseDataJson(serializeData(data));
-  assert.equal(reloaded.schemaVersion, 3, 'no schema version was invented');
+  assert.equal(reloaded.schemaVersion, SCHEMA_VERSION, 'the current contract is claimed, not an invented version');
   assert.deepEqual(reloaded.preferences.profiles, [profile]);
   assert.equal(reloaded.preferences.activeProfileId, 'usr_reload');
   assert.equal(summaryOf(reloaded), summaryOf(data), 'a reload changes no record');

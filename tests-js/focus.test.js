@@ -237,7 +237,7 @@ test('a damaged focus section is quarantined, never fatal and never invented', (
   assert.equal(upgraded.focus.active, null, 'an unreadable active session is never a phantom timer');
   assert.equal(upgraded.meta.invalidFocusSessions.length, 4, 'three broken sessions plus the broken active session');
   assert.equal(validateData(upgraded).ok, true);
-  assert.equal(upgraded.schemaVersion, 3);
+  assert.equal(upgraded.schemaVersion, SCHEMA_VERSION);
 });
 
 test('a focus section of the wrong type is a document error, not a silent default', () => {

@@ -21,8 +21,16 @@ const legacy = {
 };
 
 test('v2 data migrates to v3 without losing notes or events', () => {
-  const migrated = migrateV2ToV3(legacy);
+  // The step itself emits a v3 document; `upgradeData` chains v3 -> v4 after it.
+  const step = migrateV2ToV3(legacy);
+  assert.equal(step.schemaVersion, 3);
+  const migrated = upgradeData(legacy);
   assert.equal(migrated.schemaVersion, SCHEMA_VERSION);
+  assert.deepEqual(
+    migrated.meta.schemaMigrations.map((entry) => entry.key),
+    ['v2-to-v3', 'v3-to-v4'],
+    'the chain records both executed steps in order'
+  );
   assert.equal(migrated.notes['1403/01/01'], 'یادداشت نوروز');
   assert.equal(migrated.notes['1403/01/02'], 'یادداشت دوم');
   assert.equal(migrated.events.length, 3);
@@ -39,7 +47,7 @@ test('migration is idempotent and stable across repeated upgrades', () => {
   const once = migrateV2ToV3(legacy);
   const twice = upgradeData(once);
   const thrice = upgradeData(JSON.parse(JSON.stringify(twice)));
-  assert.equal(twice.schemaVersion, 3);
+  assert.equal(twice.schemaVersion, SCHEMA_VERSION);
   assert.equal(twice.events.length, 3);
   assert.equal(twice.notes['1403/01/01'], 'یادداشت نوروز');
   assert.deepEqual(twice.events.map((e) => e.id).sort(), thrice.events.map((e) => e.id).sort());
@@ -91,7 +99,7 @@ test('validation catches schema, date, time and time-zone errors', () => {
 
 test('serialisation refuses invalid data and oversized documents', () => {
   const data = createDefaultData();
-  assert.ok(serializeData(data).includes('"schemaVersion": 3'));
+  assert.ok(serializeData(data).includes(`"schemaVersion": ${SCHEMA_VERSION}`));
   const broken = { ...data, schemaVersion: 2 };
   assert.throws(() => serializeData(broken));
   const huge = createDefaultData();

@@ -6,6 +6,7 @@
 // the result.  Nothing on the page writes.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -232,7 +233,7 @@ assert.equal(await metricValue('tasksCompleted'), await localize(1));
 assert.equal(await metricValue('focusSessions'), await localize(1));
 assert.equal(await metricValue('tradePlans'), await localize(2));
 const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('shavin.calendar.v3')));
-assert.equal(stored.schemaVersion, 3, 'the document stays schema v3');
+assert.equal(stored.schemaVersion, SCHEMA_VERSION, 'the document stays on the current schema');
 assert.equal('reports' in stored, false, 'the report adds no document key');
 assert.equal(stored.trades.filter((entry) => entry.id === 'trade_report_full').length, 1, 'no duplicate trade');
 assert.equal(stored.trades.find((entry) => entry.id === 'trade_report_full').state, 'approved');

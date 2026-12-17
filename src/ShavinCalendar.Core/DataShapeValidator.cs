@@ -9,6 +9,14 @@ namespace ShavinCalendar.Core;
 /// </summary>
 public static class DataShapeValidator
 {
+    /// <summary>
+    /// Document contract this build writes (ADR-014).  The host does not migrate
+    /// and does not rewrite records: the UI owns `upgradeData`, so a document
+    /// from a newer schema is accepted here and opened read-only by the UI
+    /// instead of being rejected (or downgraded) by the storage layer.
+    /// </summary>
+    public const int CurrentSchemaVersion = 4;
+
     public static readonly JsonDocumentOptions ParseOptions = new()
     {
         MaxDepth = 64,
@@ -55,6 +63,16 @@ public static class DataShapeValidator
         // cannot read is quarantined, so only the container type is checked.
         if (data.TryGetProperty("trades", out var trades) && trades.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Calendar trades must be an array.");
+
+        // The migration ledger (v4, ADR-014) is history the UI repairs entry by
+        // entry, so only a wrong container type is structural here.  Unknown
+        // top-level keys are deliberately not rejected: a key this build does
+        // not know is still the user's data and must survive a save.
+        if (data.TryGetProperty("meta", out var meta) &&
+            meta.ValueKind == JsonValueKind.Object &&
+            meta.TryGetProperty("schemaMigrations", out var ledger) &&
+            ledger.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("Calendar meta.schemaMigrations must be an array.");
     }
 
     public static JsonElement Parse(string json)

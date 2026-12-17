@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createDefaultData } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
+import { createDefaultData, SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import {
   THEME_ACCENTS, THEME_BACKGROUNDS, ACCENT_CONTRAST_MIN, contrastRatio, TEXT_SIZES, DENSITIES
 } from '../../src/ShavinCalendar.App/Web/js/core/appearance.js';
@@ -233,7 +233,7 @@ try {
   assert.equal(saved.preferences.popupSize, 'large');
   assert.equal(saved.preferences.windowOpacity, 70);
   assert.deepEqual(saved.events.map((event) => event.title), ['رویداد نمونه'], 'appearance never touches the data');
-  assert.equal(saved.schemaVersion, 3, 'the document stays schema v3');
+  assert.equal(saved.schemaVersion, SCHEMA_VERSION, 'the document stays on the current schema');
   assert.deepEqual(errors, []);
 
   // ---------- restart: the saved document restores every choice ----------

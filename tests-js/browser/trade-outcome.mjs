@@ -8,6 +8,7 @@
 // and the pre-trade plan and its checklist are never rewritten.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -231,7 +232,7 @@ await page.screenshot({ path: path.join(OUT, 'trade-posttrade-form-fa-dark.png')
 const beforeSave = await savedCount();
 await page.locator('.trade-outcome-save').click();
 const document_ = await waitForNewSave(beforeSave);
-assert.equal(document_.schemaVersion, 3, 'the outcome is additive: schema stays v3');
+assert.equal(document_.schemaVersion, SCHEMA_VERSION, 'the outcome never changes the schema version');
 const seed = document_.trades.find((entry) => entry.id === 'trade_seed');
 assert.equal(document_.trades.length, 2, 'no new record was created');
 assert.equal(seed.state, 'approved', 'the plan decision is untouched');

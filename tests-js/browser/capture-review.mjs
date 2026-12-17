@@ -8,6 +8,7 @@
 // never treated as markup.  Windows/WebView2 behaviour is NOT exercised here.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -313,7 +314,7 @@ await page.waitForTimeout(150);
 
 assert.deepEqual(await counts(), { events: 4, tasks: 1, inbox: 1 },
   'the four confirmed events, one confirmed task and one inbox item are the only records');
-assert.equal(await page.evaluate(() => window.ShavinApp.data.schemaVersion), 3, 'the schema version is unchanged');
+assert.equal(await page.evaluate(() => window.ShavinApp.data.schemaVersion), SCHEMA_VERSION, 'the schema version is unchanged');
 assert.equal(await page.evaluate(() => window.ShavinApp.data.preferences.inboxDraftText),
   '<img src=x onerror="window.__pwned=1"> فردا ساعت ۹ صبح',
   'a cancelled review leaves the draft untouched');

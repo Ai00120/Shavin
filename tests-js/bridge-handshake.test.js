@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { SCHEMA_VERSION } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
 
 const BRIDGE_FILE = path.resolve(import.meta.dirname, '../src/ShavinCalendar.App/Web/js/ui/bridge.js');
 let importSeq = 0;
@@ -192,9 +193,9 @@ test('the browser fallback is ready immediately and saves locally', async (t) =>
 
   assert.equal(bridge.isHost, false);
   assert.equal(bridge.isReady, true);
-  assert.equal(document.schemaVersion, 3);
+  assert.equal(document.schemaVersion, SCHEMA_VERSION);
 
   const result = await bridge.save(document, 'change');
   assert.equal(result.ok, true);
-  assert.equal(JSON.parse(store.get('shavin.calendar.v3')).schemaVersion, 3);
+  assert.equal(JSON.parse(store.get('shavin.calendar.v3')).schemaVersion, SCHEMA_VERSION);
 });

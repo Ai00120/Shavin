@@ -4,7 +4,7 @@
 // native store, and a link is never fetched.  These tests pin the policy the UI
 // and the host share: safe names, the size cap, allowed link schemes, no path in
 // a reference, a removable reference that never deletes data, and an additive
-// document change that keeps schema v3 and old documents loading.
+// document change that needs no schema change of its own and keeps old documents loading.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -237,7 +237,7 @@ test('an invalid attachment list is refused before the document is written', () 
   assert.ok(broken.includes('events[0].attachments[1].url'));
 });
 
-test('attachments are additive on events, tasks and inbox items without a schema bump', () => {
+test('attachments are additive on events, tasks and inbox items without a change of their own', () => {
   const document = createDefaultData();
   document.events.push(normalizeEvent({ title: 'جلسه', start: { date: '2026-12-16', time: '09:00', tz: 'Asia/Tehran' } }));
   document.tasks.push(normalizeTask({ title: 'کار' }));
@@ -248,7 +248,7 @@ test('attachments are additive on events, tasks and inbox items without a schema
   assert.deepEqual(document.tasks[0].attachments, []);
   assert.deepEqual(document.inbox[0].attachments, []);
   assert.equal(document.schemaVersion, SCHEMA_VERSION);
-  assert.equal(SCHEMA_VERSION, 3);
+  assert.equal(SCHEMA_VERSION, 4, 'attachments stayed additive inside the current schema contract');
 
   const upgraded = upgradeData({
     schemaVersion: 3,
@@ -265,7 +265,7 @@ test('attachments are additive on events, tasks and inbox items without a schema
     tasks: [{ id: 't1', title: 'y', attachments: [fileEntry({ id: 'att_3' })] }],
     inbox: [{ id: 'inbox_1', rawText: 'z', attachments: [createLinkAttachment({ url: 'https://example.com/z' })] }]
   });
-  assert.equal(upgraded.schemaVersion, 3);
+  assert.equal(upgraded.schemaVersion, SCHEMA_VERSION);
   assert.equal(upgraded.events[0].attachments.length, 1, 'the unsafe reference is dropped, the link stays');
   assert.equal(upgraded.events[0].attachments[0].type, 'link');
   assert.equal(upgraded.tasks[0].attachments.length, 1);
@@ -274,7 +274,7 @@ test('attachments are additive on events, tasks and inbox items without a schema
 
   const json = serializeData(upgraded);
   assert.match(json, /"attachments"/);
-  assert.equal(JSON.parse(json).schemaVersion, 3);
+  assert.equal(JSON.parse(json).schemaVersion, SCHEMA_VERSION);
 });
 
 test('validateData refuses a stored record with a broken attachment list', () => {

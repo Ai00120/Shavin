@@ -338,7 +338,7 @@ test('the reminder policy is stored as additive preferences without a schema bum
   assert.deepEqual(repaired.reminderQuietHours, { enabled: true, start: '22:00', end: '07:00' });
 });
 
-test('the document keeps schema v3 and its reminder action state round-trips', () => {
+test('the document stays on the current schema and its reminder action state round-trips', () => {
   const data = createDefaultData();
   assert.equal(data.schemaVersion, SCHEMA_VERSION);
   data.meta.reminderActions = {

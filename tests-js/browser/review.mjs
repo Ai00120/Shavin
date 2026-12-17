@@ -4,6 +4,7 @@
 // happens only after the user confirms it, and a reload keeps the result.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -189,7 +190,7 @@ assert.equal(await sectionRows('waiting'), 1);
 assert.equal(await sectionRows('notes'), 1);
 assert.equal(await sectionRows('focus'), 1);
 const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('shavin.calendar.v3')));
-assert.equal(stored.schemaVersion, 3, 'the document stays schema v3');
+assert.equal(stored.schemaVersion, SCHEMA_VERSION, 'the document stays on the current schema');
 assert.equal('review' in stored, false, 'the review adds no document key');
 assert.equal(stored.tasks.find((task) => task.id === 'task_late').dueHistory.length, 1);
 

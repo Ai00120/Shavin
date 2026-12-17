@@ -7,6 +7,7 @@
 // reason, and nothing on the page recommends a trade.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -174,7 +175,7 @@ for (const term of ['خرید', 'فروش', 'بخر', 'بفروش', 'buy', 'sell
 for (const forbidden of ['signal', 'recommendation', 'action', 'side', 'direction', 'advice']) {
   assert.equal(Object.hasOwn(recorded, forbidden), false, `the record has no "${forbidden}" field`);
 }
-assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('shavin.calendar.v3')).schemaVersion), 3,
+assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('shavin.calendar.v3')).schemaVersion), SCHEMA_VERSION,
   'strategy rules stay inside schema v3');
 
 await page.screenshot({ path: path.join(OUT, 'trades-strategy-rules-fa-dark.png'), fullPage: false });

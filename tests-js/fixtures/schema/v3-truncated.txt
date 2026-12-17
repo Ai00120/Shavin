@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 3,
+  "preferences": { "uiLocale": "fa", "timeZoneId": "Asia/Tehran" },
+  "notes": {},
+  "events": [
+    { "id": "evt_truncated", "title": "فایل نیمه‌کاره", "allDay": true,

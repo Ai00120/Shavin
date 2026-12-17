@@ -7,6 +7,75 @@
 - زمان‌دار: `ShavinCalendar.data.json.YYYYMMDD-HHMMSS-fff.<reason>.bak`
 - قرنطینه: `ShavinCalendar.data.json.corrupt-*`
 
+## نسخه ۴ و مهاجرت نسخه ۳ به ۴ (P8-02 / ADR-014)
+
+`schemaVersion` از ۳ به ۴ رفت تا قرارداد بخش‌های P4–P6 (`inbox`، `trades`، `focus`
+و `attachments` هر رکورد) و سیاست داده‌ی ناشناخته یک‌بار و برای همیشه صریح شود.
+مهاجرت `migrateV3ToV4` در `js/core/storage.js` انجام می‌شود و `upgradeData` زنجیره
+`v2 → v3 → v4` را یک‌گام‌به‌یک‌گام اجرا می‌کند.
+
+### ترتیب امن نوشتن
+
+1. سند v3 خوانده می‌شود و **دست‌نخورده** در حافظه می‌ماند.
+2. `migrateV3ToV4` یک candidate تازه می‌سازد (ورودی هرگز تغییر نمی‌کند).
+3. `validateData` روی candidate اجرا می‌شود؛ اگر رد شود، هیچ نوشتنی رخ نمی‌دهد.
+4. اولین ذخیره با `reason=migration` به Host می‌رود.
+5. `DataFileStore` فایل `pre-migration` می‌سازد و SHA-256 مبدأ و کپی را مقایسه
+   می‌کند؛ اگر برابر نباشند، کپی حذف و ذخیره متوقف می‌شود.
+6. فایل موقت نوشته و با `File.Replace` جایگزین می‌شود؛ نسخه‌ی قبلی به `.bak` می‌رود.
+7. پس از تأیید ذخیره، ورودی دفتر مهاجرت از `backup: "pending"` به
+   `backup: "verified"` می‌رود (`confirmMigrationBackup`، idempotent).
+
+### دفتر مهاجرت (`meta.schemaMigrations`)
+
+```json
+"schemaMigrations": [
+  { "key": "v3-to-v4", "from": 3, "to": 4, "at": "2026-12-17T09:00:00.000Z",
+    "backup": "verified",
+    "unknownTopLevelKeys": ["x-legacyWidget"],
+    "unknownRecordKeys": { "events": ["x-legacyColor"], "tasks": [], "inbox": [], "trades": [] } }
+]
+```
+
+- `key` کلید idempotency است؛ گام اجراشده دوباره اجرا نمی‌شود و `at` بازنویسی نمی‌شود.
+- کلید ناشناخته‌ی سطح‌بالا با مقدارش در سند می‌ماند؛ فقط نامش گزارش می‌شود.
+- نام فیلد ناشناخته‌ی هر رکورد گزارش می‌شود؛ مقدارها هرگز در گزارش کپی نمی‌شوند.
+
+### سیاست داده‌ی ناشناخته و RRULE
+
+- کلید سطح‌بالای ناشناخته حفظ می‌شود و در `unknownTopLevelKeys` نام برده می‌شود.
+- بخش‌های RRULE خارج از زیرمجموعه (`BYSETPOS` و مانند آن) در
+  `recurrence.unsupported` می‌مانند و در خروجی دوباره نوشته می‌شوند (ADR-006).
+- رکورد غیرقابل‌بازیابی حذف نمی‌شود؛ با `raw` و `reason` در
+  `meta.invalidEvents`/`meta.invalidTasks`/`meta.invalidInboxItems`/
+  `meta.invalidTradeEntries`/`meta.invalidFocusSessions` قرنطینه می‌شود.
+- شناسه‌ی تکراری با شناسه‌ی تازه جایگزین می‌شود، اما هیچ رکوردی حذف نمی‌شود.
+
+### idempotent بودن
+
+مهاجرت یک **fixed point** است: اجرای دوم (حتی با ساعت متفاوت) هیچ بایتی را جز
+`updatedAt`هایی که `normalizeEvent`/`normalizeTask` در هر بارگذاری تازه می‌کنند
+تغییر نمی‌دهد، ورودی دفتر تکرار یا دوباره‌تاریخ نمی‌شود و سند خروجی
+`serializeData` یکسان است. اثبات در `tests-js/schema-migration.test.js` با
+fixtureهای `tests-js/fixtures/schema/` است.
+
+### rollback
+
+1. برنامه را ببندید.
+2. فایل `ShavinCalendar.data.json.<timestamp>.pre-migration.bak` را روی
+   `ShavinCalendar.data.json` کپی کنید.
+3. برنامه را اجرا کنید. اگر فایل اصلی خراب باشد، Host آن را قرنطینه می‌کند و `.bak`
+   معتبر را بارگذاری می‌کند.
+4. سند v3 بازگردانده‌شده دوباره با همین مسیر به v4 می‌رود؛ مهاجرت idempotent است،
+   پس این چرخه داده‌ی تازه تولید نمی‌کند.
+
+### محدودیت
+
+مهاجرت v3→v4 روی داده‌ی واقعی v3 در Windows اجرا نشده است. تست‌های JS (fixtureها،
+idempotency، شکست/قطع) و تست‌های Core (backup تأییدشده، دست‌نخوردن فایل اصلی در
+شکست) اجرا شده‌اند؛ سناریوی end-to-end باید طبق
+`WINDOWS_VALIDATION_CHECKLIST_FA.md` تأیید شود.
+
 ## مهاجرت نسخه ۲ به ۳
 
 1. سند نسخه ۲ خوانده می‌شود (`version`/`schemaVersion` کمتر از ۳).

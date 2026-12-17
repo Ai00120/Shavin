@@ -6,6 +6,7 @@
 // a link is never rendered as markup, and the saved document keeps schema v3.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -259,7 +260,7 @@ assert.equal(await page.locator('.inbox-item .attachment-chip').count(), 1, 'the
 assert.match(await page.locator('.inbox-item .attachment-chip').textContent(), /example\.com/);
 
 const lastDocument = await waitForNewSave(beforeInbox);
-assert.equal(lastDocument.schemaVersion, 3, 'attachments are additive: the schema version stays 3');
+assert.equal(lastDocument.schemaVersion, SCHEMA_VERSION, 'attachments never change the schema version');
 assert.equal(lastDocument.inbox[0].attachments.length, 1);
 assert.equal(lastDocument.inbox[0].attachments[0].url, 'https://example.com/inbox');
 assert.equal(lastDocument.inbox[0].rawText, 'ثبت خام با پیوست', 'the raw capture is untouched');
