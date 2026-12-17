@@ -457,8 +457,9 @@ export function openImportPreview(state, parsed, fileName, onConfirm) {
       `${t('events')}: ${parsed.events.length}\n`,
       parsed.duplicates?.length ? `${t('duplicateUid')}: ${parsed.duplicates.join(', ')}\n` : '',
       parsed.unsupported?.length ? `${t('unsupportedProps')}: ${parsed.unsupported.join(', ')}\n` : '',
+      parsed.unsupportedComponents?.length ? `${t('unsupportedComponents')}: ${parsed.unsupportedComponents.join(', ')}\n` : '',
       parsed.errors?.length ? `${t('error')}: ${parsed.errors.join('; ')}\n` : '',
-      parsed.warnings?.length ? `${t('error')}: ${parsed.warnings.slice(0, 10).join('; ')}` : ''
+      parsed.warnings?.length ? `${t('warning')}: ${parsed.warnings.slice(0, 10).join('; ')}` : ''
     ].join('')),
     parsed.errors?.length ? h('div', { class: 'warning-box' }, `${t('error')}: ${parsed.errors.slice(0, 3).join('; ')}`) : null,
     h('div', { class: 'form-grid' }, [

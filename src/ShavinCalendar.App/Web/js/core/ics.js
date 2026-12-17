@@ -2,15 +2,26 @@
 // The parser never evaluates content and reports unsupported properties
 // instead of silently dropping them.
 import { addDaysToISO, isValidISO } from './civil.js';
-import { wallTimeToInstant, zoneOffsetMinutes, isValidTimeZone, systemTimeZone } from './timezone.js';
+import {
+  wallTimeToInstant, instantToWall, zoneOffsetMinutes, isValidTimeZone, systemTimeZone, resolveTimeZoneId
+} from './timezone.js';
 import { normalizeEvent, generateId } from './model.js';
 import { buildRRule, parseRRule, parseICSDateTime, toICSStamp } from './recurrence.js';
 
+// Components the importer reads.  Anything else (VTODO, VJOURNAL, ...) is
+// reported instead of being dropped without a trace (ADR-006).
+const SUPPORTED_COMPONENTS = new Set(['VCALENDAR', 'VEVENT', 'VALARM', 'VTIMEZONE', 'STANDARD', 'DAYLIGHT']);
+
+// Properties this importer actually stores.  Anything else that appears on a
+// VEVENT is reported, so LAST-MODIFIED/CLASS/TRANSP/SEQUENCE cannot disappear
+// without a trace (DAT-08).
 const SUPPORTED_EVENT_PROPS = new Set([
   'UID', 'DTSTAMP', 'DTSTART', 'DTEND', 'DURATION', 'SUMMARY', 'DESCRIPTION', 'LOCATION',
   'URL', 'RRULE', 'RDATE', 'EXDATE', 'RECURRENCE-ID', 'CATEGORIES', 'PRIORITY', 'STATUS',
-  'CREATED', 'LAST-MODIFIED', 'CLASS', 'TRANSP', 'SEQUENCE', 'COLOR', 'X-SHAVIN-TZID'
+  'CREATED', 'COLOR'
 ]);
+
+const PRIORITY_CODES = Object.freeze({ urgent: 1, high: 3, normal: 5, low: 7 });
 
 export function unfoldLines(text) {
   return String(text).replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n[ \t]/g, '');
@@ -24,12 +35,33 @@ export function escapeText(value) {
     .replace(/\r?\n/g, '\\n');
 }
 
+// One left-to-right pass: `\\n` (an escaped backslash followed by "n") must
+// stay a backslash plus a letter, so the escapes cannot be rewritten in
+// sequence.  Unknown escapes are left untouched rather than losing the text.
 export function unescapeText(value) {
-  return String(value ?? '')
-    .replace(/\\n/gi, '\n')
-    .replace(/\\,/g, ',')
-    .replace(/\\;/g, ';')
-    .replace(/\\\\/g, '\\');
+  return String(value ?? '').replace(/\\([\\;,nN])/g, (match, ch) => (ch === 'n' || ch === 'N' ? '\n' : ch));
+}
+
+// Splits a CATEGORIES value on its unescaped commas and unescapes only the
+// first entry, so `کاری\,فوری` stays one category instead of being truncated.
+export function firstCategory(value) {
+  const text = String(value ?? '');
+  const parts = [];
+  let current = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '\\' && i + 1 < text.length) {
+      current += ch + text[i + 1];
+      i += 1;
+    } else if (ch === ',') {
+      parts.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  parts.push(current);
+  return unescapeText(parts[0]).trim() || null;
 }
 
 function splitParams(text) {
@@ -84,6 +116,26 @@ function parseDuration(value) {
   return sign * Math.round(minutes);
 }
 
+/**
+ * Resolves a TZID from an .ics file to a valid IANA zone.  Exporters write
+ * IANA ids, Windows zone ids ("Iran Standard Time") and vendor-prefixed ids
+ * ("/mozilla.org/20050126_1/Europe/Amsterdam"); all three resolve here, and
+ * an id that resolves to nothing returns null instead of a guessed zone.
+ */
+export function resolveIcsTimeZone(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  const direct = resolveTimeZoneId(raw);
+  if (direct) return { id: direct, mapped: direct !== raw };
+  if (!raw.startsWith('/')) return null;
+  const segments = raw.split('/').filter(Boolean);
+  for (let start = 1; start < segments.length; start += 1) {
+    const candidate = resolveTimeZoneId(segments.slice(start).join('/'));
+    if (candidate) return { id: candidate, mapped: true };
+  }
+  return null;
+}
+
 function parseDateTimeProp(prop, defaultTimeZone) {
   const value = String(prop.value).trim();
   const isDate = prop.params.VALUE === 'DATE' || /^\d{8}$/.test(value);
@@ -93,25 +145,31 @@ function parseDateTimeProp(prop, defaultTimeZone) {
     return { date: `${m[1]}-${m[2]}-${m[3]}`, time: null, tz: null, allDay: true };
   }
   const parsed = parseICSDateTime(value);
-  const tz = parsed.utc ? 'UTC' : (prop.params.TZID || defaultTimeZone);
-  if (!isValidTimeZone(tz)) throw new RangeError(`Unknown TZID: ${tz}`);
-  return { date: parsed.date, time: parsed.time, tz, allDay: false, utc: parsed.utc };
-}
-
-function parseTrigger(value) {
-  const minutes = parseDuration(String(value).replace(/^[-+]/, ''));
-  if (minutes == null) return null;
-  return Math.abs(minutes);
+  if (parsed.utc) return { date: parsed.date, time: parsed.time, tz: 'UTC', allDay: false, utc: true };
+  const declared = prop.params.TZID;
+  const resolved = declared ? resolveIcsTimeZone(declared) : resolveIcsTimeZone(defaultTimeZone);
+  if (!resolved) {
+    throw new RangeError(`Unknown TZID: ${declared || defaultTimeZone}`);
+  }
+  return {
+    date: parsed.date,
+    time: parsed.time,
+    tz: resolved.id,
+    allDay: false,
+    utc: false,
+    mappedTzid: resolved.mapped ? String(declared || defaultTimeZone) : null
+  };
 }
 
 export function parseICS(text, context = {}) {
-  const defaultTimeZone = context.defaultTimeZone || systemTimeZone();
+  const defaultTimeZone = resolveIcsTimeZone(context.defaultTimeZone)?.id || systemTimeZone();
   const lines = unfoldLines(text).split('\n').filter((line) => line.trim().length > 0);
   const stack = [];
   const calendars = [];
   const warnings = [];
   const errors = [];
   const unsupported = new Set();
+  const unsupportedComponents = new Set();
   const timezones = new Set();
 
   let currentCalendar = null;
@@ -127,10 +185,11 @@ export function parseICS(text, context = {}) {
     if (prop.name === 'BEGIN') {
       const component = prop.value.trim().toUpperCase();
       stack.push(component);
+      if (!SUPPORTED_COMPONENTS.has(component)) unsupportedComponents.add(component);
       if (component === 'VCALENDAR') {
         currentCalendar = { events: [], warnings: [] };
       } else if (component === 'VEVENT') {
-        currentEvent = { props: [], alarms: [], unsupported: new Set() };
+        currentEvent = { props: [], alarms: [], unsupported: new Set(), warnings: [] };
       } else if (component === 'VALARM') {
         currentAlarm = { props: [] };
       }
@@ -143,6 +202,7 @@ export function parseICS(text, context = {}) {
         try {
           const event = buildEvent(currentEvent, defaultTimeZone);
           for (const name of event.unsupportedProperties || []) unsupported.add(name);
+          for (const warning of currentEvent.warnings) warnings.push(`${event.uid}: ${warning}`);
           if (currentCalendar) currentCalendar.events.push(event);
           else calendars.push({ events: [event] });
         } catch (error) {
@@ -178,16 +238,14 @@ export function parseICS(text, context = {}) {
     for (const event of calendar.events || []) allEvents.push(event);
   }
 
+  // Masters are collected first so a RECURRENCE-ID that appears before its
+  // master in the file (component order is not guaranteed) still attaches to
+  // it instead of becoming a duplicate master.
   const byUid = new Map();
   const duplicates = [];
   const masters = [];
   for (const event of allEvents) {
-    if (event.recurrenceId) {
-      const master = byUid.get(event.uid);
-      if (master) master.overrides.push(event);
-      else masters.push(event);
-      continue;
-    }
+    if (event.recurrenceId) continue;
     if (byUid.has(event.uid)) {
       duplicates.push(event.uid);
       event.uid = `${event.uid}.${generateId('dup')}`;
@@ -196,6 +254,21 @@ export function parseICS(text, context = {}) {
     byUid.set(event.uid, event);
     masters.push(event);
   }
+  const orphanOverrides = [];
+  for (const event of allEvents) {
+    if (!event.recurrenceId) continue;
+    const master = byUid.get(event.uid);
+    if (master) {
+      master.overrides.push(event);
+    } else {
+      // The series itself is not in this file; keep the single occurrence
+      // visible and say so rather than dropping it.
+      orphanOverrides.push(event.uid);
+      masters.push(event);
+    }
+  }
+  for (const uid of orphanOverrides) warnings.push(`Orphan RECURRENCE-ID without a master: ${uid}`);
+  if (stack.length) warnings.push(`Unterminated component: ${stack.join('>')}`);
 
   return {
     events: masters,
@@ -203,7 +276,9 @@ export function parseICS(text, context = {}) {
     warnings,
     errors,
     duplicates,
+    orphanOverrides,
     unsupported: [...unsupported],
+    unsupportedComponents: [...unsupportedComponents],
     timezones: [...timezones]
   };
 }
@@ -219,16 +294,25 @@ function buildEvent(raw, defaultTimeZone) {
   const startProp = first('DTSTART');
   if (!startProp) throw new Error(`VEVENT ${uid} has no DTSTART`);
   const start = parseDateTimeProp(startProp, defaultTimeZone);
+  // A wall time inside a DST gap or an overlap is resolved by timezone.js; the
+  // import report names it so the resolution is never silent (ADR-005).
+  const startInstant = start.allDay ? null : wallTimeToInstant(start.date, start.time, start.tz);
+  if (startInstant && startInstant.status !== 'ok') {
+    raw.warnings.push(`DTSTART ${start.date}T${start.time} ${start.tz} is ${startInstant.status === 'nonexistent' ? 'in a DST gap' : 'ambiguous at a DST change'}`);
+  }
   const endProp = first('DTEND');
   const durationProp = first('DURATION');
   let durationMinutes;
   if (endProp) {
     const end = parseDateTimeProp(endProp, defaultTimeZone);
     if (start.allDay) {
-      durationMinutes = Math.max(1440, (new Date(`${end.date}T00:00:00Z`) - new Date(`${start.date}T00:00:00Z`)) / 60000);
+      const days = (new Date(`${end.date}T00:00:00Z`) - new Date(`${start.date}T00:00:00Z`)) / 86400000;
+      if (!(days >= 1)) raw.warnings.push(`DTEND ${end.date} is not after DTSTART ${start.date}`);
+      durationMinutes = Math.max(1440, days * 1440);
     } else {
-      const a = wallTimeToInstant(start.date, start.time, start.tz).instant;
+      const a = startInstant.instant;
       const b = wallTimeToInstant(end.date, end.time, end.tz || start.tz).instant;
+      if (b < a) raw.warnings.push(`DTEND is before DTSTART`);
       durationMinutes = Math.max(0, Math.round((b - a) / 60000));
     }
   } else if (durationProp) {
@@ -238,7 +322,21 @@ function buildEvent(raw, defaultTimeZone) {
   }
   if (start.allDay) durationMinutes = Math.max(1440, Math.ceil(durationMinutes / 1440) * 1440);
 
-  const recurrence = first('RRULE') ? parseRRule(first('RRULE').value) : null;
+  // A recurrence the engine cannot expand must not cost the user the event:
+  // the single occurrence is imported and the rule is reported instead.
+  let recurrence = null;
+  const rruleProp = first('RRULE');
+  if (rruleProp) {
+    try {
+      recurrence = parseRRule(rruleProp.value);
+      for (const part of recurrence.unsupported || []) {
+        raw.unsupported.add(`RRULE:${String(part).split('=')[0].toUpperCase()}`);
+      }
+    } catch (error) {
+      raw.unsupported.add('RRULE');
+      raw.warnings.push(`RRULE not imported: ${String(error?.message || error)}`);
+    }
+  }
   const exdates = [];
   for (const prop of props.get('EXDATE') || []) {
     for (const value of prop.value.split(',')) {
@@ -265,21 +363,46 @@ function buildEvent(raw, defaultTimeZone) {
   const reminders = [];
   for (const alarm of raw.alarms || []) {
     const trigger = alarm.props.find((p) => p.name === 'TRIGGER');
-    const action = alarm.props.find((p) => p.name === 'ACTION')?.value?.toUpperCase();
-    if (trigger && (!action || action === 'DISPLAY')) {
-      const minutes = parseTrigger(trigger.value);
-      if (minutes != null) reminders.push({ minutesBefore: minutes, method: 'popup' });
+    const action = (alarm.props.find((p) => p.name === 'ACTION')?.value || 'DISPLAY').toUpperCase();
+    if (action !== 'DISPLAY') {
+      raw.unsupported.add(`VALARM:${action}`);
+      continue;
     }
+    const value = String(trigger?.value ?? '').trim();
+    // An absolute trigger or a positive offset (after the start) has no
+    // `minutesBefore` equivalent; report it instead of moving the reminder.
+    const relative = /^-P/.exec(value);
+    const minutes = relative && trigger.params.VALUE !== 'DATE-TIME' ? parseDuration(value.slice(1)) : null;
+    if (minutes == null) {
+      raw.unsupported.add('VALARM:TRIGGER');
+      continue;
+    }
+    const relatedToEnd = String(trigger.params.RELATED || '').toUpperCase() === 'END';
+    const minutesBefore = relatedToEnd ? durationMinutes + minutes : minutes;
+    reminders.push({ minutesBefore: Math.max(0, minutesBefore), method: 'popup' });
   }
 
   let recurrenceId = null;
   const rid = first('RECURRENCE-ID');
   if (rid) {
+    if (rid.params.RANGE) raw.unsupported.add('RECURRENCE-ID:RANGE');
     const parsed = parseDateTimeProp(rid, defaultTimeZone);
     recurrenceId = parsed.allDay ? parsed.date : `${parsed.date}T${parsed.time}`;
   }
+  if (start.mappedTzid) raw.warnings.push(`TZID ${start.mappedTzid} mapped to ${start.tz}`);
 
   const status = first('STATUS')?.value?.toUpperCase();
+  const colorValue = String(first('COLOR')?.value || '').trim();
+  if (colorValue && !/^#[0-9a-fA-F]{6}$/.test(colorValue)) raw.unsupported.add('COLOR');
+  const created = first('CREATED')?.value;
+  let createdAt;
+  if (created) {
+    try {
+      createdAt = parseICSDateTime(created).iso;
+    } catch {
+      raw.unsupported.add('CREATED');
+    }
+  }
   const event = normalizeEvent({
     id: generateId('evt'),
     uid,
@@ -294,9 +417,11 @@ function buildEvent(raw, defaultTimeZone) {
     exdates,
     rdates,
     reminders,
-    category: unescapeText(first('CATEGORIES')?.value || '').split(',')[0]?.trim() || null,
+    category: firstCategory(first('CATEGORIES')?.value),
+    color: /^#[0-9a-fA-F]{6}$/.test(colorValue) ? colorValue : null,
     priority: icalPriority(first('PRIORITY')?.value),
     status: status === 'TENTATIVE' ? 'tentative' : status === 'CANCELLED' ? 'cancelled' : 'confirmed',
+    createdAt,
     recurrenceId
   });
   if (raw.unsupported.size) event.unsupportedProperties = [...raw.unsupported];
@@ -395,12 +520,14 @@ export function buildVTimezone(timeZone, startYear, endYear) {
       const [from, to] = key.split(':').map(Number);
       const isDaylight = to > from;
       lines.push(`BEGIN:${isDaylight ? 'DAYLIGHT' : 'STANDARD'}`);
-      const local = new Date(list[0].at - from * 60000);
+      // An observance starts at the local wall time in force *before* the
+      // change, so the offset is added to the transition instant.
+      const local = new Date(list[0].at + from * 60000);
       lines.push(`DTSTART:${local.getUTCFullYear()}${String(local.getUTCMonth() + 1).padStart(2, '0')}${String(local.getUTCDate()).padStart(2, '0')}T${String(local.getUTCHours()).padStart(2, '0')}${String(local.getUTCMinutes()).padStart(2, '0')}00`);
       lines.push(`TZOFFSETFROM:${formatOffset(from)}`);
       lines.push(`TZOFFSETTO:${formatOffset(to)}`);
       for (const transition of list.slice(1)) {
-        const localDate = new Date(transition.at - transition.from * 60000);
+        const localDate = new Date(transition.at + transition.from * 60000);
         lines.push(`RDATE:${localDate.getUTCFullYear()}${String(localDate.getUTCMonth() + 1).padStart(2, '0')}${String(localDate.getUTCDate()).padStart(2, '0')}T${String(localDate.getUTCHours()).padStart(2, '0')}${String(localDate.getUTCMinutes()).padStart(2, '0')}00`);
       }
       lines.push(`END:${isDaylight ? 'DAYLIGHT' : 'STANDARD'}`);
@@ -444,11 +571,61 @@ export function serializeICS(events, options = {}) {
   return `${lines.map(foldLine).join('\r\n')}\r\n`;
 }
 
+/**
+ * Properties the importer recorded as unsupported.  serializeICS never writes
+ * them back, so the export path reports them instead of losing them silently
+ * (ADR-006, DAT-08).
+ */
+export function unsupportedExportProperties(events) {
+  const names = new Set();
+  const collect = (list) => {
+    for (const name of list || []) names.add(String(name));
+  };
+  for (const event of events || []) {
+    collect(event?.unsupportedProperties);
+    for (const override of event?.overrides || []) collect(override?.unsupportedProperties);
+  }
+  return [...names].sort();
+}
+
+// A stored date or date-time in the series' own form: an all-day value stays
+// VALUE=DATE (never a UTC instant, so a DST change cannot move the day), a UTC
+// value keeps the `Z` form, and a zoned value carries its TZID.
+function dateValueLine(name, value, form) {
+  const text = String(value);
+  const date = text.slice(0, 10);
+  const time = text.length > 10 ? text.slice(11, 16) : null;
+  if (form.allDay || !time) return `${name};VALUE=DATE:${formatICSDate(date)}`;
+  if (form.tz === 'UTC') return `${name}:${formatICSDate(date, time)}Z`;
+  return `${name};TZID=${form.tz}:${formatICSDate(date, time)}`;
+}
+
+function dateListLines(name, values, form) {
+  const dateOnly = [];
+  const timed = [];
+  for (const value of values) {
+    const text = String(value);
+    (text.length > 10 ? timed : dateOnly).push(text);
+  }
+  const lines = [];
+  if (dateOnly.length) {
+    lines.push(`${name};VALUE=DATE:${dateOnly.map((d) => formatICSDate(d.slice(0, 10))).join(',')}`);
+  }
+  if (timed.length) {
+    const times = timed.map((d) => formatICSDate(d.slice(0, 10), d.slice(11, 16)));
+    lines.push(form.tz === 'UTC' ? `${name}:${times.map((t) => `${t}Z`).join(',')}` : `${name};TZID=${form.tz}:${times.join(',')}`);
+  }
+  return lines;
+}
+
 function serializeEvent(event, now, master) {
   const lines = ['BEGIN:VEVENT', `UID:${escapeText(event.uid || `${event.id}@shavin.calendar`)}`, `DTSTAMP:${toICSStamp(now.toISOString())}`];
+  if (event.createdAt && !Number.isNaN(Date.parse(event.createdAt))) {
+    lines.push(`CREATED:${toICSStamp(event.createdAt)}`);
+  }
+  const form = { allDay: Boolean(master ? master.allDay : event.allDay), tz: event.start.tz || 'UTC' };
   if (event.recurrenceId) {
-    const rid = String(event.recurrenceId);
-    lines.push(`RECURRENCE-ID:${formatICSDate(rid.slice(0, 10), rid.length > 10 ? rid.slice(11, 16) : null)}`);
+    lines.push(dateValueLine('RECURRENCE-ID', event.recurrenceId, form));
   }
   const startDate = event.start.date;
   const endDate = event.end?.date || startDate;
@@ -463,9 +640,12 @@ function serializeEvent(event, now, master) {
       lines.push(`DTSTART:${toICSStamp(startInstant.toISOString())}`);
       lines.push(`DTEND:${toICSStamp(endInstant.toISOString())}`);
     } else {
+      // DTEND is derived from the stored duration in real minutes, not from the
+      // wall-clock end, so a series that crosses a DST change keeps its length.
+      const startInstant = wallTimeToInstant(startDate, event.start.time, tz).instant;
+      const endWall = instantToWall(new Date(startInstant.getTime() + event.durationMinutes * 60000), tz);
       lines.push(`DTSTART;TZID=${tz}:${formatICSDate(startDate, event.start.time)}`);
-      lines.push(`DTEND;TZID=${tz}:${formatICSDate(event.end?.date || startDate, event.end?.time || event.start.time)}`);
-      lines.push(`X-SHAVIN-TZID:${escapeText(tz)}`);
+      lines.push(`DTEND;TZID=${tz}:${formatICSDate(endWall.date, endWall.time)}`);
     }
   }
   lines.push(`SUMMARY:${escapeText(event.title)}`);
@@ -473,10 +653,12 @@ function serializeEvent(event, now, master) {
   if (event.location) lines.push(`LOCATION:${escapeText(event.location)}`);
   if (event.url) lines.push(`URL:${escapeText(event.url)}`);
   if (event.category) lines.push(`CATEGORIES:${escapeText(event.category)}`);
+  if (event.color) lines.push(`COLOR:${event.color}`);
+  if (PRIORITY_CODES[event.priority] != null) lines.push(`PRIORITY:${PRIORITY_CODES[event.priority]}`);
   if (event.status && event.status !== 'confirmed') lines.push(`STATUS:${event.status.toUpperCase()}`);
   if (event.recurrence) lines.push(`RRULE:${buildRRule(event.recurrence)}`);
-  if (event.exdates?.length) lines.push(`EXDATE:${event.exdates.map((d) => formatICSDate(d.slice(0, 10), d.length > 10 ? d.slice(11, 16) : null)).join(',')}`);
-  if (event.rdates?.length) lines.push(`RDATE:${event.rdates.map((d) => formatICSDate(d.slice(0, 10), d.length > 10 ? d.slice(11, 16) : null)).join(',')}`);
+  if (event.exdates?.length) lines.push(...dateListLines('EXDATE', event.exdates, form));
+  if (event.rdates?.length) lines.push(...dateListLines('RDATE', event.rdates, form));
   for (const reminder of event.reminders || []) {
     lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escapeText(event.title)}`, `TRIGGER:-PT${reminder.minutesBefore}M`, 'END:VALARM');
   }

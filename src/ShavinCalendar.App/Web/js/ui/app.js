@@ -87,7 +87,7 @@ import { addDaysToISO, compareISO, isValidISO, isoToJDN, jdnToISO, weekdayFromJD
 import { createHolidayService } from '../core/holidays.js';
 import { wallTimeToInstant, wallParts, systemTimeZone, companionClocks, sessionStateAt, nextSessionTransition } from '../core/timezone.js';
 import { isSessionException, sessionLabel } from '../core/trading-sessions.js';
-import { parseICS, serializeICS } from '../core/ics.js';
+import { parseICS, serializeICS, unsupportedExportProperties } from '../core/ics.js';
 import { parsePersianText } from '../core/natural-time.js';
 import {
   captureReviewEventInput, captureReviewTaskInput
@@ -1462,10 +1462,19 @@ export class ShavinApp {
   }
 
   async exportICS() {
+    // Imported properties outside the supported subset are recorded on the
+    // event; the exporter cannot write them, so the user is told instead of
+    // losing them without a word (DAT-08).
+    const unsupported = unsupportedExportProperties(this.data.events);
     const content = serializeICS(this.data.events, { calendarName: this.t('appName') });
     const result = await bridge.saveFile('ShavinCalendar.ics', content);
-    if (result.ok) showToast(this.t('saved'), 'success');
-    else if (!result.cancelled) showToast(this.transferError(result), 'error');
+    if (!result.ok) {
+      if (!result.cancelled) showToast(this.transferError(result), 'error');
+    } else if (unsupported.length) {
+      showToast(this.t('icsExportUnsupported', { props: unsupported.join(', ') }), 'warning');
+    } else {
+      showToast(this.t('saved'), 'success');
+    }
   }
 
   // ---------- rendering ----------

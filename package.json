@@ -51,7 +51,8 @@
     "package:release": "python3 scripts/make_release.py",
     "test:browser:tradeinterchange": "node tests-js/browser/trade-interchange.mjs",
     "test:browser:a11y": "node tests-js/browser/accessibility.mjs",
-    "test:browser:reports": "node tests-js/browser/reports.mjs"
+    "test:browser:reports": "node tests-js/browser/reports.mjs",
+    "test:browser:ics": "node tests-js/browser/ics-import.mjs"
   },
   "engines": {
     "node": ">=20"
