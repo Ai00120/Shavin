@@ -60,9 +60,13 @@ import {
   skipTradePlan as skipTradePlanEntry, tradePlanStatus, sortedTradeEntries, normalizeTradeTemplate,
   defaultTradeTemplate, tradeFieldLabelKey, TRADE_FIELDS, TRADE_RISK_MODES, TRADE_RISK_MAX,
   TRADE_SETUP_MAX, TRADE_TEXT_MAX, TRADE_CHECKLIST_MAX_ITEMS, TRADE_CHECKLIST_LABEL_MAX,
-  TRADE_ENTRIES_MAX, TRADE_RULES_MAX, TRADE_RULE_TEXT_MAX,
-  recordTradeOutcome as recordTradeOutcomeEntry
+  TRADE_ENTRIES_MAX, TRADE_RULES_MAX, TRADE_RULE_TEXT_MAX, TRADE_LINKS_MAX,
+  recordTradeOutcome as recordTradeOutcomeEntry, updateTradeLinks
 } from '../core/trade-journal.js';
+import {
+  serializeTradeJournal, serializeTradeJournalCsv, parseTradeJournal, mergeTradeJournal,
+  tradeJournalErrorKey, TRADE_JOURNAL_MAX_BYTES, TRADE_JOURNAL_FILE_NAME
+} from '../core/trade-interchange.js';
 import { HOTKEY_DEFAULT_GESTURE, hotkeyStatusMessageKey, hotkeyStatusOk } from '../core/hotkey.js';
 import { isoToJalali, jalaliDateKey, parseJalaliDateKey, jalaliToISO } from '../core/jalali.js';
 import { addDaysToISO, compareISO, isValidISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetweenISO } from '../core/civil.js';
@@ -2705,6 +2709,237 @@ export class ShavinApp {
     this.refresh();
     showToast(this.t('tradeSkipped'), 'success');
     return true;
+  }
+
+  // ---------- journal links and interchange (P6-06 / TRD-06) ----------
+  // A link is a reference to a record the calendar already owns: opening one
+  // hands the stored record to its own editor, and nothing is copied.
+  tradeLinkTarget(link) {
+    if (link?.kind === 'event') {
+      const event = this.data.events.find((item) => item?.id === link.id);
+      if (!event?.start?.date) return null;
+      return { label: `${this.formatDate(event.start.date)} · ${event.title}` };
+    }
+    if (link?.kind === 'task') {
+      const task = this.data.tasks.find((item) => item?.id === link.id);
+      return task ? { label: task.title } : null;
+    }
+    if (link?.kind === 'note') {
+      try {
+        const { jy, jm, jd } = parseJalaliDateKey(link.id);
+        const iso = jalaliToISO(jy, jm, jd);
+        if (!isValidISO(iso)) return null;
+        const text = this.getNote(iso).trim();
+        return { label: text ? `${this.formatDate(iso)} · ${text.slice(0, 40)}` : this.formatDate(iso), date: iso };
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  // The candidates are the records of the plan's own day, so a link is a
+  // choice among things that already exist instead of a second copy of them.
+  tradeLinkCandidates(entry) {
+    if (!isValidISO(entry?.date)) return [];
+    const date = entry.date;
+    const out = [];
+    const seen = new Set();
+    const push = (kind, id, label) => {
+      const key = `${kind}:${id}`;
+      if (!id || seen.has(key)) return;
+      seen.add(key);
+      out.push({ kind, id, label });
+    };
+    for (const event of this.data.events) {
+      if (!event?.id || !expandOccurrences(event, date, date).length) continue;
+      push('event', event.id, `${this.formatDate(date)} · ${event.title}`);
+    }
+    for (const task of this.data.tasks) {
+      if (!task?.id || task.dueDate !== date) continue;
+      push('task', task.id, task.title);
+    }
+    const note = this.getNote(date).trim();
+    if (note) push('note', this.noteKey(date), `${this.formatDate(date)} · ${note.slice(0, 40)}`);
+    return out;
+  }
+
+  setTradeLinks(id, links) {
+    if (this._readOnlyReason) {
+      showToast(this.t('tradeReadOnly'), 'error');
+      return false;
+    }
+    const index = this.data.trades.findIndex((item) => item?.id === id);
+    if (index < 0) return false;
+    let next;
+    try {
+      next = updateTradeLinks(this.data.trades[index], links, { now: new Date().toISOString() });
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+      return false;
+    }
+    this.data.trades[index] = next;
+    this.scheduleSave();
+    this.refresh();
+    return true;
+  }
+
+  linkTradeRecord(id, value) {
+    const separator = String(value || '').indexOf(':');
+    if (separator <= 0) return false;
+    const kind = String(value).slice(0, separator);
+    const linkId = String(value).slice(separator + 1);
+    const entry = (Array.isArray(this.data.trades) ? this.data.trades : []).find((item) => item?.id === id);
+    if (!entry || !linkId) return false;
+    const links = Array.isArray(entry.links) ? entry.links : [];
+    if (links.some((link) => link.kind === kind && link.id === linkId)) return false;
+    if (links.length >= TRADE_LINKS_MAX) {
+      showToast(this.t('tradeLinksFull', { n: this.localize(TRADE_LINKS_MAX) }), 'error');
+      return false;
+    }
+    return this.setTradeLinks(id, [...links, { kind, id: linkId }]);
+  }
+
+  removeTradeLink(id, link) {
+    const entry = (Array.isArray(this.data.trades) ? this.data.trades : []).find((item) => item?.id === id);
+    if (!entry) return false;
+    const links = (Array.isArray(entry.links) ? entry.links : [])
+      .filter((item) => !(item.kind === link?.kind && item.id === link?.id));
+    return this.setTradeLinks(id, links);
+  }
+
+  openTradeLink(link) {
+    const target = this.tradeLinkTarget(link);
+    if (!target) {
+      showToast(this.t('tradeLinkMissing'), 'error');
+      return;
+    }
+    if (link.kind === 'event') {
+      const event = this.data.events.find((item) => item?.id === link.id);
+      if (event) this.openEvent(event, null);
+      return;
+    }
+    if (link.kind === 'task') {
+      const task = this.data.tasks.find((item) => item?.id === link.id);
+      if (task) this.openTask(task);
+      return;
+    }
+    if (link.kind === 'note' && target.date) {
+      this.select(target.date);
+      const field = byId('fullNote');
+      if (field) {
+        field.focus();
+        field.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }
+
+  // The JSON file is the restore format: it carries metadata, the format
+  // version and the document schema, and the import merges by stable record id.
+  async exportTradeJournal() {
+    const entries = Array.isArray(this.data.trades) ? this.data.trades : [];
+    if (!entries.length) {
+      showToast(this.t('tradeExportEmpty'), 'error');
+      return;
+    }
+    let content;
+    try {
+      content = serializeTradeJournal(entries, {
+        exportedAt: new Date().toISOString(),
+        timeZone: this.prefs.timeZoneId
+      });
+    } catch (error) {
+      showToast(this.transferError({ error: error?.code, limit: error?.limit }), 'error');
+      return;
+    }
+    const result = await bridge.saveFile(`${TRADE_JOURNAL_FILE_NAME}.json`, content, {
+      mime: 'application/json;charset=utf-8'
+    });
+    if (result.ok) showToast(this.t('tradeExportSaved'), 'success');
+    else if (!result.cancelled) showToast(this.transferError(result), 'error');
+  }
+
+  async exportTradeJournalCsv() {
+    const entries = Array.isArray(this.data.trades) ? this.data.trades : [];
+    if (!entries.length) {
+      showToast(this.t('tradeExportEmpty'), 'error');
+      return;
+    }
+    let content;
+    try {
+      content = serializeTradeJournalCsv(entries, {
+        exportedAt: new Date().toISOString(),
+        timeZone: this.prefs.timeZoneId
+      });
+    } catch (error) {
+      showToast(this.transferError({ error: error?.code, limit: error?.limit }), 'error');
+      return;
+    }
+    const result = await bridge.saveFile(`${TRADE_JOURNAL_FILE_NAME}.csv`, content, {
+      mime: 'text/csv;charset=utf-8'
+    });
+    if (result.ok) showToast(this.t('tradeCsvSaved'), 'success');
+    else if (!result.cancelled) showToast(this.transferError(result), 'error');
+  }
+
+  async importTradeJournal() {
+    if (this._readOnlyReason) {
+      showToast(this.t('tradeReadOnly'), 'error');
+      return;
+    }
+    const picked = await bridge.pickFile({ accept: '.json,application/json', maxBytes: TRADE_JOURNAL_MAX_BYTES });
+    if (!picked.ok) {
+      if (!picked.cancelled) showToast(this.transferError(picked), 'error');
+      return;
+    }
+    const parsed = parseTradeJournal(picked.content);
+    if (!parsed.ok) {
+      showToast(parsed.code === 'too-large'
+        ? this.transferError({ error: 'too-large', limit: parsed.limit })
+        : this.t(tradeJournalErrorKey(parsed.code)), 'error');
+      return;
+    }
+    if (!parsed.trades.length) {
+      showToast(this.t('tradeImportEmpty'), 'error');
+      return;
+    }
+    const merged = mergeTradeJournal(this.data.trades, parsed.trades, {
+      exists: (link) => Boolean(this.tradeLinkTarget(link))
+    });
+    if (!merged.added) {
+      showToast(this.t('tradeImportNothing'), 'success');
+      return;
+    }
+    // The application backup is the safety net for the whole document; the
+    // journal file itself is only a portable copy of these records (P8-03 owns
+    // the whole-document restore).  A surface without a backup API (the browser
+    // preview) can still import, because the merge is additive and never
+    // rewrites a stored record.
+    const backup = await bridge.backupNow();
+    if (!backup.ok && !backup.unsupported && backup.error !== 'no-data') {
+      showToast(`${this.t('backup')}: ${backup.error || this.t('error')}`, 'error');
+      return;
+    }
+    const candidate = { ...this.data, trades: merged.trades };
+    try {
+      // A merge that the document cannot hold is refused before it is applied.
+      serializeData(candidate);
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+      return;
+    }
+    this.data.trades = merged.trades;
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t('tradeImportDone', {
+      added: this.localize(merged.added),
+      skipped: this.localize(merged.skipped)
+    }), 'success');
+    if (merged.rejected.length) {
+      showToast(this.t('tradeImportRejected', { n: this.localize(merged.rejected.length) }), 'error');
+    } else if (merged.danglingLinks) {
+      showToast(this.t('tradeImportDangling', { n: this.localize(merged.danglingLinks) }), 'error');
+    }
   }
 
   // ---------- post-trade outcome (P6-03 / TRD-03) ----------

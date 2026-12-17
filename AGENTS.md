@@ -571,3 +571,24 @@ python3 scripts/make_manifest.py --final
   fails if `docs/SEMANTIC_SEARCH_SPIKE_FA.md` drifts from the gate or the
   measured decision, so change both together. Re-run with
   `node --expose-gc scripts/semantic-search-benchmark.mjs`.
+- The trade journal's calendar links and interchange (P6-06 / TRD-06) are
+  additive: a trade entry may carry an optional `links` list of
+  `{ kind: 'event'|'task'|'note', id }` references (max 8, 200-character ids,
+  `updateTradeLinks` is the only writer and works on a decided record because a
+  link is a reference, not plan content), `schemaVersion` stays 3 and a document
+  without the key loads unchanged. A link whose target is gone is a
+  `validateData` warning (`trade-link-missing:…`), never a blocked startup.
+  `js/core/trade-interchange.js` is pure and owns the portable copy:
+  `serializeTradeJournal` writes `{ format: 'shavin-trade-journal', version: 1,
+  schemaVersion, appVersion, exportedAt, timeZone, count, trades }`,
+  `parseTradeJournal` refuses a wrong format, a newer format version or a newer
+  document schema whole and reports a damaged record in `rejected`, and
+  `mergeTradeJournal` merges by the stable record id so a second import adds
+  nothing and never rewrites a stored record. `serializeTradeJournalCsv` is a
+  readable copy only (RFC 4180 quoting, metadata in `#` lines), never an import
+  format. The 5 MB `TRADE_JOURNAL_MAX_BYTES` cap is reported with its limit.
+  No brokerage sync, no scheduled backup: P8-03 still owns the whole-document
+  backup/restore with attachments. Guarded by
+  `tests-js/trade-interchange.test.js` and
+  `tests-js/browser/trade-interchange.mjs`; docs live in
+  `docs/TRADE_INTERCHANGE_FA.md`.

@@ -26,7 +26,8 @@ import {
   TRADE_CHECKLIST_LABEL_MAX, TRADE_RULE_TEXT_MAX, TRADE_RULES_MAX,
   tradePlanStatus, tradeFieldLabelKey, tradeChecklistLabelKey,
   tradeStateLabelKey, sortedTradeEntries, tradeEntryCounts, tradeOutcomeStatus,
-  tradeOutcomeLabelKey, tradePnlUnitLabelKey, tradeAdherenceLabelKey, evaluateTradeRules
+  tradeOutcomeLabelKey, tradePnlUnitLabelKey, tradeAdherenceLabelKey, evaluateTradeRules,
+  tradeLinkLabelKey
 } from '../core/trade-journal.js';
 import {
   TRADE_REPORT_DEFINITIONS, TRADE_REPORT_LIMITATION_KEYS, TRADE_REPORT_REPEAT_MIN,
@@ -1734,11 +1735,67 @@ function tradeRulesMeta(state, entry) {
   ]);
 }
 
+// Shared references (P6-06 / TRD-06): the records of this plan's own day that
+// the user connected to it.  A row opens the target's own editor; a target that
+// is gone is shown as missing instead of disappearing from the list.
+function tradeLinksBlock(state, entry) {
+  const links = Array.isArray(entry.links) ? entry.links : [];
+  const readOnly = Boolean(state.tradeReadOnly);
+  const candidates = state.tradeLinkCandidates(entry)
+    .filter((candidate) => !links.some((link) => link.kind === candidate.kind && link.id === candidate.id));
+  const items = links.map((link) => {
+    const target = state.tradeLinkTarget(link);
+    const label = target ? target.label : state.t('tradeLinkMissing');
+    return h('li', {
+      class: 'trade-link-item',
+      dataset: { kind: link.kind, id: link.id, missing: String(!target) }
+    }, [
+      h('span', { class: 'trade-link-kind' }, state.t(tradeLinkLabelKey(link.kind) || 'tradeLinkNote')),
+      target
+        ? h('button', { type: 'button', class: 'text-btn trade-link-open', onclick: () => state.openTradeLink(link) }, label)
+        : h('span', { class: 'trade-link-missing' }, label),
+      readOnly ? null : h('button', {
+        type: 'button',
+        class: 'text-btn trade-link-remove',
+        'aria-label': `${state.t('tradeLinkRemove')}: ${label}`,
+        onclick: () => state.removeTradeLink(entry.id, link)
+      }, '×')
+    ]);
+  });
+  const picker = candidates.length && !readOnly
+    ? h('select', {
+      id: `tradeLinkPick-${entry.id}`,
+      class: 'trade-select trade-link-select',
+      'aria-label': state.t('tradeLinkPick'),
+      onchange: (event) => {
+        const value = event.target.value;
+        if (value) state.linkTradeRecord(entry.id, value);
+      }
+    }, [
+      h('option', { value: '' }, state.t('tradeLinkPick')),
+      ...candidates.map((candidate) => h('option', {
+        value: `${candidate.kind}:${candidate.id}`
+      }, `${state.t(tradeLinkLabelKey(candidate.kind) || 'tradeLinkNote')} · ${candidate.label}`))
+    ])
+    : null;
+  return h('div', { class: 'trade-links', dataset: { count: String(links.length) } }, [
+    h('span', { class: 'trade-links-title' }, state.t('tradeLinksTitle')),
+    links.length
+      ? h('ul', { class: 'trade-link-list' }, items)
+      : h('span', { class: 'trade-link-empty' }, state.t('tradeLinksEmpty')),
+    picker
+  ]);
+}
+
 function tradeRow(state, entry) {
   const setup = entry.setup.trim() || '—';
   const decided = entry.planDecidedAt
     ? h('span', { class: 'trade-row-decided' }, state.t('tradeDecidedAt', { when: state.formatDateTime(entry.planDecidedAt) }))
     : null;
+  const session = state.tradeSessionOptions().find((option) => option.id === (entry.sessionId || ''));
+  const sessionText = session
+    ? session.label
+    : (entry.sessionId ? state.t('tradeSessionMissing') : state.t('tradeSessionNone'));
   const outcome = tradeOutcomeStatus(entry);
   const action = entry.state === 'draft'
     ? h('button', {
@@ -1761,11 +1818,13 @@ function tradeRow(state, entry) {
       ]),
       h('div', { class: 'trade-row-meta' }, [
         h('span', {}, state.t('tradePlanDate', { date: state.formatDate(entry.date) })),
+        h('span', { class: 'trade-row-session' }, sessionText),
         h('span', {}, tradeRiskText(state, entry)),
         decided
       ]),
       tradeOutcomeMeta(state, entry),
-      tradeRulesMeta(state, entry)
+      tradeRulesMeta(state, entry),
+      tradeLinksBlock(state, entry)
     ]),
     action
   ]);
@@ -2026,6 +2085,42 @@ function tradeReportSection(state) {
   ]);
 }
 
+// Interchange (P6-06 / TRD-06): the JSON file is the restore format and the
+// CSV file is a readable copy.  Both are written by the user to a file they
+// choose; nothing leaves the machine and there is no scheduled backup here.
+function tradeTransferSection(state) {
+  const hasEntries = Array.isArray(state.data.trades) && state.data.trades.length > 0;
+  const readOnly = Boolean(state.tradeReadOnly);
+  return h('section', { class: 'trade-transfer', 'aria-labelledby': 'tradeTransferTitle' }, [
+    h('h3', { id: 'tradeTransferTitle' }, state.t('tradeTransferTitle')),
+    h('p', { class: 'trade-transfer-intro' }, state.t('tradeTransferIntro')),
+    h('div', { class: 'trade-transfer-actions' }, [
+      h('button', {
+        id: 'tradeExportJson',
+        type: 'button',
+        class: 'subtle-btn',
+        disabled: !hasEntries,
+        onclick: () => state.exportTradeJournal()
+      }, state.t('tradeExportJson')),
+      h('button', {
+        id: 'tradeExportCsv',
+        type: 'button',
+        class: 'subtle-btn',
+        disabled: !hasEntries,
+        onclick: () => state.exportTradeJournalCsv()
+      }, state.t('tradeExportCsv')),
+      h('button', {
+        id: 'tradeImportJson',
+        type: 'button',
+        class: 'subtle-btn',
+        disabled: readOnly,
+        onclick: () => state.importTradeJournal()
+      }, state.t('tradeImportJson'))
+    ]),
+    h('p', { class: 'trade-transfer-note', id: 'tradeTransferNote' }, state.t('tradeTransferNote'))
+  ]);
+}
+
 export function renderTrades(state) {
   const counts = tradeEntryCounts(state.data.trades);
   const list = sortedTradeEntries(state.data.trades);
@@ -2049,6 +2144,7 @@ export function renderTrades(state) {
       h('h2', { class: 'trade-title-head' }, state.t('tradesTitle')),
       h('p', { class: 'trade-intro' }, state.t('tradesIntro'))
     ]),
+    tradeTransferSection(state),
     tradeReportSection(state),
     tradeForm(state),
     tradeTemplateSection(state),
