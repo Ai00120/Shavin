@@ -71,7 +71,11 @@ const GOLDEN = [
 
 for (const file of GOLDEN) {
   test(`golden round-trip keeps the declared subset (${file})`, () => {
-    const first = parseICS(read(file), { defaultTimeZone: REFERENCE_ZONE });
+    const source = read(file);
+    // The fixtures keep RFC 5545 CRLF endings (`.gitattributes` marks them
+    // `-text`), so the parser is exercised on the real byte shape.
+    assert.ok(source.includes('\r\n'), 'the fixture must use CRLF');
+    const first = parseICS(source, { defaultTimeZone: REFERENCE_ZONE });
     assert.deepEqual(first.errors, []);
     assert.ok(first.events.length > 0, 'the fixture must import at least one event');
 
