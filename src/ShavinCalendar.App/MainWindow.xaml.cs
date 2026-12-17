@@ -29,8 +29,15 @@ public partial class MainWindow : Window
     private const int DockSizeSmall = 76;
     private const int DockSizeMedium = 88;
     private const int DockSizeLarge = 100;
-    private const int PopupWidth = 400;
-    private const int PopupHeight = 650;
+    // Native popup sizes in DIPs.  The same three steps are declared in
+    // js/core/appearance.js (POPUP_SIZES) and tests-js/appearance.test.js
+    // compares both declarations, so change them together.
+    private const int PopupWidthSmall = 360;
+    private const int PopupHeightSmall = 600;
+    private const int PopupWidthMedium = 400;
+    private const int PopupHeightMedium = 650;
+    private const int PopupWidthLarge = 460;
+    private const int PopupHeightLarge = 720;
     private const int FullWidth = 1100;
     private const int FullHeight = 780;
     private const int FullMinWidth = 900;
@@ -82,6 +89,13 @@ public partial class MainWindow : Window
     private bool _settingMode;
     private DispatcherTimer? _dockSaveTimer;
     private int _dockSize = DockSizeMedium;
+    // The UI owns the persisted popup scale; the host only applies the matching
+    // window box.  An unknown value falls back to the medium default.
+    private int _popupWidth = PopupWidthMedium;
+    private int _popupHeight = PopupHeightMedium;
+    // Window transparency (P7-01).  The UI owns the persisted percent and the
+    // high-contrast rule; the host only clamps it to the readability floor.
+    private double _windowOpacity = 1;
     // Persisted by the UI (preferences.dockSnapDistance) and sent on load and on
     // every settings change; 0 disables edge snapping.
     private int _dockSnapDistance = DockSnap.DefaultDistance;
@@ -815,6 +829,12 @@ public partial class MainWindow : Window
                 case "dockSize":
                     ApplyDockSize(GetString(message.Root, "size"));
                     break;
+                case "popupSize":
+                    ApplyPopupSize(GetString(message.Root, "size"));
+                    break;
+                case "opacity":
+                    ApplyWindowOpacity(GetInt(message.Root, "value"));
+                    break;
                 case "dockSnap":
                     ApplyDockSnapDistance(GetInt(message.Root, "distance"));
                     break;
@@ -1297,7 +1317,7 @@ public partial class MainWindow : Window
 
         var placement = next switch
         {
-            "popup" => DockGeometry.PlacePopup(dockLeftPx, dockTopPx, _dockSize, PopupWidth, PopupHeight, area),
+            "popup" => DockGeometry.PlacePopup(dockLeftPx, dockTopPx, _dockSize, _popupWidth, _popupHeight, area),
             "full" => DockGeometry.PlaceFull(FullWidth, FullHeight, FullMinWidth, FullMinHeight, area),
             _ => DockGeometry.PlaceDock(dockLeftPx, dockTopPx, _dockSize, area, DockSnap.EdgeMargin)
         };
@@ -1341,6 +1361,37 @@ public partial class MainWindow : Window
         AppLog.Info($"Mode changed. Mode={next}; Size={Width}x{Height}; Activated={activate}");
     }
 
+    // The UI owns the persisted popup scale; the host only applies the matching
+    // window box and re-places an open popup so the change is visible at once.
+    private void ApplyPopupSize(string? size)
+    {
+        var (width, height) = size switch
+        {
+            "small" => (PopupWidthSmall, PopupHeightSmall),
+            "large" => (PopupWidthLarge, PopupHeightLarge),
+            _ => (PopupWidthMedium, PopupHeightMedium)
+        };
+        if (width == _popupWidth && height == _popupHeight) return;
+        _popupWidth = width;
+        _popupHeight = height;
+        AppLog.Info($"Popup size changed. Width={_popupWidth}; Height={_popupHeight}");
+        if (_mode == "popup" && IsLoaded) SetMode("popup", force: true);
+    }
+
+    // Window transparency: the UI persists whole percent and already applies
+    // the high-contrast rule, so the host only enforces the 60% readability
+    // floor and the fully opaque ceiling.
+    private void ApplyWindowOpacity(int? percent)
+    {
+        if (percent is null) return;
+        var next = Math.Clamp(percent.Value, 60, 100) / 100.0;
+        if (Math.Abs(next - _windowOpacity) < 0.001) return;
+        _windowOpacity = next;
+        BeginAnimation(OpacityProperty, null);
+        Opacity = _windowOpacity;
+        AppLog.Info($"Window opacity changed. Opacity={_windowOpacity:0.00}");
+    }
+
     // The UI owns the persisted dock scale; the host only applies the matching
     // window size. An unknown value falls back to the medium default.
     private void ApplyDockSize(string? size)
@@ -1380,10 +1431,10 @@ public partial class MainWindow : Window
         if (mode == "dock")
         {
             BeginAnimation(OpacityProperty, null);
-            Opacity = 1;
+            Opacity = _windowOpacity;
             return;
         }
-        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130))
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, _windowOpacity, TimeSpan.FromMilliseconds(130))
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
         });

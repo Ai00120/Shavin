@@ -236,6 +236,19 @@ export const bridge = {
   dockSize(size) {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'dockSize', size });
   },
+  // The popup is a native window, so its size is host-owned like the dock's.
+  // The browser fallback records the choice on the body for the preview.
+  popupSize(size) {
+    document.body.dataset.popupSize = size;
+    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'popupSize', size });
+  },
+  // Window transparency is applied by the host.  The browser fallback mirrors
+  // it on the app surfaces only, so an open modal stays fully readable.
+  opacity(percent) {
+    const value = Math.min(100, Math.max(60, Number(percent) || 100));
+    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'opacity', value });
+    else document.getElementById('app').style.opacity = String(value / 100);
+  },
   // The host clamps the distance; the UI only persists and forwards it.
   dockSnap(distance) {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'dockSnap', distance });

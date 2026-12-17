@@ -57,7 +57,9 @@ test('out-of-range values are replaced key by key without touching the valid key
   assert.deepEqual(preferences.weekendDays, [5], 'weekend days outside 0..6 are dropped');
   assert.equal(preferences.holidayCountry, 'IR', 'a country code longer than two letters is rejected');
   assert.deepEqual(preferences.holidayCategories, { official: false, observance: true, religious: true }, 'missing categories default to true');
-  assert.equal(preferences.accent, '#5b8cff');
+  // The accent default is now "follow the theme" (''), so a damaged colour
+  // cannot repaint the UI and a document keeps the accent its theme ships.
+  assert.equal(preferences.accent, '');
   // Valid values in the same block are kept, so one bad key does not reset the rest.
   assert.equal(preferences.weekNumbers, true);
   assert.equal(preferences.showHolidays, false);
