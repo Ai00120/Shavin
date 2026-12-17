@@ -16,6 +16,7 @@ import {
 } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
 import { openInboxAttachmentsDialog } from './attachments.js';
+import { openTradeOutcomeDialog } from './trade-outcome.js';
 import { openCaptureReview } from './capture-review.js';
 import { openSettings } from './settings.js';
 import {
@@ -52,7 +53,7 @@ import {
   skipTradePlan as skipTradePlanEntry, tradePlanStatus, sortedTradeEntries, normalizeTradeTemplate,
   defaultTradeTemplate, tradeFieldLabelKey, TRADE_FIELDS, TRADE_RISK_MODES, TRADE_RISK_MAX,
   TRADE_SETUP_MAX, TRADE_TEXT_MAX, TRADE_CHECKLIST_MAX_ITEMS, TRADE_CHECKLIST_LABEL_MAX,
-  TRADE_ENTRIES_MAX
+  TRADE_ENTRIES_MAX, recordTradeOutcome as recordTradeOutcomeEntry
 } from '../core/trade-journal.js';
 import { HOTKEY_DEFAULT_GESTURE, hotkeyStatusMessageKey, hotkeyStatusOk } from '../core/hotkey.js';
 import { isoToJalali, jalaliDateKey, parseJalaliDateKey, jalaliToISO } from '../core/jalali.js';
@@ -2514,6 +2515,39 @@ export class ShavinApp {
     this.refresh();
     showToast(this.t('tradeSkipped'), 'success');
     return true;
+  }
+
+  // ---------- post-trade outcome (P6-03 / TRD-03) ----------
+  openTradeOutcome(id) {
+    const entry = (Array.isArray(this.data.trades) ? this.data.trades : []).find((item) => item?.id === id);
+    if (!entry || entry.state !== 'approved') return null;
+    return openTradeOutcomeDialog(this, entry);
+  }
+
+  // The dialog collects the patch and this method is the only writer: the core
+  // proves the pre-trade plan is unchanged before the record is replaced.
+  saveTradeOutcome(id, patch) {
+    if (this._readOnlyReason) {
+      showToast(this.t('tradeReadOnly'), 'error');
+      return null;
+    }
+    const index = this.data.trades.findIndex((item) => item?.id === id);
+    if (index < 0) return null;
+    let next;
+    try {
+      next = recordTradeOutcomeEntry(this.data.trades[index], patch, { now: new Date().toISOString() });
+    } catch (error) {
+      const key = error?.code === 'trade-not-approved'
+        ? 'tradeOutcomeNeedsPlan'
+        : error instanceof RangeError ? 'tradeTextTooLong' : 'tradeOutcomeSaveFailed';
+      showToast(this.t(key), 'error');
+      return null;
+    }
+    this.data.trades[index] = next;
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t('tradeOutcomeSaved'), 'success');
+    return next;
   }
 
   // Editing the template never rewrites a decided plan: a draft follows the
