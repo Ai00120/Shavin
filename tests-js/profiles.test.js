@@ -454,5 +454,6 @@ test('the settings surface wires every profile action to the controller', () => 
   assert.match(app, /async importProfile\(\)/, 'the controller imports a file');
   assert.match(app, /async exportProfileById\(id\)/, 'the controller exports a file');
   // The write path is the one validated preference update, never a record edit.
-  assert.match(app, /const result = switchProfile\(this\.data\.preferences, id\);\n    this\.updatePrefs\(result\.preferences\);/);
+  // `\s+` keeps the assertion valid when the checkout uses CRLF.
+  assert.match(app, /const result = switchProfile\(this\.data\.preferences, id\);\s+this\.updatePrefs\(result\.preferences\);/);
 });
