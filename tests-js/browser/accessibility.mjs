@@ -120,7 +120,7 @@ await page.screenshot({ path: path.join(SHOTS, 'accessibility-popup-fa.png') });
 
 await page.locator('#popupFull').click();
 await page.waitForSelector('#fullView:not(.hidden)');
-for (const view of ['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus', 'review', 'trades', 'search']) {
+for (const view of ['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus', 'review', 'reports', 'trades', 'search']) {
   await app((mode) => window.ShavinApp.setView(mode), view);
   scans[`full-${view}`] = await scan(`full-${view}`);
 }

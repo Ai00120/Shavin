@@ -12,7 +12,7 @@ import {
 import {
   renderMonth, renderWeek, renderDay, renderYear, renderAgenda, renderNowNext, renderInbox,
   renderActivity, renderActivityResults, activitySummaryText, renderFocus, focusClockText,
-  renderReview, renderTrades
+  renderReview, renderReports, renderTrades
 } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
 import { renderSearch, renderSearchResults, searchSummaryText } from './search.js';
@@ -66,6 +66,9 @@ import {
 import {
   TRADE_REPORT_PERIODS, TRADE_REPORT_DEFAULT_PERIOD, buildTradeReport
 } from '../core/trade-report.js';
+import {
+  buildPersonalReport, reportRange, REPORT_PERIODS, REPORT_DEFAULT_PERIOD
+} from '../core/reports.js';
 import {
   createTradeEntry, updateTradeEntry, applyTradeTemplate, approveTradePlan as approveTradePlanEntry,
   skipTradePlan as skipTradePlanEntry, tradePlanStatus, sortedTradeEntries, normalizeTradeTemplate,
@@ -175,6 +178,11 @@ export class ShavinApp {
     // The trade report period is view state: it is not a preference and it is
     // never written to the document.
     this._tradeReportPeriod = TRADE_REPORT_DEFAULT_PERIOD;
+    // The personal report (P7-05) is a query over the document: its period,
+    // anchor and expanded drill panels are session view state, never stored.
+    this._reportPeriod = REPORT_DEFAULT_PERIOD;
+    this._reportAnchor = this.todayISO;
+    this._reportDrill = new Set();
     this._inboxShowDeleted = false;
     // Activity memory (P3-04): the page is derived from the document, so its
     // controls live in memory only — no preference key, no document field and
@@ -497,7 +505,7 @@ export class ShavinApp {
   }
 
   setView(mode) {
-    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus', 'review', 'trades', 'search'].includes(mode)) return;
+    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus', 'review', 'reports', 'trades', 'search'].includes(mode)) return;
     this.viewMode = mode;
     if (mode === 'week' || mode === 'day') this.syncViewToSelection();
     this.refresh();
@@ -507,6 +515,7 @@ export class ShavinApp {
     this.todayISO = this.localTodayISO();
     this.selectedISO = this.todayISO;
     this._reviewAnchor = this.todayISO;
+    this._reportAnchor = this.todayISO;
     this.syncViewToSelection();
     this.refresh();
   }
@@ -521,6 +530,10 @@ export class ShavinApp {
     if (this.viewMode === 'search') return;
     if (this.viewMode === 'review') {
       this.navigateReview(delta);
+      return;
+    }
+    if (this.viewMode === 'reports') {
+      this.navigateReport(delta);
       return;
     }
     if (this.viewMode === 'history') {
@@ -3260,6 +3273,112 @@ export class ShavinApp {
     return next;
   }
 
+  // ---------- personal cross-module report (P7-05 / RPT-01) ----------
+  // The report is a query over the shared document.  Its period, anchor and
+  // expanded drill panels are session view state, never a preference, and the
+  // page never writes: a drill row only hands the stored record to the editor
+  // that already owns it.
+  get reportPeriod() {
+    return this._reportPeriod;
+  }
+
+  get reportAnchor() {
+    return this._reportAnchor;
+  }
+
+  reportModel() {
+    return buildPersonalReport({
+      period: this._reportPeriod,
+      anchorISO: this._reportAnchor,
+      now: new Date(),
+      timeZoneId: this.prefs.timeZoneId,
+      weekStartsOn: this.weekStartsOn,
+      calendar: this.prefs.primaryCalendar,
+      calendarOptions: { provider: this.prefs.hijriProvider, adjust: this.prefs.hijriAdjust },
+      events: this.data.events,
+      tasks: this.data.tasks,
+      focus: this.data.focus,
+      trades: this.data.trades
+    });
+  }
+
+  setReportPeriod(period) {
+    if (!REPORT_PERIODS.includes(period) || period === this._reportPeriod) return;
+    this._reportPeriod = period;
+    this._reportDrill.clear();
+    this.refresh();
+    document.querySelector(`.report-period-btn[data-period="${period}"]`)?.focus();
+  }
+
+  navigateReport(delta) {
+    if (this._reportPeriod === 'month') {
+      // A month is a calendar month, so a step is the neighbouring month, not
+      // a fixed number of days.
+      const range = reportRange({
+        period: 'month',
+        anchorISO: this._reportAnchor,
+        timeZoneId: this.prefs.timeZoneId,
+        calendar: this.prefs.primaryCalendar,
+        calendarOptions: { provider: this.prefs.hijriProvider, adjust: this.prefs.hijriAdjust }
+      });
+      this._reportAnchor = delta > 0 ? addDaysToISO(range.to, 1) : addDaysToISO(range.from, -1);
+    } else {
+      this._reportAnchor = addDaysToISO(this._reportAnchor, delta * (this._reportPeriod === 'week' ? 7 : 1));
+    }
+    this._reportDrill.clear();
+    this.refresh();
+  }
+
+  reportToday() {
+    this._reportAnchor = this.localTodayISO();
+    this._reportDrill.clear();
+    this.refresh();
+    byId('reportToday')?.focus();
+  }
+
+  reportDrillOpen(metricId) {
+    return this._reportDrill.has(metricId);
+  }
+
+  toggleReportDrill(metricId) {
+    if (this._reportDrill.has(metricId)) this._reportDrill.delete(metricId);
+    else this._reportDrill.add(metricId);
+    this.refresh();
+    document.querySelector(`.report-drill-toggle[data-drill-metric="${CSS.escape(String(metricId))}"]`)?.focus();
+  }
+
+  // A drill row is only a reference: opening it hands the stored record to the
+  // editor that already owns it.  No write happens here.
+  openReportSource(item) {
+    const kind = item?.kind;
+    const id = item?.id;
+    if (kind === 'event') {
+      const event = this.data.events.find((entry) => entry?.id === id);
+      if (event) {
+        this.openEvent(event, null);
+        return;
+      }
+    } else if (kind === 'task') {
+      const task = this.data.tasks.find((entry) => entry?.id === id);
+      if (task) {
+        this.openTask(task);
+        return;
+      }
+    } else if (kind === 'focus') {
+      this.setView('focus');
+      return;
+    } else if (kind === 'trade') {
+      const trade = (Array.isArray(this.data.trades) ? this.data.trades : []).find((entry) => entry?.id === id);
+      if (trade) {
+        this.setView('trades');
+        if (trade.state === 'draft') this.editTradeDraft(id);
+        else this.openTradeOutcome(id);
+        return;
+      }
+    }
+    showToast(this.t('reportSourceMissing'), 'error');
+  }
+
   // ---------- behaviour and adherence report (P6-05 / TRD-05) ----------
   // The report is a query over the records the page already owns.  It writes
   // nothing, stores nothing and interprets nothing: it counts what the user
@@ -3706,6 +3825,7 @@ export class ShavinApp {
     else if (this.viewMode === 'history') content = renderActivity(this);
     else if (this.viewMode === 'focus') content = renderFocus(this);
     else if (this.viewMode === 'review') content = renderReview(this);
+    else if (this.viewMode === 'reports') content = renderReports(this);
     else if (this.viewMode === 'trades') content = renderTrades(this);
     else if (this.viewMode === 'search') content = renderSearch(this);
     else content = renderAgenda(this);
@@ -3728,7 +3848,9 @@ export class ShavinApp {
                   ? this.t('focus')
                   : this.viewMode === 'review'
                     ? this.t('review')
-                    : this.viewMode === 'trades'
+                    : this.viewMode === 'reports'
+                      ? this.t('reports')
+                      : this.viewMode === 'trades'
                       ? this.t('trades')
                       : this.viewMode === 'search'
                         ? this.t('search')

@@ -585,6 +585,34 @@ python3 scripts/make_manifest.py --final
   never summed. The period (`all|30d|90d|365d`) is session view state, never a
   preference. Guarded by `tests-js/trade-report.test.js` and
   `tests-js/browser/trade-report.mjs`; docs live in `docs/TRADE_REPORT_FA.md`.
+- The personal period report (P7-05 / RPT-01, CAL-08, TRD-05) is a derived
+  query over the shared document, never a store: `js/core/reports.js` is pure
+  (no DOM, network, storage or logging), writes nothing and adds no document key
+  (`schemaVersion` stays 3). `buildPersonalReport({ period, anchorISO, now,
+  timeZoneId, weekStartsOn, calendar, events, tasks, focus, trades })` returns
+  one model with `range`, `groups`, `definitions`, `limitations` and 12 metrics
+  (`events`, `eventMinutes`, `busyDays`, `tasksCompleted`, `taskCompletionRate`,
+  `tasksOpen`, `tasksOverdue`, `focusSessions`, `focusMinutes`, `tradePlans`,
+  `tradeApproved`, `tradeAdherence`). Every metric carries its own `labelKey`,
+  `definitionKey`, `source`, `scope` (`period|current`), `unit`
+  (`count|minutes|percent`), `range`, `sampleSize`, `state`
+  (`ok|empty|low-sample|no-data`), `available`/`reason` and a bounded `drill`
+  list of `{ kind, id }` references (max 200, `drillTotal`/`drillTruncated`
+  reported). A source that was not supplied is `available: false` with
+  `value: null` (never zero), an empty period is a real zero with `state:
+  empty`, and a rate with a zero denominator is `value: null` with
+  `state: no-data`; `REPORT_LOW_SAMPLE` is 5. `reportRange` builds the half-open
+  range from `wallTimeToInstant`, so a DST day is 23/25 hours and a week is
+  seven dates with the stored `firstDayOfWeek`; a month is the active
+  `primaryCalendar` month. Trade rows are counted by plan date, adherence uses
+  only approved trades with a recorded level (the rest stay `unknown`), and no
+  forecast, signal, score or recommendation field exists (ADR-010). The page
+  `viewMode = 'reports'` (tab `data-view="reports"`) renders one card per metric
+  with its definition, source and sample size, a warning for an empty or
+  small sample, and a drill panel that hands the stored record to its own
+  editor; period, anchor and open panels are session view state, never a
+  preference. Guarded by `tests-js/reports.test.js` and
+  `tests-js/browser/reports.mjs`; docs live in `docs/REPORTS_FA.md`.
 - The daily/weekly review (P5-06) is a derived query, not a store:
   `viewMode = 'review'` (tab `data-view="review"`) and the pure
   `js/core/review.js` turn the persisted tasks, notes and focus sessions into
