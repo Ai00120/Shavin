@@ -15,7 +15,7 @@ import { CAPACITY_DEFAULTS, normalizeCapacityParams } from './day-capacity.js';
 // Pre-trade plans (P6-02) are an additive, optional document section plus an
 // additive preference key, so the document stays schema v3.
 import {
-  normalizeTradeEntry, normalizeTradeTemplate, defaultTradeTemplate,
+  normalizeTradeEntry, normalizeTradeTemplate, defaultTradeTemplate, tradePostTradeErrors,
   TRADE_ENTRIES_MAX, TRADE_RISK_MODES, TRADE_STATES
 } from './trade-journal.js';
 // Reminder policy (P5-03): the repeat stop policy and the quiet hours window
@@ -683,6 +683,9 @@ export function validateData(data) {
         if ((entry?.state === 'approved' || entry?.state === 'skipped') && typeof entry?.planDecidedAt !== 'string') {
           errors.push(`trades[${index}].planDecidedAt`);
         }
+        // The post-trade part is additive and optional; when present it must be
+        // one the page can render, including its attachment references.
+        errors.push(...tradePostTradeErrors(entry?.postTrade, `trades[${index}].postTrade`));
       });
     }
   }

@@ -450,6 +450,25 @@ python3 scripts/make_manifest.py --final
   read-only on a read-only document. Guarded by
   `tests-js/trade-journal.test.js`, `tests-js/browser/trades.mjs` and the Core
   `DataShapeValidator` tests; docs live in `docs/TRADE_JOURNAL_FA.md`.
+- The post-trade record (P6-03 / TRD-03) is the additive, optional `postTrade`
+  object on the same approved entry (no new section, `schemaVersion` stays 3, no
+  migration, and an untouched outcome is omitted so an older record keeps its
+  exact shape). `recordTradeOutcome` in `js/core/trade-journal.js` is the only
+  writer: it refuses anything but `state: 'approved'` (`trade-not-approved`),
+  accepts only `TRADE_POST_TRADE_KEYS`, and proves every pre-trade key
+  (`setup`/`rationale`/`invalidation`/`plannedRisk`/`requiredFields`/`checklist`/
+  `state`/`date`/`sessionId`/`planDecidedAt`/`createdAt`) unchanged before it
+  returns, so a completion can never drop the original checklist ticks. P/L is
+  always stored with an explicit `pnl.unit` (`percent|amount|pip|r`); a negative
+  value is a loss, a percentage is not capped, and an unusable figure is "not
+  recorded" instead of a guess. The chart is `chartAttachmentId`, a reference to
+  one `image` entry of the same `attachments` list (ADR-009 metadata only, no
+  path), so a missing/changed copy is reported and can be re-picked while the
+  managed local copy stays. `js/ui/trade-outcome.js` is the dialog (the plan is
+  read-only there, `createAttachmentSection` gained `setValue` for the chart
+  picker) and `tradeOutcomeStatus` feeds the row summary. Guarded by
+  `tests-js/trade-journal.test.js`, `tests-js/browser/trade-outcome.mjs` and
+  `tests-js/browser/trades.mjs`; docs live in `docs/TRADE_JOURNAL_FA.md`.
 - The daily/weekly review (P5-06) is a derived query, not a store:
   `viewMode = 'review'` (tab `data-view="review"`) and the pure
   `js/core/review.js` turn the persisted tasks, notes and focus sessions into

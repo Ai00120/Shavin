@@ -774,3 +774,21 @@ body[data-theme="light"] .trade-form,body[data-theme="light"] .trade-template,bo
 .trade-badge-approved{color:var(--accent);border-color:var(--accent)}
 .trade-badge-skipped{color:var(--orange);border-color:var(--orange)}
 .trade-row-edit{flex:none}
+/* post-trade outcome (P6-03 / TRD-03) */
+.trade-row-outcome{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:9.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.trade-badge-outcome{color:var(--text);border-color:var(--line)}
+.trade-row-chart{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trade-row-outcome-open{flex:none}
+.trade-outcome-dialog{display:flex;flex-direction:column;gap:8px}
+.trade-outcome-intro{margin:0;font-size:10.5px;line-height:1.8}
+.trade-outcome-plan{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:11px;border:1px solid var(--line);background:var(--surface)}
+.trade-outcome-plan h4{margin:0;font-size:10px;font-weight:600;color:var(--muted)}
+.trade-outcome-setup{margin:0;font-size:11.5px;font-weight:600;overflow-wrap:anywhere}
+.trade-outcome-facts{list-style:none;margin:0;padding:0;display:flex;gap:10px;flex-wrap:wrap;font-size:9.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.trade-chart{display:flex;flex-direction:column;gap:5px}
+.trade-chart-chip{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:6px 9px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:10.5px}
+.trade-chart-chip:empty{display:none}
+.trade-chart-actions{display:flex;gap:8px;flex-wrap:wrap}
+.trade-chart-empty{margin:0;font-size:10px}
+.trade-outcome-error{margin:0;font-size:10.5px;color:var(--orange)}
+textarea.trade-input{min-height:64px;resize:vertical;font-family:inherit}

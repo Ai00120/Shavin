@@ -11,11 +11,17 @@ import {
   TRADE_FIELDS, TRADE_STATES, TRADE_RISK_MODES, TRADE_TEXT_MAX, TRADE_SETUP_MAX,
   TRADE_CHECKLIST_MAX_ITEMS, TRADE_ENTRIES_MAX, TRADE_DEFAULT_CHECKLIST_KEYS,
   TRADE_FIELD_LABEL_KEYS, TRADE_STATE_LABEL_KEYS,
+  TRADE_PNL_UNITS, TRADE_OUTCOMES, TRADE_ADHERENCE_LEVELS, TRADE_POST_TRADE_TEXT_MAX,
+  TRADE_OUTCOME_LABEL_KEYS, TRADE_PNL_UNIT_LABEL_KEYS, TRADE_ADHERENCE_LABEL_KEYS,
   defaultTradeTemplate, normalizeTradeTemplate, normalizeTradeEntry, createTradeEntry,
   updateTradeEntry, applyTradeTemplate, approveTradePlan, skipTradePlan, tradePlanStatus,
   sortedTradeEntries, tradeEntryCounts, isTradeDecided, tradeStateLabelKey, tradeFieldLabelKey,
-  tradeChecklistLabelKey
+  tradeChecklistLabelKey, recordTradeOutcome, tradeOutcomeStatus, tradePostTradeErrors,
+  isTradePostTradeEditable, tradeOutcomeLabelKey, tradePnlUnitLabelKey, tradeAdherenceLabelKey
 } from '../src/ShavinCalendar.App/Web/js/core/trade-journal.js';
+import {
+  attachmentState, attachmentStateMap
+} from '../src/ShavinCalendar.App/Web/js/core/attachments.js';
 import {
   SCHEMA_VERSION, createDefaultData, upgradeData, validateData, serializeData,
   parseDataJson, importDocument, mergeEvents, normalizePreferences, describePreferenceIssues
@@ -325,7 +331,18 @@ test('every label key exists in both locales and no string recommends a directio
     'tradeTemplateAddPlaceholder', 'tradeTemplateAdd', 'tradeTemplateRemove', 'tradeTemplateItemLabel',
     'tradeTemplateItemRequired', 'tradeTemplateEmptyLabel', 'tradeTemplateSaved', 'tradeListTitle',
     'tradeListEmpty', 'tradeListCount', 'tradePlanDate', 'tradeDecidedAt', 'tradeEditDraft',
-    'tradeNoRisk', 'tradeRiskLabel'
+    'tradeNoRisk', 'tradeRiskLabel',
+    ...Object.values(TRADE_OUTCOME_LABEL_KEYS),
+    ...Object.values(TRADE_PNL_UNIT_LABEL_KEYS),
+    ...Object.values(TRADE_ADHERENCE_LABEL_KEYS),
+    'tradeOutcomeTitle', 'tradeOutcomeIntro', 'tradeOutcomePlanSummary', 'tradeOutcomePlanRisk',
+    'tradeOutcomeChecklist', 'tradeOutcomeResult', 'tradeOutcomeNone', 'tradePnl', 'tradePnlValue',
+    'tradePnlNone', 'tradePnlLabel', 'tradePnlInvalid', 'tradeExitReason', 'tradeExitReasonHint',
+    'tradeAdherence', 'tradeOutcomeAdherence', 'tradeLessons', 'tradeLessonsHint', 'tradeChart',
+    'tradeChartAdd', 'tradeChartReplace', 'tradeChartRemove', 'tradeChartNone', 'tradeChartAttached',
+    'tradeChartStoredHint', 'tradeOutcomeSave', 'tradeOutcomeSaved', 'tradeOutcomeSaveFailed',
+    'tradeOutcomeRecorded', 'tradeOutcomeOpen', 'tradeOutcomeEdit', 'tradeOutcomeNoPnl',
+    'tradeOutcomeAttachmentCount', 'tradeOutcomeNeedsPlan'
   ];
   for (const key of keys) {
     assert.equal(typeof STRINGS.fa[key], 'string', `fa.${key}`);
@@ -340,4 +357,255 @@ test('every label key exists in both locales and no string recommends a directio
       assert.equal(value.toLowerCase().includes(term.toLowerCase()), false, `${name} does not say "${term}"`);
     }
   }
+});
+
+// ---------- post-trade outcome (P6-03 / TRD-03) ----------
+
+function approvedPlan() {
+  return approveTradePlan(completeDraft(), { now: LATER });
+}
+
+const CHART_SHA = 'a'.repeat(64);
+const CHART_STORE_ID = `att_${'c'.repeat(32)}`;
+
+function chartAttachment(overrides = {}) {
+  return {
+    id: 'att_chart',
+    type: 'image',
+    name: 'نمودار ورود.png',
+    storedId: CHART_STORE_ID,
+    extension: '.png',
+    mime: 'image/png',
+    sizeBytes: 2048,
+    sha256: CHART_SHA,
+    url: null,
+    addedAt: '2026-12-16T11:00:00.000Z',
+    ...overrides
+  };
+}
+
+test('a recorded outcome sits on the approved record and leaves the pre-trade plan untouched', () => {
+  const approved = approvedPlan();
+  const before = clone(approved);
+  const recorded = recordTradeOutcome(approved, {
+    outcome: 'win',
+    pnl: { unit: 'r', value: 2.5 },
+    exitReason: 'به سقف مقاومت رسید و حجم فروکش کرد.',
+    adherence: 'full',
+    lessons: 'حد ضرر را دیر جابه‌جا کردم.'
+  }, { now: '2026-12-16T12:00:00.000Z' });
+
+  assert.equal(recorded.id, approved.id, 'the outcome is written on the same record');
+  assert.equal(recorded.state, 'approved', 'the plan decision is not re-decided');
+  assert.equal(recorded.planDecidedAt, approved.planDecidedAt);
+  for (const key of ['setup', 'rationale', 'invalidation', 'plannedRisk', 'requiredFields',
+    'checklist', 'date', 'sessionId', 'createdAt']) {
+    assert.deepEqual(recorded[key], before[key], `${key} is unchanged by the post-trade record`);
+  }
+  assert.deepEqual(recorded.postTrade.pnl, { unit: 'r', value: 2.5 });
+  assert.equal(recorded.postTrade.outcome, 'win');
+  assert.equal(recorded.postTrade.adherence, 'full');
+  assert.equal(recorded.postTrade.exitReason, 'به سقف مقاومت رسید و حجم فروکش کرد.');
+  assert.equal(recorded.postTrade.lessons, 'حد ضرر را دیر جابه‌جا کردم.');
+  assert.equal(recorded.postTrade.closedAt, '2026-12-16T12:00:00.000Z');
+
+  // A later edit keeps the first moment and everything else the user wrote.
+  const edited = recordTradeOutcome(recorded, { lessons: 'آموخته‌ی دوم' },
+    { now: '2026-12-16T13:00:00.000Z' });
+  assert.equal(edited.postTrade.closedAt, recorded.postTrade.closedAt, 'the closing moment is stamped once');
+  assert.equal(edited.postTrade.exitReason, recorded.postTrade.exitReason);
+  assert.equal(edited.postTrade.lessons, 'آموخته‌ی دوم');
+  assert.deepEqual(edited.checklist, before.checklist, 'the original checklist is never dropped');
+
+  const status = tradeOutcomeStatus(edited);
+  assert.equal(status.recorded, true);
+  assert.equal(status.editable, true);
+  assert.equal(status.hasPnl, true);
+  assert.equal(status.outcome, 'win');
+  assert.equal(tradeOutcomeStatus(approved).recorded, false);
+
+  // A patch wrapped in `{ postTrade }` is unwrapped, so a caller cannot lose
+  // the outcome by wrapping it once too often.
+  const wrapped = recordTradeOutcome(approved, { postTrade: { outcome: 'loss' } }, { now: LATER });
+  assert.equal(wrapped.postTrade.outcome, 'loss');
+  assert.equal(wrapped.postTrade.pnl.value, null);
+});
+
+test('an outcome is refused for a draft or an abandoned plan', () => {
+  const draft = completeDraft();
+  assert.throws(() => recordTradeOutcome(draft, { outcome: 'win' }), (error) => {
+    assert.equal(error.code, 'trade-not-approved');
+    return true;
+  });
+  const skipped = skipTradePlan(createTradeEntry({ date: '2026-12-16' }, { now: NOW }), { now: LATER });
+  assert.throws(() => recordTradeOutcome(skipped, { outcome: 'loss' }), (error) => {
+    assert.equal(error.code, 'trade-not-approved');
+    return true;
+  });
+  assert.equal(isTradePostTradeEditable(draft), false);
+  assert.equal(isTradePostTradeEditable(skipped), false);
+  assert.equal(isTradePostTradeEditable(approvedPlan()), true);
+});
+
+test('profit/loss is stored with an explicit unit and is never guessed', () => {
+  const approved = approvedPlan();
+  const loss = recordTradeOutcome(approved, { pnl: { unit: 'sheep', value: -120.5 } }, { now: LATER });
+  assert.deepEqual(loss.postTrade.pnl, { unit: 'percent', value: -120.5 },
+    'an unknown unit falls back to the documented default, never to "no unit"');
+
+  const amount = recordTradeOutcome(approved, { pnl: { unit: 'amount', value: -120.5 } }, { now: LATER });
+  assert.deepEqual(amount.postTrade.pnl, { unit: 'amount', value: -120.5 }, 'a loss is a negative value with its unit');
+
+  const win = recordTradeOutcome(approved, { pnl: { unit: 'percent', value: 250 } }, { now: LATER });
+  assert.deepEqual(win.postTrade.pnl, { unit: 'percent', value: 250 }, 'a percentage winner is not capped like the planned risk');
+
+  const notANumber = recordTradeOutcome(approved, { outcome: 'loss', pnl: { unit: 'pip', value: 'many' } }, { now: LATER });
+  assert.deepEqual(notANumber.postTrade.pnl, { unit: 'pip', value: null }, 'an unusable figure is "not recorded"');
+  const huge = recordTradeOutcome(approved, { outcome: 'loss', pnl: { unit: 'pip', value: 1e12 } }, { now: LATER });
+  assert.equal(huge.postTrade.pnl.value, null);
+
+  assert.deepEqual([...TRADE_PNL_UNITS], ['percent', 'amount', 'pip', 'r']);
+  assert.deepEqual([...TRADE_OUTCOMES], ['win', 'loss', 'breakeven']);
+  assert.deepEqual([...TRADE_ADHERENCE_LEVELS], ['full', 'partial', 'none']);
+  assert.equal(tradeOutcomeLabelKey('win'), 'tradeOutcomeWin');
+  assert.equal(tradeOutcomeLabelKey('nope'), null);
+  assert.equal(tradePnlUnitLabelKey('pip'), 'tradePnlPip');
+  assert.equal(tradePnlUnitLabelKey('nope'), 'tradePnlPercent');
+  assert.equal(tradeAdherenceLabelKey('partial'), 'tradeAdherencePartial');
+});
+
+test('a chart is a reference to the managed local copy, never a path', () => {
+  const approved = approvedPlan();
+  const recorded = recordTradeOutcome(approved, {
+    outcome: 'win',
+    chartAttachmentId: 'att_chart',
+    attachments: [chartAttachment({ path: 'C:\\Users\\me\\chart.png' })]
+  }, { now: LATER });
+
+  const status = tradeOutcomeStatus(recorded);
+  assert.equal(status.chart.id, 'att_chart', 'the chart is one image attachment of the record');
+  assert.equal(status.chart.storedId, CHART_STORE_ID, 'the document keeps the store id only');
+  assert.equal(status.chart.name, 'نمودار ورود.png', 'a Unicode name is kept verbatim');
+  assert.equal(status.chart.sha256, CHART_SHA, 'the integrity digest is kept');
+  assert.equal(Object.hasOwn(status.chart, 'path'), false, 'a path is never stored');
+  assert.equal(JSON.stringify(recorded).includes('Users'), false);
+
+  const missingChart = recordTradeOutcome(approved, {
+    outcome: 'win', chartAttachmentId: 'att_missing', attachments: [chartAttachment()]
+  }, { now: LATER });
+  assert.equal(tradeOutcomeStatus(missingChart).chart, null, 'an id that is not in the list is not a chart');
+
+  const link = {
+    id: 'att_link', type: 'link', name: 'سند', storedId: null, extension: '', mime: '',
+    sizeBytes: 0, sha256: null, url: 'https://example.com/a', addedAt: null
+  };
+  const linked = recordTradeOutcome(approved, {
+    outcome: 'win', chartAttachmentId: 'att_link', attachments: [link]
+  }, { now: LATER });
+  assert.equal(tradeOutcomeStatus(linked).chart, null, 'a link is metadata, not a chart image');
+  assert.equal(tradeOutcomeStatus(linked).attachments.length, 1, 'the link itself is still kept');
+});
+
+test('a missing or changed copy is reported after a restore, never hidden', () => {
+  const document_ = createDefaultData();
+  const recorded = recordTradeOutcome(approvedPlan(), {
+    outcome: 'loss',
+    pnl: { unit: 'percent', value: -1.2 },
+    chartAttachmentId: 'att_chart',
+    attachments: [chartAttachment()]
+  }, { now: LATER });
+  document_.trades.push(recorded);
+
+  const restored = parseDataJson(serializeData(document_));
+  const entry = restored.trades[0];
+  assert.equal(restored.schemaVersion, 3, 'the outcome stays inside schema v3');
+  assert.equal(entry.postTrade.attachments[0].sha256, CHART_SHA, 'the integrity digest survives the round-trip');
+  assert.equal(entry.postTrade.attachments[0].name, 'نمودار ورود.png');
+  assert.deepEqual(entry.postTrade.pnl, { unit: 'percent', value: -1.2 });
+  assert.equal(entry.postTrade.chartAttachmentId, 'att_chart', 'the reference is kept so a re-pick is possible');
+
+  const missing = attachmentStateMap([{ storedId: CHART_STORE_ID, state: 'missing' }]);
+  assert.equal(attachmentState(entry.postTrade.attachments[0], missing), 'missing');
+  const changed = attachmentStateMap([{ storedId: CHART_STORE_ID, state: 'changed' }]);
+  assert.equal(attachmentState(entry.postTrade.attachments[0], changed), 'changed');
+  assert.equal(attachmentState(entry.postTrade.attachments[0], new Map()), 'unknown',
+    'an unanswered status is unknown, not ok');
+  assert.deepEqual(validateData(restored).errors, [], 'a document with a missing copy is still valid to save');
+});
+
+test('an untouched outcome is omitted so an older record keeps its exact shape', () => {
+  const entry = completeDraft();
+  assert.equal(Object.hasOwn(entry, 'postTrade'), false, 'a plan without an outcome has no outcome key');
+  assert.deepEqual(Object.keys(entry).sort(), [
+    'checklist', 'createdAt', 'date', 'id', 'invalidation', 'planDecidedAt', 'plannedRisk',
+    'rationale', 'requiredFields', 'sessionId', 'setup', 'state', 'updatedAt'
+  ]);
+
+  const recorded = recordTradeOutcome(approvedPlan(), { outcome: 'breakeven' }, { now: LATER });
+  assert.equal(Object.hasOwn(recorded, 'postTrade'), true);
+
+  const cleared = recordTradeOutcome(recorded, {
+    outcome: null, pnl: { unit: 'percent', value: null }, exitReason: '', adherence: null,
+    lessons: '', chartAttachmentId: null, attachments: []
+  }, { now: LATER });
+  assert.equal(Object.hasOwn(cleared, 'postTrade'), false, 'clearing every field removes the empty section');
+});
+
+test('the writer refuses an outcome the page cannot render', () => {
+  const document_ = createDefaultData();
+  document_.trades.push({
+    ...approvedPlan(),
+    postTrade: {
+      outcome: 'maybe',
+      pnl: { unit: 'sheep', value: 'many' },
+      adherence: 'always',
+      exitReason: 5,
+      lessons: 'x'.repeat(TRADE_POST_TRADE_TEXT_MAX + 1),
+      chartAttachmentId: 'att_nope',
+      attachments: [{ id: 'att_bad', type: 'file', name: 'a.pdf' }]
+    }
+  });
+  const result = validateData(document_);
+  assert.equal(result.ok, false);
+  for (const error of [
+    'trades[0].postTrade.outcome', 'trades[0].postTrade.pnl.unit', 'trades[0].postTrade.pnl.value',
+    'trades[0].postTrade.adherence', 'trades[0].postTrade.exitReason', 'trades[0].postTrade.lessons',
+    'trades[0].postTrade.chartAttachmentId', 'trades[0].postTrade.attachments[0].storedId'
+  ]) {
+    assert.ok(result.errors.includes(error), `missing ${error}`);
+  }
+
+  const notObject = createDefaultData();
+  notObject.trades.push({ ...approvedPlan(), postTrade: 'nope' });
+  assert.ok(validateData(notObject).errors.includes('trades[0].postTrade'));
+
+  assert.deepEqual(tradePostTradeErrors(undefined), [], 'an absent outcome is valid');
+  assert.deepEqual(tradePostTradeErrors(null), []);
+});
+
+test('a damaged outcome is quarantined and an import never rewrites a recorded one', () => {
+  const document_ = createDefaultData();
+  const recorded = recordTradeOutcome(approvedPlan(), {
+    outcome: 'win', pnl: { unit: 'r', value: 1.8 }, lessons: 'صبر بیشتر'
+  }, { now: LATER });
+  document_.trades.push(recorded);
+
+  const damaged = clone(document_);
+  damaged.trades.push({
+    ...approvedPlan(),
+    id: 'trade_bad_outcome',
+    postTrade: { outcome: 'win', exitReason: 'x'.repeat(TRADE_POST_TRADE_TEXT_MAX + 1) }
+  });
+  const repaired = upgradeData(damaged);
+  assert.equal(repaired.trades.length, 1, 'only the readable record is kept');
+  assert.equal(repaired.meta.invalidTradeEntries.length, 1, 'the damaged outcome is reported, not dropped silently');
+  assert.equal(repaired.trades[0].postTrade.lessons, 'صبر بیشتر');
+
+  const target = createDefaultData();
+  target.trades.push(recorded);
+  const incoming = createDefaultData();
+  incoming.trades.push({ ...recorded, postTrade: { ...recorded.postTrade, lessons: 'وارد شده' } });
+  mergeEvents(target, incoming);
+  assert.equal(target.trades.length, 1, 'the plan is merged by id, never duplicated');
+  assert.equal(target.trades[0].postTrade.lessons, 'صبر بیشتر', 'an existing outcome is not rewritten by an import');
 });

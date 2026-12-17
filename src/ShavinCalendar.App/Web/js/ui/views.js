@@ -24,7 +24,8 @@ import {
 import {
   TRADE_FIELDS, TRADE_RISK_MODES, TRADE_RISK_MAX, TRADE_SETUP_MAX, TRADE_TEXT_MAX,
   TRADE_CHECKLIST_LABEL_MAX, tradePlanStatus, tradeFieldLabelKey, tradeChecklistLabelKey,
-  tradeStateLabelKey, sortedTradeEntries, tradeEntryCounts
+  tradeStateLabelKey, sortedTradeEntries, tradeEntryCounts, tradeOutcomeStatus,
+  tradeOutcomeLabelKey, tradePnlUnitLabelKey, tradeAdherenceLabelKey
 } from '../core/trade-journal.js';
 
 function dots(entries) {
@@ -1608,11 +1609,47 @@ function tradeRiskText(state, entry) {
   });
 }
 
+function tradeOutcomeMeta(state, entry) {
+  const outcome = tradeOutcomeStatus(entry);
+  if (!outcome.recorded) return null;
+  return h('div', { class: 'trade-row-outcome', dataset: { recorded: 'true' } }, [
+    h('span', { class: 'trade-badge trade-badge-outcome' },
+      outcome.outcome ? state.t(tradeOutcomeLabelKey(outcome.outcome)) : state.t('tradeOutcomeRecorded')),
+    h('span', {}, outcome.hasPnl
+      ? state.t('tradePnlLabel', {
+        value: state.localize(outcome.pnl.value),
+        unit: state.t(tradePnlUnitLabelKey(outcome.pnl.unit))
+      })
+      : state.t('tradeOutcomeNoPnl')),
+    outcome.adherence
+      ? h('span', {}, state.t('tradeOutcomeAdherence', { level: state.t(tradeAdherenceLabelKey(outcome.adherence)) }))
+      : null,
+    outcome.chart ? h('span', { class: 'trade-row-chart' }, state.t('tradeChartAttached', { name: outcome.chart.name })) : null,
+    outcome.attachments.length
+      ? h('span', {}, state.t('tradeOutcomeAttachmentCount', { n: state.localize(outcome.attachments.length) }))
+      : null
+  ]);
+}
+
 function tradeRow(state, entry) {
   const setup = entry.setup.trim() || '—';
   const decided = entry.planDecidedAt
     ? h('span', { class: 'trade-row-decided' }, state.t('tradeDecidedAt', { when: state.formatDateTime(entry.planDecidedAt) }))
     : null;
+  const outcome = tradeOutcomeStatus(entry);
+  const action = entry.state === 'draft'
+    ? h('button', {
+      type: 'button',
+      class: 'text-btn trade-row-edit',
+      onclick: () => state.editTradeDraft(entry.id)
+    }, state.t('tradeEditDraft'))
+    : entry.state === 'approved'
+      ? h('button', {
+        type: 'button',
+        class: 'text-btn trade-row-outcome-open',
+        onclick: () => state.openTradeOutcome(entry.id)
+      }, state.t(outcome.recorded ? 'tradeOutcomeEdit' : 'tradeOutcomeOpen'))
+      : null;
   return h('li', { class: 'trade-row', dataset: { tradeId: entry.id, state: entry.state } }, [
     h('div', { class: 'trade-row-main' }, [
       h('div', { class: 'trade-row-title' }, [
@@ -1623,15 +1660,10 @@ function tradeRow(state, entry) {
         h('span', {}, state.t('tradePlanDate', { date: state.formatDate(entry.date) })),
         h('span', {}, tradeRiskText(state, entry)),
         decided
-      ])
+      ]),
+      tradeOutcomeMeta(state, entry)
     ]),
-    entry.state === 'draft'
-      ? h('button', {
-        type: 'button',
-        class: 'text-btn trade-row-edit',
-        onclick: () => state.editTradeDraft(entry.id)
-      }, state.t('tradeEditDraft'))
-      : null
+    action
   ]);
 }
 

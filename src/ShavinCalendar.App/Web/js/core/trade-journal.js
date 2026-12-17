@@ -13,6 +13,7 @@
 // the default template (ADR-003).
 import { isValidISO } from './civil.js';
 import { generateId } from './model.js';
+import { attachmentListErrors, normalizeAttachments } from './attachments.js';
 
 export const TRADE_ENTRIES_MAX = 200;
 export const TRADE_SETUP_MAX = 120;
@@ -27,6 +28,47 @@ export const TRADE_CHECKLIST_ID_PREFIX = 'chk';
 export const TRADE_RISK_MODES = Object.freeze(['percent', 'amount']);
 export const TRADE_RISK_DEFAULT_MODE = 'percent';
 export const TRADE_STATES = Object.freeze(['draft', 'approved', 'skipped']);
+
+// Post-trade outcome (P6-03 / TRD-03).  The result is what the user says
+// happened, never something this module derives: a profit/loss figure is only
+// ever the number the user typed together with the unit they picked, so no
+// amount is silently read as a percentage or the other way round.
+export const TRADE_PNL_UNITS = Object.freeze(['percent', 'amount', 'pip', 'r']);
+export const TRADE_PNL_DEFAULT_UNIT = 'percent';
+export const TRADE_PNL_MAX = 1_000_000_000;
+export const TRADE_OUTCOMES = Object.freeze(['win', 'loss', 'breakeven']);
+export const TRADE_ADHERENCE_LEVELS = Object.freeze(['full', 'partial', 'none']);
+export const TRADE_POST_TRADE_TEXT_MAX = 2000;
+
+export const TRADE_OUTCOME_LABEL_KEYS = Object.freeze({
+  win: 'tradeOutcomeWin',
+  loss: 'tradeOutcomeLoss',
+  breakeven: 'tradeOutcomeBreakeven'
+});
+
+export const TRADE_PNL_UNIT_LABEL_KEYS = Object.freeze({
+  percent: 'tradePnlPercent',
+  amount: 'tradePnlAmount',
+  pip: 'tradePnlPip',
+  r: 'tradePnlR'
+});
+
+export const TRADE_ADHERENCE_LABEL_KEYS = Object.freeze({
+  full: 'tradeAdherenceFull',
+  partial: 'tradeAdherencePartial',
+  none: 'tradeAdherenceNone'
+});
+
+/** The post-trade keys a patch may touch; nothing pre-trade is in this list. */
+export const TRADE_POST_TRADE_KEYS = Object.freeze([
+  'outcome', 'pnl', 'exitReason', 'adherence', 'lessons',
+  'chartAttachmentId', 'attachments', 'closedAt', 'recordedAt'
+]);
+
+const PRE_TRADE_KEYS = Object.freeze([
+  'id', 'state', 'date', 'sessionId', 'setup', 'rationale', 'invalidation',
+  'plannedRisk', 'requiredFields', 'checklist', 'planDecidedAt', 'createdAt'
+]);
 
 /** The form fields.  `plannedRisk` is the only non-text one. */
 export const TRADE_FIELDS = Object.freeze(['setup', 'rationale', 'invalidation', 'plannedRisk']);
@@ -144,6 +186,51 @@ function normalizePlannedRisk(value) {
   return { mode, value: amount };
 }
 
+/**
+ * A profit/loss figure is always stored with its unit.  The value may be
+ * negative (a loss) and a percentage may exceed 100 (a large winner), so unlike
+ * the planned risk there is no percentage ceiling; a value that is not a finite
+ * number inside the cap is "not recorded" rather than a guess.
+ */
+function normalizePnl(value) {
+  const unit = TRADE_PNL_UNITS.includes(value?.unit) ? value.unit : TRADE_PNL_DEFAULT_UNIT;
+  const raw = value?.value;
+  const number = typeof raw === 'number' && Number.isFinite(raw) && Math.abs(raw) <= TRADE_PNL_MAX ? raw : null;
+  return { unit, value: number };
+}
+
+function normalizePostTrade(raw) {
+  if (!isObject(raw)) return null;
+  const attachments = normalizeAttachments(raw.attachments);
+  // The chart is a reference to one image attachment of this record; a link or
+  // an id that is not in the list is not a chart, so it is reported as absent.
+  const chartId = typeof raw.chartAttachmentId === 'string' ? raw.chartAttachmentId : null;
+  const chart = chartId && attachments.some((item) => item.id === chartId && item.type === 'image') ? chartId : null;
+  const outcome = TRADE_OUTCOMES.includes(raw.outcome) ? raw.outcome : null;
+  const adherence = TRADE_ADHERENCE_LEVELS.includes(raw.adherence) ? raw.adherence : null;
+  const exitReason = textOf(raw.exitReason, TRADE_POST_TRADE_TEXT_MAX, 'exit reason');
+  const lessons = textOf(raw.lessons, TRADE_POST_TRADE_TEXT_MAX, 'lessons');
+  const pnl = normalizePnl(raw.pnl);
+  const recordedAt = isTimestamp(raw.recordedAt) ? raw.recordedAt : (isTimestamp(raw.closedAt) ? raw.closedAt : null);
+  const closedAt = isTimestamp(raw.closedAt) ? raw.closedAt : recordedAt;
+  const empty = !outcome && !adherence && pnl.value === null && chart === null
+    && !exitReason.trim() && !lessons.trim() && attachments.length === 0;
+  // An untouched outcome is omitted instead of stored empty, so a record written
+  // before this section existed keeps its exact shape after a load and save.
+  if (empty) return null;
+  return {
+    outcome,
+    pnl,
+    exitReason,
+    adherence,
+    lessons,
+    chartAttachmentId: chart,
+    attachments,
+    closedAt,
+    recordedAt
+  };
+}
+
 export function tradeFieldFilled(entry, field) {
   if (field === 'plannedRisk') {
     const value = entry?.plannedRisk?.value;
@@ -195,6 +282,7 @@ export function normalizeTradeEntry(input, context = {}) {
   // so it falls back to an editable draft instead of being displayed as final.
   const decided = (input.state === 'approved' || input.state === 'skipped') && isTimestamp(input.planDecidedAt);
   const state = decided ? input.state : 'draft';
+  const postTrade = normalizePostTrade(input.postTrade);
   return {
     id,
     state,
@@ -208,7 +296,8 @@ export function normalizeTradeEntry(input, context = {}) {
     checklist: normalizeChecklist(input.checklist, true),
     planDecidedAt: decided ? input.planDecidedAt : null,
     createdAt,
-    updatedAt: isTimestamp(input.updatedAt) ? input.updatedAt : createdAt
+    updatedAt: isTimestamp(input.updatedAt) ? input.updatedAt : createdAt,
+    ...(postTrade ? { postTrade } : {})
   };
 }
 
@@ -289,6 +378,124 @@ export function skipTradePlan(entry, context = {}) {
   assertDraft(entry);
   const now = nowOf(context);
   return normalizeTradeEntry({ ...entry, state: 'skipped', planDecidedAt: now, updatedAt: now }, { ...context, now });
+}
+
+// ---------- post-trade outcome (P6-03 / TRD-03) ----------
+
+/** Only an approved plan describes a trade that happened. */
+export function isTradePostTradeEditable(entry) {
+  return entry?.state === 'approved';
+}
+
+function pickPostTradePatch(source) {
+  const out = {};
+  if (!isObject(source)) return out;
+  for (const key of TRADE_POST_TRADE_KEYS) {
+    if (Object.hasOwn(source, key)) out[key] = source[key];
+  }
+  return out;
+}
+
+function assertPreTradeUnchanged(before, after) {
+  for (const key of PRE_TRADE_KEYS) {
+    if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) {
+      throw new Error(`Trade outcome would rewrite the pre-trade field "${key}"`);
+    }
+  }
+}
+
+/**
+ * Records what happened on the approved plan.  The patch is reduced to the
+ * post-trade keys, the pre-trade part is then proven unchanged, and the first
+ * record stamps `closedAt`/`recordedAt` once so a later edit keeps the original
+ * moment.  Nothing here scores the trade or suggests anything (ADR-010).
+ */
+export function recordTradeOutcome(entry, patch = {}, context = {}) {
+  if (!isObject(entry)) throw new TypeError('Trade entry must be an object');
+  if (entry.state !== 'approved') {
+    const error = new Error('A trade outcome needs an approved plan');
+    error.code = 'trade-not-approved';
+    throw error;
+  }
+  const now = nowOf(context);
+  const current = isObject(entry.postTrade) ? entry.postTrade : {};
+  // Accept both the post-trade keys and a `{ postTrade: … }` wrapper, so a
+  // caller can never silently lose the outcome by wrapping it once too often.
+  const source = isObject(patch) && isObject(patch.postTrade) ? patch.postTrade : patch;
+  const merged = { ...current, ...pickPostTradePatch(source) };
+  if (!isTimestamp(merged.closedAt)) merged.closedAt = now;
+  if (!isTimestamp(merged.recordedAt)) merged.recordedAt = merged.closedAt;
+  const next = normalizeTradeEntry({ ...entry, postTrade: merged, updatedAt: now }, { ...context, now });
+  assertPreTradeUnchanged(entry, next);
+  return next;
+}
+
+/** A read model for the page: what the user recorded, and what is still open. */
+export function tradeOutcomeStatus(entry) {
+  const post = isObject(entry?.postTrade) ? entry.postTrade : null;
+  const attachments = Array.isArray(post?.attachments) ? post.attachments : [];
+  const chart = attachments.find((item) => item.id === post?.chartAttachmentId && item.type === 'image') || null;
+  return {
+    recorded: Boolean(post),
+    editable: isTradePostTradeEditable(entry),
+    outcome: post?.outcome ?? null,
+    pnl: post?.pnl ?? { unit: TRADE_PNL_DEFAULT_UNIT, value: null },
+    hasPnl: typeof post?.pnl?.value === 'number',
+    exitReason: post?.exitReason ?? '',
+    adherence: post?.adherence ?? null,
+    lessons: post?.lessons ?? '',
+    chartAttachmentId: chart ? chart.id : null,
+    chart,
+    attachments,
+    closedAt: post?.closedAt ?? null
+  };
+}
+
+/** Structural problems a stored outcome must not have (used by validateData). */
+export function tradePostTradeErrors(postTrade, label = 'postTrade') {
+  if (postTrade === undefined || postTrade === null) return [];
+  if (!isObject(postTrade)) return [label];
+  const errors = [];
+  if (postTrade.outcome != null && !TRADE_OUTCOMES.includes(postTrade.outcome)) errors.push(`${label}.outcome`);
+  if (postTrade.adherence != null && !TRADE_ADHERENCE_LEVELS.includes(postTrade.adherence)) {
+    errors.push(`${label}.adherence`);
+  }
+  const pnl = postTrade.pnl;
+  if (!isObject(pnl)) errors.push(`${label}.pnl`);
+  else {
+    if (!TRADE_PNL_UNITS.includes(pnl.unit)) errors.push(`${label}.pnl.unit`);
+    const value = pnl.value;
+    if (value !== null && !(typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= TRADE_PNL_MAX)) {
+      errors.push(`${label}.pnl.value`);
+    }
+  }
+  for (const key of ['exitReason', 'lessons']) {
+    if (typeof postTrade[key] !== 'string' || postTrade[key].length > TRADE_POST_TRADE_TEXT_MAX) {
+      errors.push(`${label}.${key}`);
+    }
+  }
+  for (const key of ['closedAt', 'recordedAt']) {
+    if (postTrade[key] != null && !isTimestamp(postTrade[key])) errors.push(`${label}.${key}`);
+  }
+  const attachments = Array.isArray(postTrade.attachments) ? postTrade.attachments : [];
+  errors.push(...attachmentListErrors(postTrade.attachments, `${label}.attachments`));
+  if (postTrade.chartAttachmentId != null) {
+    const chart = attachments.find((item) => item?.id === postTrade.chartAttachmentId);
+    if (!chart || chart.type !== 'image') errors.push(`${label}.chartAttachmentId`);
+  }
+  return errors;
+}
+
+export function tradeOutcomeLabelKey(outcome) {
+  return TRADE_OUTCOME_LABEL_KEYS[outcome] || null;
+}
+
+export function tradePnlUnitLabelKey(unit) {
+  return TRADE_PNL_UNIT_LABEL_KEYS[unit] || TRADE_PNL_UNIT_LABEL_KEYS.percent;
+}
+
+export function tradeAdherenceLabelKey(level) {
+  return TRADE_ADHERENCE_LABEL_KEYS[level] || null;
 }
 
 export function tradeEntries(items, { includeDecided = true } = {}) {

@@ -234,7 +234,15 @@ export function createAttachmentSection(state, { attachments = [], onChange = ()
   ]);
 
   render();
-  return { element, value: () => list, refreshStatuses };
+  // Replacing the whole list is how a caller that keeps its own list (the
+  // post-trade chart picker) hands a new file to the shared section.
+  function setValue(next) {
+    list = attachmentsOf({ attachments: next });
+    emit();
+    render();
+    return refreshStatuses();
+  }
+  return { element, value: () => list, refreshStatuses, setValue };
 }
 
 /**
