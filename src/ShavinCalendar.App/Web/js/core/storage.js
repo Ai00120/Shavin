@@ -40,6 +40,12 @@ import {
   normalizeAccentPreference, normalizeFontFamily, normalizeTextSize,
   normalizeDensity, normalizePopupSize, normalizeWindowOpacity
 } from './appearance.js';
+// Profiles (P7-02) are additive preference keys: a saved look plus the id of
+// the last applied one.  They carry appearance keys only, so the document
+// stays schema v3 and no record can travel inside a profile.
+import {
+  DEFAULT_PROFILE_ID, normalizeProfileRef, normalizeProfileList
+} from './profiles.js';
 
 export const SCHEMA_VERSION = 3;
 export const APP_VERSION = '4.0.0-preview.1';
@@ -133,6 +139,10 @@ export function defaultPreferences(overrides = {}) {
     textSize: TEXT_SIZE_DEFAULT,
     popupSize: POPUP_SIZE_DEFAULT,
     windowOpacity: WINDOW_OPACITY_DEFAULT_PERCENT,
+    // Profiles (P7-02).  `profiles` is the user's own list; the default id is
+    // the personal preset, whose snapshot is exactly the shipped appearance.
+    profiles: [],
+    activeProfileId: DEFAULT_PROFILE_ID,
     dockSize: 'medium',
     dockSnapDistance: DOCK_SNAP_DISTANCE_DEFAULT_PX,
     hoverOpenEnabled: true,
@@ -273,6 +283,11 @@ const PREFERENCE_RULES = Object.freeze({
   textSize: normalizeTextSize,
   popupSize: normalizePopupSize,
   windowOpacity: normalizeWindowOpacity,
+  // A damaged profile is dropped by `normalizeProfileList` (never applied
+  // half-way) and an unknown active id is kept so the UI can report the
+  // fallback instead of silently rewriting the user's choice.
+  profiles: normalizeProfileList,
+  activeProfileId: normalizeProfileRef,
   dockSize: (value) => (value === 'small' || value === 'medium' || value === 'large' ? value : undefined),
   dockSnapDistance: (value) => (Number.isInteger(value) &&
     value >= DOCK_SNAP_DISTANCE_MIN_PX && value <= DOCK_SNAP_DISTANCE_MAX_PX ? value : undefined),
@@ -359,7 +374,14 @@ export function describePreferenceIssues(raw) {
  */
 export function resetPreferences(current = {}) {
   const normalized = normalizePreferences(current);
-  return defaultPreferences({ uiLocale: normalized.uiLocale, timeZoneId: normalized.timeZoneId });
+  return defaultPreferences({
+    uiLocale: normalized.uiLocale,
+    timeZoneId: normalized.timeZoneId,
+    // A saved profile is authored content, not a toggle: a settings reset
+    // restores the look but never deletes the user's own list.  The applied
+    // profile id returns to the documented default with the rest of the look.
+    profiles: normalized.profiles
+  });
 }
 
 export function createDefaultData(overrides = {}) {

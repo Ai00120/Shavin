@@ -13,6 +13,9 @@ import {
   WINDOW_OPACITY_MIN_PERCENT, WINDOW_OPACITY_MAX_PERCENT
 } from '../core/appearance.js';
 import {
+  BUILTIN_PROFILES, PROFILE_KINDS, PROFILE_NAME_MAX, isBuiltinProfile
+} from '../core/profiles.js';
+import {
   REMINDER_REPEAT_INTERVAL_MIN_MINUTES, REMINDER_REPEAT_INTERVAL_MAX_MINUTES,
   REMINDER_REPEAT_MAX_REPEATS_MIN, REMINDER_REPEAT_MAX_REPEATS_MAX
 } from '../core/reminders.js';
@@ -721,6 +724,121 @@ export function openSettings(state) {
     })
   ]);
 
+  // Profiles (P7-02).  A preset or a saved look is applied through the one
+  // validated preference path; the records are never read or written here.
+  const profileKindLabel = (kind) => t(`profileKind${kind.charAt(0).toUpperCase()}${kind.slice(1)}`);
+  const profileRow = (profile, activeId) => {
+    const isActive = profile.id === activeId;
+    const builtin = isBuiltinProfile(profile);
+    return h('div', {
+      class: `profile-row${isActive ? ' active' : ''}`,
+      dataset: { profile: profile.id }
+    }, [
+      h('div', { class: 'profile-identity' }, [
+        h('span', { class: 'profile-name' }, state.profileLabel(profile)),
+        h('span', { class: 'profile-kind' }, profileKindLabel(profile.kind)),
+        builtin ? h('span', { class: 'profile-badge' }, t('profileBuiltinBadge')) : null,
+        isActive ? h('span', { class: 'profile-badge on' }, t('profileActive')) : null
+      ]),
+      h('div', { class: 'profile-actions' }, [
+        h('button', {
+          type: 'button',
+          class: 'subtle-btn',
+          dataset: { profileApply: profile.id },
+          'aria-label': `${t('profileApply')}: ${state.profileLabel(profile)}`,
+          onclick: () => {
+            if (state.applyProfileById(profile.id)) {
+              modal.close();
+              openSettings(state);
+            }
+          }
+        }, t('profileApply')),
+        h('button', {
+          type: 'button',
+          class: 'subtle-btn',
+          dataset: { profileExport: profile.id },
+          'aria-label': `${t('profileExport')}: ${state.profileLabel(profile)}`,
+          onclick: () => { void state.exportProfileById(profile.id); }
+        }, t('profileExport')),
+        builtin ? null : h('button', {
+          type: 'button',
+          class: 'icon-btn',
+          dataset: { profileDelete: profile.id },
+          title: t('profileDelete'),
+          'aria-label': `${t('profileDelete')}: ${state.profileLabel(profile)}`,
+          onclick: async () => {
+            const ok = await openConfirm(state, t('profileDeleteConfirm'), {
+              okLabel: t('profileDelete'), danger: true
+            });
+            if (!ok) { openSettings(state); return; }
+            state.deleteProfileById(profile.id);
+            openSettings(state);
+          }
+        }, '×')
+      ])
+    ]);
+  };
+  const active = state.activeProfile();
+  const savedProfiles = state.savedProfiles();
+  const profileNameInput = h('input', {
+    type: 'text',
+    class: 'profile-name-input',
+    id: 'profileNameInput',
+    maxlength: String(PROFILE_NAME_MAX),
+    placeholder: t('profileNamePlaceholder'),
+    'aria-label': t('profileName')
+  });
+  const profileKindSelect = select(PROFILE_KINDS.map((kind) => ({
+    value: kind, label: profileKindLabel(kind)
+  })), 'personal', { id: 'profileKindSelect', 'aria-label': t('profileKind') });
+  const profilesSection = h('div', { class: 'settings-section', id: 'profilesSection' }, [
+    h('h4', {}, t('profiles')),
+    h('p', { class: 'hint' }, t('profilesHint')),
+    h('div', {
+      class: 'hint profile-state',
+      id: 'profileState',
+      role: 'status',
+      'aria-live': 'polite'
+    }, `${t('profileActive')}: ${state.profileLabel(active.profile)}${active.fellBack ? ` — ${t('profileFallback')}` : ''}`),
+    h('div', { class: 'profile-group-label' }, t('profilePresets')),
+    h('div', { class: 'profile-list', id: 'profilePresetList' },
+      BUILTIN_PROFILES.map((profile) => profileRow(profile, active.fellBack ? '' : active.profile.id))),
+    h('div', { class: 'profile-group-label' }, t('profileSavedList')),
+    h('div', { class: 'profile-list', id: 'profileSavedList' }, savedProfiles.length
+      ? savedProfiles.map((profile) => profileRow(profile, active.fellBack ? '' : active.profile.id))
+      : [h('div', { class: 'muted', id: 'profileEmpty' }, t('profileEmpty'))]),
+    h('div', { class: 'profile-save-row' }, [
+      profileNameInput,
+      profileKindSelect,
+      h('button', {
+        type: 'button',
+        class: 'primary-btn',
+        id: 'profileSaveBtn',
+        onclick: () => {
+          if (state.saveCurrentAsProfile({
+            name: profileNameInput.value,
+            kind: profileKindSelect.value
+          })) {
+            modal.close();
+            openSettings(state);
+          }
+        }
+      }, t('profileSave')),
+      h('button', {
+        type: 'button',
+        class: 'subtle-btn',
+        id: 'profileImportBtn',
+        onclick: async () => {
+          const profile = await state.importProfile();
+          if (profile) {
+            modal.close();
+            openSettings(state);
+          }
+        }
+      }, t('profileImport'))
+    ])
+  ]);
+
   const sections = [
     h('h3', {}, t('settings')),
     h('div', { class: 'settings-grid' }, [
@@ -767,6 +885,7 @@ export function openSettings(state) {
         ]), { hint: t('opacityHint') })
       ])
     ]),
+    profilesSection,
     h('div', { class: 'settings-section' }, [
       h('h4', {}, t('companionClocks')),
       h('p', { class: 'hint' }, t('companionHint')),

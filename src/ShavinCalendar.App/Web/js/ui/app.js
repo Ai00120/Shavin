@@ -31,6 +31,11 @@ import {
 } from '../core/storage.js';
 import { resolveAccent, appearanceCssVariables, ACCENT_VARIABLES } from '../core/appearance.js';
 import {
+  BUILTIN_PROFILES, PROFILE_MAX_COUNT, PROFILE_MAX_BYTES, DEFAULT_PROFILE_ID,
+  activeProfile as resolveActiveProfile, switchProfile, createProfile, cleanProfileName,
+  profileFileName, serializeProfile, parseProfileExport, profileErrorKey
+} from '../core/profiles.js';
+import {
   PRIORITIES, TASK_STATUSES, normalizeEvent, normalizeTask, duplicateEvent, searchEvents, eventInstants,
   filterTasks, transitionTask, taskStatus, isTaskOpen, generateId
 } from '../core/model.js';
@@ -1082,6 +1087,154 @@ export class ShavinApp {
     if (!Object.hasOwn(defaults, key)) return false;
     this.updatePrefs({ [key]: defaults[key] });
     return true;
+  }
+
+  // ---------- profiles (P7-02) ----------
+  // A profile is a look: every path here writes preference keys only and never
+  // reads or writes an event, task, note, inbox item or trade.
+  activeProfile() {
+    return resolveActiveProfile(this.data.preferences);
+  }
+
+  profileLabel(profile) {
+    if (!profile) return '';
+    return this.locale === 'fa' ? profile.name : (profile.nameEn || profile.name);
+  }
+
+  savedProfiles() {
+    return Array.isArray(this.prefs.profiles) ? this.prefs.profiles : [];
+  }
+
+  profileList() {
+    return [...BUILTIN_PROFILES, ...this.savedProfiles()];
+  }
+
+  applyProfileById(id) {
+    if (this._readOnlyReason) {
+      showToast(this.t('futureSchemaReadOnly'), 'error');
+      return false;
+    }
+    const result = switchProfile(this.data.preferences, id);
+    this.updatePrefs(result.preferences);
+    if (result.fellBack) showToast(this.t('profileFallback'), 'warning');
+    else showToast(this.t('profileApplied', { name: this.profileLabel(result.profile) }), 'success');
+    return true;
+  }
+
+  saveCurrentAsProfile({ name, kind } = {}) {
+    if (this._readOnlyReason) {
+      showToast(this.t('futureSchemaReadOnly'), 'error');
+      return false;
+    }
+    const clean = cleanProfileName(name);
+    if (!clean) {
+      showToast(this.t('profileNameRequired'), 'error');
+      return false;
+    }
+    const saved = this.savedProfiles();
+    if (saved.length >= PROFILE_MAX_COUNT) {
+      showToast(this.t('profileLimit', { n: this.localize(PROFILE_MAX_COUNT) }), 'error');
+      return false;
+    }
+    const profile = createProfile({
+      id: generateId('usr'),
+      name: clean,
+      kind,
+      preferences: this.prefs,
+      now: new Date().toISOString()
+    });
+    if (!profile) {
+      showToast(this.t('profileInvalid'), 'error');
+      return false;
+    }
+    this.updatePrefs({ profiles: [...saved, profile], activeProfileId: profile.id });
+    showToast(this.t('profileSavedToast', { name: profile.name }), 'success');
+    return true;
+  }
+
+  deleteProfileById(id) {
+    if (this._readOnlyReason) {
+      showToast(this.t('futureSchemaReadOnly'), 'error');
+      return false;
+    }
+    const saved = this.savedProfiles();
+    const next = saved.filter((profile) => profile.id !== id);
+    if (next.length === saved.length) return false;
+    const active = this.activeProfile();
+    // Deleting the applied profile drops the look back to the personal preset;
+    // the records are untouched, so nothing is lost but the shortcut.
+    this.updatePrefs({
+      profiles: next,
+      activeProfileId: active.profile.id === id ? DEFAULT_PROFILE_ID : this.prefs.activeProfileId
+    });
+    showToast(this.t('profileDeleted'), 'success');
+    return true;
+  }
+
+  async exportProfileById(id) {
+    const profile = this.profileList().find((item) => item.id === id);
+    if (!profile) {
+      showToast(this.t('profileInvalid'), 'error');
+      return false;
+    }
+    let content;
+    try {
+      content = serializeProfile(profile, { exportedAt: new Date().toISOString(), appVersion: APP_VERSION });
+    } catch (error) {
+      showToast(String(error?.message || error), 'error');
+      return false;
+    }
+    const result = await bridge.saveFile(profileFileName(profile), content, {
+      mime: 'application/json;charset=utf-8'
+    });
+    if (result.ok) showToast(this.t('profileExportSaved'), 'success');
+    else if (!result.cancelled) showToast(result.error || this.t('error'), 'error');
+    return result.ok === true;
+  }
+
+  // An imported profile becomes a new local profile with a fresh id: a shared
+  // file can never overwrite an existing profile, and the caller decides when
+  // to apply it.
+  async importProfile() {
+    if (this._readOnlyReason) {
+      showToast(this.t('futureSchemaReadOnly'), 'error');
+      return null;
+    }
+    const saved = this.savedProfiles();
+    if (saved.length >= PROFILE_MAX_COUNT) {
+      showToast(this.t('profileLimit', { n: this.localize(PROFILE_MAX_COUNT) }), 'error');
+      return null;
+    }
+    const picked = await bridge.pickFile({ accept: '.json,application/json', maxBytes: PROFILE_MAX_BYTES });
+    if (!picked.ok) {
+      if (!picked.cancelled) showToast(picked.error || this.t('error'), 'error');
+      return null;
+    }
+    const parsed = parseProfileExport(picked.content);
+    if (!parsed.ok) {
+      showToast(this.t(profileErrorKey(parsed.code)), 'error');
+      return null;
+    }
+    const profile = createProfile({
+      id: generateId('usr'),
+      name: parsed.draft.name,
+      kind: parsed.draft.kind,
+      preferences: parsed.draft.preferences,
+      now: new Date().toISOString()
+    });
+    if (!profile) {
+      showToast(this.t('profileInvalid'), 'error');
+      return null;
+    }
+    this.updatePrefs({ profiles: [...saved, profile] });
+    if (parsed.ignored.length) {
+      showToast(this.t('profileImportedIgnored', {
+        name: profile.name, n: this.localize(parsed.ignored.length)
+      }), 'warning');
+    } else {
+      showToast(this.t('profileImported', { name: profile.name }), 'success');
+    }
+    return profile;
   }
 
   resetSettings() {

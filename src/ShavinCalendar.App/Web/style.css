@@ -613,6 +613,24 @@ body[data-theme="light"] .zone-label,body[data-theme="light"] .zone-custom,body[
 .appearance-control>select,.appearance-segmented{flex:1 1 auto;min-width:0}
 .appearance-reset{width:28px;height:28px;font-size:var(--fs-13);flex:none}
 .accent-input{width:52px;height:30px;padding:2px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.18);cursor:pointer;flex:none}
+/* Profiles (P7-02): presets and saved looks share one row layout.  The applied
+   row is marked with a border and a text badge, so the state never depends on
+   colour alone. */
+.profile-list{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.profile-group-label{margin-top:8px;font-size:var(--fs-10);color:var(--muted)}
+.profile-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface)}
+.profile-row.active{border-color:var(--accent)}
+.profile-identity{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.profile-name{font-weight:600}
+.profile-kind,.profile-badge{font-size:var(--fs-9-5);color:var(--muted)}
+.profile-badge{padding:1px 6px;border-radius:999px;border:1px solid var(--line)}
+.profile-badge.on{border-color:transparent;background:var(--accent);color:var(--on-accent,#fff)}
+.profile-actions{display:flex;gap:4px;align-items:center;flex:none}
+.profile-save-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.profile-name-input{flex:1 1 160px;min-width:0;border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.18);padding:5px 7px}
+.profile-save-row select{flex:0 0 auto;min-width:96px;border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.18);color:var(--text);padding:5px 7px}
+body[data-theme="light"] .profile-name-input,body[data-theme="light"] .profile-save-row select{background:#fff}
+.profile-state{margin:2px 0 6px}
 .segmented button{padding:5px 9px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-size:var(--fs-11)}
 .segmented button.on{background:var(--accent);color:#fff;border-color:transparent}
 input[type="checkbox"]{appearance:none;-webkit-appearance:none;width:20px;height:20px;flex:0 0 20px;border-radius:6px;border:1px solid var(--line-strong);background:var(--surface);display:inline-grid;place-items:center;cursor:pointer;transition:background .15s,border-color .15s,box-shadow .15s;vertical-align:middle}
