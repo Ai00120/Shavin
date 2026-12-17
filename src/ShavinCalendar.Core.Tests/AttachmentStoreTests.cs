@@ -153,6 +153,44 @@ public sealed class AttachmentStoreTests : IDisposable
         Assert.True(File.Exists(source));
     }
 
+    [Theory]
+    [InlineData("page.html")]
+    [InlineData("page.HTM")]
+    [InlineData("drawing.svg")]
+    [InlineData("mail.mhtml")]
+    [InlineData("macro.docm")]
+    [InlineData("sheet.xlsm")]
+    [InlineData("bundle.msix")]
+    [InlineData("image.iso")]
+    [InlineData("disk.vhdx")]
+    public async Task Active_content_a_browser_or_shell_would_execute_is_refused(string name)
+    {
+        // P8-04 / R-13: an attachment that the shell would run (HTML, SVG,
+        // MHTML, Office macros, installer/container formats) never enters the
+        // store, so "open" cannot execute it later.
+        var source = WriteSource(name, "active");
+
+        var result = await _store.ImportAsync(source);
+
+        Assert.False(result.Ok);
+        Assert.Equal(AttachmentStore.UnsafeType, result.Error);
+        Assert.Empty(StoreFiles());
+    }
+
+    [Theory]
+    [InlineData(".pdf", false)]
+    [InlineData(".png", false)]
+    [InlineData(".txt", false)]
+    [InlineData(".docx", false)]
+    [InlineData(".svg", true)]
+    [InlineData(".html", true)]
+    [InlineData(".docm", true)]
+    [InlineData("report.PDF", false)]
+    public void The_blocked_extension_policy_is_applied_to_an_extension_or_a_name(string value, bool blocked)
+    {
+        Assert.Equal(blocked, AttachmentPolicy.IsBlockedExtension(value));
+    }
+
     [Fact]
     public async Task An_oversized_file_is_refused_before_anything_is_copied()
     {

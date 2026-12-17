@@ -129,11 +129,16 @@
 
 ## ۹. کنترل‌های بیشتر در نسخه ۴.۰
 
-- CSP بدون `unsafe-eval` و بدون inline script.
+- CSP بدون `unsafe-eval`، بدون inline script و بدون `unsafe-inline` برای style.
 - `SetVirtualHostNameToFolderMapping` فقط برای `shavin.local`.
 - رد ناوبری خارجی، popup، download و permission.
-- اعتبارسنجی envelope پل با allowlist و سقف ۱۲ مگابایت.
-- عدم ارسال عنوان/توضیح/یادداشت به لاگ؛ `LogSanitizer` مسیر کاربر را حذف می‌کند.
+- `WebResourceRequested` هر درخواست منبع به میزبان دیگر (`http|https|ws|wss|ftp|file`) را با ۴۰۳ لغو می‌کند؛ CSP همان قاعده را در لایه‌ی صفحه اعمال می‌کند.
+- اعتبارسنجی envelope پل با allowlist و سقف ۱۲ مگابایت؛ origin از سند فرستنده (`e.Source`) بررسی می‌شود.
+- عدم ارسال عنوان/توضیح/یادداشت به لاگ؛ `reason` ذخیره به کد `change|migration` نرمال می‌شود و `LogSanitizer` مسیر کاربر را حذف می‌کند.
+- ورود JSON شکل ظرف‌های اصلی (`notes`/`events`/`tasks`/`inbox`/`trades`/`focus`) را پیش از نرمال‌سازی بررسی می‌کند تا فایل مخرب به تقویم خالی تبدیل نشود.
+- پیوست‌های محتوای فعال (HTML/SVG/MHTML/Office ماکرو/بسته و دیسک) در ورود و پیش از باز کردن رد می‌شوند.
 - دیالوگ فایل فقط Native؛ خواندن حداکثر ۲۰ مگابایت برای JSON و ۵ مگابایت برای `.ics`.
 - Startup فقط HKCU و قابل خاموش‌کردن.
 - حذف‌کننده به‌طور پیش‌فرض داده را نگه می‌دارد.
+
+مدل تهدید کامل، نقاط ورود و ریسک‌های باقی‌مانده در `docs/THREAT_MODEL_FA.md` ثبت شده است.

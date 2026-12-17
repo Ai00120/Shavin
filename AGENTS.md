@@ -771,3 +771,24 @@ python3 scripts/make_manifest.py --final
   `BackupSchedulerTests`, `BackupRetentionTests` and `BackupHealthTests`; docs
   live in `docs/DATA_AND_BACKUP_FA.md`. Windows runtime validation (startup
   schedule, permission and read-only behaviour) is still NOT RUN.
+- The privacy/threat-model audit (P8-04 / SEC-01…03, DAT-01, DAT-09, HOL-01,
+  ADR-004, ADR-009) is documented in `docs/THREAT_MODEL_FA.md`. Four host-side
+  guards are load-bearing and mirrored by static tests in
+  `tests-js/privacy-audit.test.js`: a bridge message is accepted only when the
+  sender document (`e.Source`) is `https://shavin.local`, `WebResourceRequested`
+  answers 403 to any `http|https|ws|wss|ftp|file` request whose host is not the
+  app host (`data:`/`blob:` stay allowed), the save `reason` is normalized to
+  `change|migration` by `BridgeMessageValidator.ReadSaveReason` before it is
+  logged, and `openAttachment` re-checks `AttachmentPolicy.IsBlockedExtension`
+  on the stored copy. The attachment blocklist now also covers active content
+  (`html`, `htm`, `xhtml`, `svg`, `mht`, `mhtml`, `swf`, `chm`, `hlp`), macro
+  documents (`docm`, `xlsm`, `pptm`) and package/disk images (`msix`, `appx`,
+  `iso`, `vhd`, `vhdx`) in both `AttachmentPolicy.cs` and `attachments.js`.
+  `importDocument` validates the raw container types before `upgradeData`, so a
+  file with `events: "nope"` is refused instead of becoming an empty calendar.
+  The CSP drops `style-src 'unsafe-inline'` and adds `media-src`,
+  `worker-src`, `manifest-src` `'none'`. Logs stay content-free: only codes,
+  counts, booleans and app paths, sanitized by `LogSanitizer`. The Iran holiday
+  dataset still carries `licenseStatus: unconfirmed` and renders as
+  `partial`/`unofficial` (R-15); Windows WebView2 policy validation is still
+  NOT RUN.

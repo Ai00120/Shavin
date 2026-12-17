@@ -76,6 +76,23 @@ test('the blocked extension list matches the host', () => {
   assert.deepEqual([...ATTACHMENT_BLOCKED_EXTENSIONS].sort(), hostList.sort());
 });
 
+test('active content the shell or a browser would execute is refused', () => {
+  // P8-04 / R-13: opening a stored copy goes through the Windows shell, so a
+  // type a browser would run (HTML, SVG, MHTML, Office macros) or that installs
+  // or mounts (MSIX, ISO, VHD) never enters the store.
+  for (const name of ['page.html', 'page.HTM', 'page.xhtml', 'drawing.svg', 'mail.mht', 'mail.mhtml',
+    'movie.swf', 'help.chm', 'macro.docm', 'sheet.xlsm', 'slides.pptm', 'bundle.msix', 'pkg.appx',
+    'image.iso', 'disk.vhd', 'disk.vhdx']) {
+    assert.equal(isBlockedAttachmentName(name), true, name);
+  }
+  // Ordinary documents and images stay accepted.
+  for (const name of ['report.pdf', 'photo.png', 'notes.txt', 'letter.docx', 'sheet.xlsx', 'archive.zip']) {
+    assert.equal(isBlockedAttachmentName(name), false, name);
+  }
+  // A blocked extension is never classified as an accepted image type either.
+  assert.equal(attachmentTypeForName('drawing.svg'), 'file');
+});
+
 test('display names drop separators, control characters and excess length', () => {
   assert.equal(sanitizeAttachmentName('C:\\Users\\me\\گزارش.pdf'), 'گزارش.pdf');
   assert.equal(sanitizeAttachmentName('/home/me/../../etc/passwd'), 'passwd');

@@ -226,9 +226,10 @@
 - JSON با max depth 32/64 parse می‌شود.
 - ناوبری به هر origin دیگری مسدود است.
 - پنجره جدید، permission، download و devtools غیرفعال‌اند.
+- هر درخواست منبع `http|https|ws|wss|ftp|file` به میزبان دیگر با `WebResourceRequested` و پاسخ ۴۰۳ لغو می‌شود.
 - دیالوگ فایل فقط از طریق Native؛ ورود JSON تا ۲۰ مگابایت متن خام (legacy Pretty/Escaped) و `.ics` تا ۵ مگابایت، و فایل خروجی تا ۵.۵ مگابایت.
 - داده ورودی (`.ics`, JSON, dataset) به‌عنوان ورودی غیرقابل‌اعتماد اعتبارسنجی می‌شود.
-- CSP: `default-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'none'`.
+- CSP: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'`.
 
 ### پاسخ‌ها
 

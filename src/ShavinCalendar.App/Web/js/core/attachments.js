@@ -23,13 +23,15 @@ export const ATTACHMENT_STATES = Object.freeze(['ok', 'missing', 'changed']);
 export const ATTACHMENT_STORE_ID = /^att_[0-9a-f]{32}$/;
 export const ATTACHMENT_SHA256 = /^[0-9a-f]{64}$/;
 export const ATTACHMENT_ID_MAX = 120;
-export const ATTACHMENT_IMAGE_EXTENSIONS = Object.freeze(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic']);
+export const ATTACHMENT_IMAGE_EXTENSIONS = Object.freeze(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic']);
 // Mirrors AttachmentPolicy.BlockedExtensions in the host: the store refuses
 // these, and the UI explains why instead of offering a pick that will fail.
 export const ATTACHMENT_BLOCKED_EXTENSIONS = Object.freeze([
   'exe', 'dll', 'com', 'scr', 'pif', 'cpl', 'msi', 'msp', 'bat', 'cmd',
   'ps1', 'psm1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'hta', 'lnk',
-  'url', 'reg', 'scf', 'inf', 'jar', 'apk', 'app', 'gadget', 'msc'
+  'url', 'reg', 'scf', 'inf', 'jar', 'apk', 'app', 'gadget', 'msc',
+  'html', 'htm', 'xhtml', 'svg', 'mht', 'mhtml', 'swf', 'chm', 'hlp',
+  'docm', 'xlsm', 'pptm', 'msix', 'appx', 'iso', 'vhd', 'vhdx'
 ]);
 
 // Kept local instead of importing `generateId` from model.js: model.js imports
