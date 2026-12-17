@@ -153,6 +153,7 @@ export class ShavinApp {
     this._lastOpenSource = 'user';
     this._hoverReopenBlocked = false;
     this._contextMenuOpen = false;
+    this._modalClosing = false;
     // A pointer press on the dock orb only becomes a native window drag after
     // the threshold is crossed; a short press stays a click.
     this._dockDrag = createDockDragTracker({
@@ -1040,7 +1041,12 @@ export class ShavinApp {
         'aria-label': status === 'todo' || status === 'in_progress' ? this.t('done') : this.t('taskReopen'),
         onclick: () => this.toggleTask(task)
       }, status === 'done' ? '✓' : status === 'cancelled' ? '—' : ''),
-      h('span', { class: 'label', style: { flex: '1', cursor: 'pointer' }, onclick: () => this.openTask(task) }, [
+      h('button', {
+        type: 'button',
+        class: 'label task-open',
+        'aria-label': [task.title, this.t(TASK_STATUS_LABEL_KEYS[status]), task.priority !== 'none' ? this.t(task.priority) : null, ...meta].filter(Boolean).join(this.locale === 'fa' ? '، ' : ', '),
+        onclick: () => this.openTask(task)
+      }, [
         h('span', { class: 'task-title' }, task.title),
         task.nextAction ? h('span', { class: 'task-next' }, task.nextAction) : null,
         h('span', { class: 'task-meta' }, [
@@ -1051,7 +1057,7 @@ export class ShavinApp {
         ]),
         this.taskLinks(task)
       ]),
-      h('button', { type: 'button', class: 'del', style: { color: 'var(--red)' }, title: this.t('delete'), onclick: () => this.deleteTask(task) }, '×')
+      h('button', { type: 'button', class: 'del', style: { color: 'var(--red)' }, title: this.t('delete'), 'aria-label': this.t('delete'), onclick: () => this.deleteTask(task) }, '×')
     ]);
   }
 
@@ -1458,6 +1464,7 @@ export class ShavinApp {
     this.renderPopup();
     this.renderFull();
     this.updateNotes();
+    this.syncStaticLabels();
     this.syncCaptureLabels();
     this.applyCaptureVisibility();
     this.renderHotkeyState();
@@ -1518,6 +1525,7 @@ export class ShavinApp {
     return {
       pin: this._dismiss.pinned,
       modalOpen: Boolean(document.querySelector('#modalRoot .modal-backdrop')),
+      modalClosing: this._modalClosing,
       contextMenuOpen: this._contextMenuOpen,
       inputFocused: this.inputFocused()
     };
@@ -1758,6 +1766,7 @@ export class ShavinApp {
       dockButton.setAttribute('aria-label', focusSession
         ? `${base} · ${this.t(focusSession.state === 'running' ? 'focusStateRunning' : 'focusStatePaused')}`
         : base);
+      dockButton.title = base;
     }
     const parts = this.dateParts(this.todayISO);
     day.textContent = this.localize(parts.day);
@@ -2797,7 +2806,7 @@ export class ShavinApp {
     if (status.complete) return this.t('tradeComplete');
     const missing = status.missingFields.map((field) => this.t(tradeFieldLabelKey(field)));
     const parts = [];
-    if (missing.length) parts.push(this.t('tradeMissingFields', { fields: missing.join('، ') }));
+    if (missing.length) parts.push(this.t('tradeMissingFields', { fields: missing.join(this.locale === 'fa' ? '، ' : ', ') }));
     if (status.uncheckedItems.length) {
       parts.push(this.t('tradeUnchecked', { n: this.localize(status.uncheckedItems.length) }));
     }
@@ -3433,6 +3442,73 @@ export class ShavinApp {
     document.body.dataset.captureOpen = this._captureOpen ? 'true' : 'false';
   }
 
+  // Every static control in index.html carries a Persian label in the markup.
+  // On an English locale those labels must change too, otherwise a screen
+  // reader announces a Persian name for an English UI (LOC-01 / A11Y-01).
+  syncStaticLabels() {
+    const surface = (id, value) => {
+      const el = byId(id);
+      if (el) el.setAttribute('aria-label', value);
+    };
+    const label = (id, value) => {
+      const el = byId(id);
+      if (!el) return;
+      el.setAttribute('aria-label', value);
+      el.title = value;
+    };
+    const text = (id, value) => {
+      const el = byId(id);
+      if (el) el.textContent = value;
+    };
+
+    surface('dockView', this.t('dockLabel'));
+    surface('popupView', this.t('popupLabel'));
+    surface('fullView', this.t('fullLabel'));
+    surface('popupGrid', this.t('daysOfMonth'));
+    surface('popupEvents', this.t('dayEvents'));
+    surface('reminderTray', this.t('reminders'));
+    surface('quickMenu', this.t('quickMenu'));
+
+    label('popupClose', this.t('close'));
+    label('popupFocus', this.t('focus'));
+    label('popupNowNext', this.t('nowNext'));
+    label('popupPrev', this.t('previousMonth'));
+    label('popupNext', this.t('nextMonth'));
+    label('popupSettings', this.t('settings'));
+    label('fullSearch', this.t('search'));
+    label('fullPopup', this.t('quickView'));
+    label('fullClose', this.t('backToDock'));
+    label('fullPrev', this.t('previous'));
+    label('fullNext', this.t('next'));
+
+    text('popupFull', this.t('fullView'));
+    text('popupAdd', this.t('addEvent'));
+    text('popupClearNote', this.t('clear'));
+    text('eventsSectionTitle', this.t('events'));
+    text('tasksSectionTitle', this.t('tasks'));
+    text('panelAddEvent', `+ ${this.t('add')}`);
+    text('panelAddTask', `+ ${this.t('add')}`);
+    label('panelAddEvent', this.t('addEvent'));
+    label('panelAddTask', this.t('addTask'));
+    text('todayBtn', this.t('today'));
+    text('fullAddEvent', `+ ${this.t('addEvent')}`);
+    text('fullAddTask', `+ ${this.t('addTask')}`);
+    text('fullSettings', this.t('settings'));
+    text('fullImport', this.t('importICS'));
+    text('fullExport', this.t('exportICS'));
+
+    const tabs = document.querySelector('.view-tabs');
+    if (tabs) tabs.setAttribute('aria-label', this.t('views'));
+    const popupNoteLabel = document.querySelector('label[for="popupNote"]');
+    if (popupNoteLabel) popupNoteLabel.textContent = this.t('noteForDay');
+    const fullNoteLabel = document.querySelector('label[for="fullNote"]');
+    if (fullNoteLabel) fullNoteLabel.textContent = this.t('notes');
+    const period = byId('periodLabel');
+    if (period) period.title = this.t('chooseDate');
+    label('taskStatusFilter', this.t('filterStatus'));
+    label('taskPriorityFilter', this.t('filterPriority'));
+  }
+
   syncCaptureLabels() {
     for (const [id, text] of Object.entries({
       captureTitle: this.t('quickCaptureTitle'),
@@ -3566,13 +3642,16 @@ export class ShavinApp {
     const summary = byId('popupSummary');
     replace(summary, [
       h('strong', {}, this.formatDate(this.selectedISO)),
-      h('span', { class: info.isHoliday ? 'is-holiday' : '' }, info.holidays.length ? info.holidays.map((entry) => entry.title).join('، ') : (info.events.length ? info.events.map((item) => item.event.title).join('، ') : this.t('noEvents')))
+      h('span', { class: info.isHoliday ? 'is-holiday' : '' }, info.holidays.length ? info.holidays.map((entry) => entry.title).join(this.locale === 'fa' ? '، ' : ', ') : (info.events.length ? info.events.map((item) => item.event.title).join(this.locale === 'fa' ? '، ' : ', ') : this.t('noEvents')))
     ]);
     const list = byId('popupEvents');
-    replace(list, info.events.slice(0, 4).map((item) => h('div', {
-      class: 'quick-item', onclick: () => this.openEvent(item.event, item.occurrence)
+    replace(list, info.events.slice(0, 4).map((item) => h('button', {
+      type: 'button',
+      class: 'quick-item',
+      'aria-label': `${item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)}, ${item.event.title}`,
+      onclick: () => this.openEvent(item.event, item.occurrence)
     }, [
-      h('i', { class: 'swatch', style: { background: item.event.color || this.categoryColor(item.event.category) } }),
+      h('i', { class: 'swatch', 'aria-hidden': 'true', style: { background: item.event.color || this.categoryColor(item.event.category) } }),
       h('span', { class: 'time' }, item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)),
       h('span', { class: 'label' }, item.event.title)
     ])));
@@ -3599,12 +3678,24 @@ export class ShavinApp {
     byId('fullClock').textContent = this.formatTime(`${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
     byId('fullToday').textContent = this.formatDate(this.todayISO);
     for (const tab of document.querySelectorAll('.view-tabs .tab')) {
-      tab.classList.toggle('active', tab.dataset.view === this.viewMode);
+      const active = tab.dataset.view === this.viewMode;
+      tab.classList.toggle('active', active);
       // The data attribute is the routing key; the label comes from i18n, and
       // "nownext" is spelled "nowNext" there.
       tab.textContent = this.t(tab.dataset.view === 'nownext' ? 'nowNext' : tab.dataset.view);
+      tab.id = `view-tab-${tab.dataset.view}`;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', String(active));
+      tab.setAttribute('aria-controls', 'calendarStage');
+      tab.tabIndex = active ? 0 : -1;
     }
     const stage = byId('calendarStage');
+    const activeTab = document.querySelector(`.view-tabs .tab[data-view="${this.viewMode}"]`);
+    if (stage) {
+      stage.setAttribute('role', 'tabpanel');
+      stage.setAttribute('aria-labelledby', activeTab ? activeTab.id : '');
+      if (!stage.hasAttribute('tabindex')) stage.setAttribute('tabindex', '0');
+    }
     let content;
     if (this.viewMode === 'month') content = renderMonth(this);
     else if (this.viewMode === 'week') content = renderWeek(this);
@@ -3707,17 +3798,22 @@ export class ShavinApp {
       h('span', {}, '◆'), h('span', {}, entry.title), h('span', { class: 'muted' }, entry.category === 'official' ? this.t('official') : this.t('observance'))
     ])));
     replace(byId('eventList'), info.events.length ? info.events.map((item) => h('div', { class: 'event-item' }, [
-      h('div', { class: 'event-main', onclick: () => this.openEvent(item.event, item.occurrence) }, [
-        h('i', { class: 'swatch', style: { background: item.event.color || this.categoryColor(item.event.category) } }),
+      h('button', {
+        type: 'button',
+        class: 'event-main',
+        'aria-label': `${item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)}, ${item.event.title}`,
+        onclick: () => this.openEvent(item.event, item.occurrence)
+      }, [
+        h('i', { class: 'swatch', 'aria-hidden': 'true', style: { background: item.event.color || this.categoryColor(item.event.category) } }),
         h('span', { class: 'label' }, [
           h('strong', {}, item.event.title),
           h('span', { class: 'time' }, ` ${item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)}`)
         ])
       ]),
       h('div', { class: 'event-actions' }, [
-        h('button', { type: 'button', title: this.t('edit'), onclick: () => this.openEvent(item.event, item.occurrence) }, '✎'),
-        h('button', { type: 'button', title: this.t('duplicate'), onclick: () => this.duplicateEvent(item.event) }, '⧉'),
-        h('button', { type: 'button', class: 'del', title: this.t('delete'), onclick: () => this.confirmDeleteEvent(item.event, item.occurrence, Boolean(item.event.recurrence)) }, '×')
+        h('button', { type: 'button', title: this.t('edit'), 'aria-label': this.t('edit'), onclick: () => this.openEvent(item.event, item.occurrence) }, '✎'),
+        h('button', { type: 'button', title: this.t('duplicate'), 'aria-label': this.t('duplicate'), onclick: () => this.duplicateEvent(item.event) }, '⧉'),
+        h('button', { type: 'button', class: 'del', title: this.t('delete'), 'aria-label': this.t('delete'), onclick: () => this.confirmDeleteEvent(item.event, item.occurrence, Boolean(item.event.recurrence)) }, '×')
       ])
     ])) : [h('div', { class: 'muted' }, this.t('noEvents'))]);
     this.syncTaskFilters();
@@ -4117,7 +4213,10 @@ export class ShavinApp {
     // cleared here: the menu stays open even when the pointer leaves.
     const popupView = byId('popupView');
     if (popupView) {
-      popupView.addEventListener('pointerenter', () => this._dismiss.enter());
+      popupView.addEventListener('pointerenter', () => {
+        if (this._modalClosing) return;
+        this._dismiss.enter();
+      });
       popupView.addEventListener('pointerleave', () => this._dismiss.leave());
       popupView.addEventListener('pointercancel', () => this._dismiss.leave());
       // The day cells open the quick menu themselves; a right-click on the
@@ -4171,6 +4270,15 @@ export class ShavinApp {
     document.addEventListener('pointermove', clearPlatformMenu, { passive: true });
     document.addEventListener('keydown', clearPlatformMenu);
     document.addEventListener('focusin', () => this.syncDismissSuppression());
+    // Detaching a focused dialog makes Chromium fire pointer boundary events
+    // for the surface underneath; ignore them until the frame settles.
+    document.addEventListener('shavin:modal-closing', () => { this._modalClosing = true; });
+    document.addEventListener('shavin:modal-closed', () => {
+      requestAnimationFrame(() => {
+        this._modalClosing = false;
+        this.syncDismissSuppression();
+      });
+    });
     document.addEventListener('focusout', () => setTimeout(() => this.syncDismissSuppression(), 0));
 
     click('popupClose', () => this.dismissPopup());
@@ -4223,6 +4331,27 @@ export class ShavinApp {
     for (const tab of document.querySelectorAll('.view-tabs .tab')) {
       tab.addEventListener('click', () => this.setView(tab.dataset.view));
     }
+    // A tablist is one Tab stop: arrow keys move between tabs, Home/End jump
+    // to the ends.  In RTL the visual direction is mirrored, so ArrowLeft is
+    // the next tab and ArrowRight the previous one.
+    const tabList = document.querySelector('.view-tabs');
+    if (tabList) {
+      tabList.addEventListener('keydown', (event) => {
+        const tabs = [...tabList.querySelectorAll('.tab')];
+        const index = tabs.indexOf(document.activeElement);
+        if (index < 0) return;
+        const rtl = (document.body.dir || document.documentElement.dir) === 'rtl';
+        let next = null;
+        if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = tabs.length - 1;
+        else if (event.key === 'ArrowLeft') next = (index + (rtl ? 1 : -1) + tabs.length) % tabs.length;
+        else if (event.key === 'ArrowRight') next = (index + (rtl ? -1 : 1) + tabs.length) % tabs.length;
+        if (next == null) return;
+        event.preventDefault();
+        tabs[next].focus();
+        this.setView(tabs[next].dataset.view);
+      });
+    }
     const popupNote = byId('popupNote');
     if (popupNote) popupNote.addEventListener('input', () => this._noteDebounced(this.selectedISO, popupNote.value));
     const fullNote = byId('fullNote');
@@ -4241,6 +4370,10 @@ export class ShavinApp {
     });
 
     document.addEventListener('keydown', (event) => {
+      // An open dialog owns the keyboard: its own handler traps Tab and
+      // settles Escape.  Without this guard Escape in a dialog also dismissed
+      // the popup/full surface behind it.
+      if (document.querySelector('#modalRoot .modal-card')) return;
       // Escape in a text field leaves the field first; the popup stays open so
       // a half-typed note is never dismissed by a single key press.
       if (event.key === 'Escape' && event.target.matches('input,textarea,select')) {

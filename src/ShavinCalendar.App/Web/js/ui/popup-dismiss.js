@@ -34,9 +34,9 @@ export function nextPinState(pin) {
 }
 
 export function dismissSuppressed({
-  pin = 'none', modalOpen = false, contextMenuOpen = false, inputFocused = false
+  pin = 'none', modalOpen = false, contextMenuOpen = false, inputFocused = false, modalClosing = false
 } = {}) {
-  return normalizePin(pin) !== 'none' || Boolean(modalOpen) || Boolean(contextMenuOpen) || Boolean(inputFocused);
+  return normalizePin(pin) !== 'none' || Boolean(modalOpen) || Boolean(contextMenuOpen) || Boolean(inputFocused) || Boolean(modalClosing);
 }
 
 export function createPopupDismissMachine({
