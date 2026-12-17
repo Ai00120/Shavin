@@ -532,3 +532,21 @@ python3 scripts/make_manifest.py --final
   range and sort are session view state, never preferences. Guarded by
   `tests-js/search.test.js`, `tests-js/fixtures/search/` and
   `tests-js/browser/search.mjs`; docs live in `docs/SEARCH_FA.md`.
+- Near-meaning search (P4-08 / CAP-08, ADR-008, R-14) was measured and **not**
+  adopted: search stays exact and `js/core/search.js` is untouched. The spike is
+  `scripts/semantic-search-benchmark.mjs` (never imported by `src/`, no
+  dependency, no model file, no network — it imports only `node:fs`,
+  `node:path`, `node:url` and the P4-07 core) plus the synthetic labelled corpus
+  `tests-js/fixtures/semantic-search/corpus.json`. The gate is pre-registered in
+  `SEMANTIC_GATE` (recall@5 ≥ 0.85 overall, ≥ 0.6 on paraphrase, memory ≤ 32 MB,
+  serialised index ≤ 2048 KB, cold build ≤ 300 ms, warm p95 ≤ 100 ms, model file
+  0 MB) and the measured run fails on accuracy (paraphrase recall@5 30 % vs a
+  60 % gate) while memory (28.6 MB) and latency stay inside their caps, so the
+  decision is `stop` on quality and the lexical fallback stays; the serialised
+  index (3560 KB) only matters if the index were ever persisted, which this
+  architecture never does. `tests-js/semantic-search.test.js` guards the four
+  acceptance criteria (no network path, exact-vs-near-meaning difference,
+  derived/rebuildable index that no app file imports, P4-07 regression) and
+  fails if `docs/SEMANTIC_SEARCH_SPIKE_FA.md` drifts from the gate or the
+  measured decision, so change both together. Re-run with
+  `node --expose-gc scripts/semantic-search-benchmark.mjs`.

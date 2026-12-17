@@ -1,0 +1,39 @@
+== P4-08 semantic search benchmark ==
+env: Linux 6.8.0-1055-gke x86_64, node v24.22.3, dotnet 10.0.405
+command: node --expose-gc scripts/semantic-search-benchmark.mjs
+
+corpus: 27 records, 24 labelled queries (exact=9, variant=5, paraphrase=10)
+
+class        recall@1  recall@3  recall@5  mrr     (exact search recall@5)
+exact           81.5%    100.0%    100.0%   1.00     100.0%
+variant        100.0%    100.0%    100.0%   1.00       0.0%
+paraphrase      20.0%     20.0%     30.0%   0.32       5.0%
+overall         59.7%     66.7%     70.8%   0.72      39.6%
+
+performance @ 5000 records: cold build 264.9 ms, warm query median 7.71 ms, p95 12.47 ms, heap 28.6 MB (gc exposed), serialised index 3560 KB, model file 0 MB
+
+FAIL  recall-at-5-overall          70.8% >= 85.0%
+FAIL  recall-at-5-paraphrase       30.0% >= 60.0%
+FAIL  recall-at-1-paraphrase       20.0% >= 30.0%
+PASS  memory-mb-5000                28.6 <= 32
+FAIL  disk-kb-5000                3559.9 <= 2048
+PASS  cold-build-ms-5000           264.9 <= 300
+PASS  warm-query-p95-ms-5000        12.5 <= 100
+PASS  model-disk-mb                  0.0 <= 0
+
+decision: stop (failed: recall-at-5-overall, recall-at-5-paraphrase, recall-at-1-paraphrase, disk-kb-5000)
+
+== P4-08 tests ==
+command: node --test tests-js/semantic-search.test.js
+✔ the gate verdict is exactly the pre-registered comparison (0.3288ms)
+✔ the report mirrors the gate and the measured corpus, so a stale report fails (41.51644ms)
+✔ a 5000-record index stays inside the latency budget and reports its footprint (370.955069ms)
+✔ P4-07 exact search keeps answering its own fixtures unchanged (0.98099ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 589.026879

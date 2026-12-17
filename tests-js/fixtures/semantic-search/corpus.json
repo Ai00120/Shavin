@@ -1,0 +1,422 @@
+{
+  "description": "Synthetic labelled Persian corpus for the P4-08 near-meaning feasibility spike. It is written by hand for the benchmark only: it is not a production sample and its recall numbers are not a claim about real users. Queries are grouped by what they need: `exact` shares a token with the target, `variant` shares a stem or a spelling but no token, `paraphrase` shares no token at all.",
+  "timeZoneId": "Asia/Tehran",
+  "document": {
+    "events": [
+      {
+        "id": "evt_rent",
+        "title": "تمدید قرارداد اجارهٔ خانه",
+        "description": "مهلت تمدید پایان آذر است",
+        "start": {
+          "date": "2026-12-21"
+        }
+      },
+      {
+        "id": "evt_dentist",
+        "title": "نوبت دندان‌پزشکی",
+        "description": "کشیدن دندان عقل در کلینیک ونک",
+        "start": {
+          "date": "2026-12-22"
+        }
+      },
+      {
+        "id": "evt_interview",
+        "title": "مصاحبهٔ شغلی شرکت داده‌پرداز",
+        "description": "مرحلهٔ دوم مصاحبه با مدیر فنی",
+        "start": {
+          "date": "2026-12-23"
+        }
+      },
+      {
+        "id": "evt_flight",
+        "title": "پرواز تهران به شیراز",
+        "description": "بلیت شمارهٔ ۴۵۲، ساعت ۷ صبح",
+        "start": {
+          "date": "2026-12-24"
+        }
+      },
+      {
+        "id": "evt_birthday",
+        "title": "جشن تولد سارا",
+        "description": "کافهٔ کنار پارک، ساعت ۱۸",
+        "start": {
+          "date": "2026-12-25"
+        }
+      },
+      {
+        "id": "evt_insurance",
+        "title": "تمدید بیمهٔ شخص ثالث خودرو",
+        "description": "بیمهٔ ایران، شعبهٔ مرکزی",
+        "start": {
+          "date": "2026-12-26"
+        }
+      },
+      {
+        "id": "evt_exam",
+        "title": "امتحان ریاضی پایان ترم",
+        "description": "فصل‌های ۴ تا ۷، سالن ۲۰۳",
+        "start": {
+          "date": "2026-12-27"
+        }
+      },
+      {
+        "id": "evt_service",
+        "title": "سرویس دوره‌ای خودرو",
+        "description": "تعویض روغن و فیلتر هوا",
+        "start": {
+          "date": "2026-12-28"
+        }
+      },
+      {
+        "id": "evt_meeting",
+        "title": "جلسهٔ هفتگی تیم محصول",
+        "description": "بررسی نقشهٔ راه و بودجهٔ سه‌ماهه",
+        "start": {
+          "date": "2026-12-20"
+        }
+      },
+      {
+        "id": "evt_installment",
+        "title": "پرداخت قسط وام مسکن",
+        "description": "بانک مسکن، شعبهٔ ونک",
+        "start": {
+          "date": "2026-12-29"
+        }
+      }
+    ],
+    "tasks": [
+      {
+        "id": "task_tax",
+        "title": "ارسال اظهارنامهٔ مالیاتی",
+        "notes": "سامانهٔ مالیات، رمز دوم و کد اقتصادی",
+        "dueDate": "2026-12-30",
+        "status": "todo"
+      },
+      {
+        "id": "task_passport",
+        "title": "تمدید گذرنامه",
+        "notes": "دفتر پلیس +۱۰، عکس ۶×۴",
+        "dueDate": "2026-12-31",
+        "status": "in_progress"
+      },
+      {
+        "id": "task_boiler",
+        "title": "تعمیر آبگرمکن",
+        "notes": "لوله‌کشی طبقهٔ دوم نشتی دارد",
+        "dueDate": "2026-12-30",
+        "status": "todo"
+      },
+      {
+        "id": "task_book",
+        "title": "خرید کتاب حساب دیفرانسیل",
+        "notes": "انتشارات فاطمی، چاپ پنجم",
+        "status": "todo"
+      },
+      {
+        "id": "task_report",
+        "title": "نوشتن گزارش عملکرد سه‌ماهه",
+        "notes": "برای جلسهٔ هیئت‌مدیره آماده شود",
+        "dueDate": "2026-12-29",
+        "status": "in_progress"
+      },
+      {
+        "id": "task_gym",
+        "title": "تمدید اشتراک باشگاه",
+        "notes": "سالن ورزشی محله، شهریهٔ سه‌ماهه",
+        "status": "todo"
+      },
+      {
+        "id": "task_medicine",
+        "title": "خرید داروی فشار خون",
+        "notes": "نسخهٔ دکتر رضایی، داروخانهٔ شبانه‌روزی",
+        "dueDate": "2026-12-23",
+        "status": "todo"
+      },
+      {
+        "id": "task_train",
+        "title": "رزرو بلیت قطار مشهد",
+        "notes": "برای سفر خانوادگی، کوپهٔ چهارنفره",
+        "status": "todo"
+      }
+    ],
+    "notes": {
+      "1405/09/20": "امروز با آقای رضایی دربارهٔ قرارداد صحبت کردم؛ تمدید نشد.",
+      "1405/09/21": "هوا سرد شد و بخاری روشن نشد؛ کلید برق را چک کردم.",
+      "1405/09/22": "ایدهٔ ساخت ابزاری برای پیگیری عادت‌های روزانه."
+    },
+    "inbox": [
+      {
+        "id": "inbox_groceries",
+        "rawText": "خرید نان، شیر و پنیر برای صبحانه",
+        "createdAt": "2026-12-19T08:00:00.000Z",
+        "state": "open",
+        "kind": null
+      },
+      {
+        "id": "inbox_landlord",
+        "rawText": "به مالک زنگ بزنم دربارهٔ افزایش اجاره",
+        "createdAt": "2026-12-19T09:30:00.000Z",
+        "state": "open",
+        "kind": null
+      },
+      {
+        "id": "inbox_meeting",
+        "rawText": "از مدیر بخواهم جلسهٔ بازبینی را جابه‌جا کند",
+        "createdAt": "2026-12-19T11:00:00.000Z",
+        "state": "open",
+        "kind": null
+      },
+      {
+        "id": "inbox_swim",
+        "rawText": "ثبت‌نام کلاس شنا برای دخترم",
+        "createdAt": "2026-12-18T15:00:00.000Z",
+        "state": "open",
+        "kind": null
+      }
+    ],
+    "trades": [
+      {
+        "id": "trade_steel",
+        "date": "2026-12-17",
+        "setup": "شکست سطح مقاومت در سهام فولاد",
+        "rationale": "حجم معاملات در ساعت اول بالا بود",
+        "invalidation": "بازگشت به زیر سطح شکست",
+        "state": "draft"
+      },
+      {
+        "id": "trade_gold",
+        "date": "2026-12-18",
+        "setup": "الگوی سر و شانه در طلا",
+        "rationale": "تأیید با میانگین متحرک ۲۰ روزه",
+        "invalidation": "عبور از سقف الگو",
+        "state": "draft"
+      }
+    ]
+  },
+  "queries": [
+    {
+      "id": "q-meeting",
+      "query": "جلسه هفتگی",
+      "class": "exact",
+      "relevant": [
+        "event:evt_meeting"
+      ],
+      "note": "both tokens are in the title"
+    },
+    {
+      "id": "q-dentist",
+      "query": "دندان",
+      "class": "exact",
+      "relevant": [
+        "event:evt_dentist"
+      ],
+      "note": "a title token"
+    },
+    {
+      "id": "q-passport",
+      "query": "گذرنامه",
+      "class": "exact",
+      "relevant": [
+        "task:task_passport"
+      ],
+      "note": "a task title"
+    },
+    {
+      "id": "q-insurance",
+      "query": "بیمه",
+      "class": "exact",
+      "relevant": [
+        "event:evt_insurance"
+      ],
+      "note": "a title token"
+    },
+    {
+      "id": "q-train",
+      "query": "قطار مشهد",
+      "class": "exact",
+      "relevant": [
+        "task:task_train"
+      ],
+      "note": "two title tokens"
+    },
+    {
+      "id": "q-rent",
+      "query": "اجاره",
+      "class": "exact",
+      "relevant": [
+        "event:evt_rent",
+        "inbox:inbox_landlord"
+      ],
+      "note": "two records that both say اجاره"
+    },
+    {
+      "id": "q-contract",
+      "query": "قرارداد",
+      "class": "exact",
+      "relevant": [
+        "event:evt_rent",
+        "note:1405/09/20"
+      ],
+      "note": "a title token and a daily note"
+    },
+    {
+      "id": "q-buy",
+      "query": "خرید",
+      "class": "exact",
+      "relevant": [
+        "task:task_book",
+        "task:task_medicine",
+        "inbox:inbox_groceries"
+      ],
+      "note": "one token, three records"
+    },
+    {
+      "id": "q-steel",
+      "query": "سهام فولاد",
+      "class": "exact",
+      "relevant": [
+        "trade:trade_steel"
+      ],
+      "note": "a trade setup"
+    },
+    {
+      "id": "q-installments",
+      "query": "قسطها",
+      "class": "variant",
+      "relevant": [
+        "event:evt_installment"
+      ],
+      "note": "plural suffix without ZWNJ; exact search misses it"
+    },
+    {
+      "id": "q-reports",
+      "query": "گزارشها",
+      "class": "variant",
+      "relevant": [
+        "task:task_report"
+      ],
+      "note": "plural suffix without ZWNJ; exact search misses it"
+    },
+    {
+      "id": "q-books",
+      "query": "کتابها",
+      "class": "variant",
+      "relevant": [
+        "task:task_book"
+      ],
+      "note": "plural suffix without ZWNJ; exact search misses it"
+    },
+    {
+      "id": "q-insurance-policy",
+      "query": "بیمه‌نامه",
+      "class": "variant",
+      "relevant": [
+        "event:evt_insurance"
+      ],
+      "note": "a compound the record does not spell"
+    },
+    {
+      "id": "q-bookshop",
+      "query": "کتابفروشی",
+      "class": "variant",
+      "relevant": [
+        "task:task_book"
+      ],
+      "note": "a derived noun the record does not contain"
+    },
+    {
+      "id": "q-doctor",
+      "query": "طبیب",
+      "class": "paraphrase",
+      "relevant": [
+        "event:evt_dentist"
+      ],
+      "note": "a synonym for پزشک; no shared token or stem"
+    },
+    {
+      "id": "q-tenant",
+      "query": "مستأجر",
+      "class": "paraphrase",
+      "relevant": [
+        "event:evt_rent",
+        "inbox:inbox_landlord"
+      ],
+      "note": "the other side of the lease; no shared token"
+    },
+    {
+      "id": "q-groceries",
+      "query": "خواربار",
+      "class": "paraphrase",
+      "relevant": [
+        "inbox:inbox_groceries"
+      ],
+      "note": "a category the capture never names"
+    },
+    {
+      "id": "q-car",
+      "query": "ماشین",
+      "class": "paraphrase",
+      "relevant": [
+        "event:evt_insurance",
+        "event:evt_service"
+      ],
+      "note": "a colloquial synonym for خودرو; no shared token"
+    },
+    {
+      "id": "q-tax-authority",
+      "query": "دارایی",
+      "class": "paraphrase",
+      "relevant": [
+        "task:task_tax"
+      ],
+      "note": "the tax administration; the task says مالیات"
+    },
+    {
+      "id": "q-airplane",
+      "query": "هواپیما",
+      "class": "paraphrase",
+      "relevant": [
+        "event:evt_flight"
+      ],
+      "note": "a synonym for پرواز; no shared token"
+    },
+    {
+      "id": "q-sport",
+      "query": "ورزش",
+      "class": "paraphrase",
+      "relevant": [
+        "task:task_gym",
+        "inbox:inbox_swim"
+      ],
+      "note": "the activity, not the venue or the class"
+    },
+    {
+      "id": "q-pill",
+      "query": "قرص",
+      "class": "paraphrase",
+      "relevant": [
+        "task:task_medicine"
+      ],
+      "note": "a synonym for دارو; no shared token"
+    },
+    {
+      "id": "q-plumber",
+      "query": "تعمیرکار",
+      "class": "paraphrase",
+      "relevant": [
+        "task:task_boiler"
+      ],
+      "note": "the person, not the action"
+    },
+    {
+      "id": "q-stock-market",
+      "query": "بورس",
+      "class": "paraphrase",
+      "relevant": [
+        "trade:trade_steel",
+        "trade:trade_gold"
+      ],
+      "note": "the venue the trades never name"
+    }
+  ]
+}
