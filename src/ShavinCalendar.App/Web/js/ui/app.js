@@ -29,7 +29,12 @@ import {
   serializeData, exportDocument, importDocument, mergeEvents, parseDataJson, APP_VERSION,
   MAX_JSON_IMPORT_BYTES, MAX_ICS_IMPORT_BYTES
 } from '../core/storage.js';
-import { resolveAccent, appearanceCssVariables, ACCENT_VARIABLES } from '../core/appearance.js';
+import {
+  resolveAccent, appearanceCssVariables, ACCENT_VARIABLES, APPEARANCE_RESET_KEYS
+} from '../core/appearance.js';
+import {
+  createPreview, previewPatch, previewChanges, previewDraft
+} from '../core/preview.js';
 import {
   BUILTIN_PROFILES, PROFILE_MAX_COUNT, PROFILE_MAX_BYTES, DEFAULT_PROFILE_ID,
   activeProfile as resolveActiveProfile, switchProfile, createProfile, cleanProfileName,
@@ -136,6 +141,9 @@ export class ShavinApp {
     this._changeSeq = 0;
     this._flushPromise = null;
     this._readOnlyReason = this.data.meta?.readOnlyReason || null;
+    // Settings preview (P7-03): null means the stored preferences are the only
+    // value in play.  A preview session holds its own snapshot and draft.
+    this._preview = null;
     this._startupNoticeShown = false;
     this._hoverOpen = createHoverOpenMachine({
       delayMs: this.prefs.hoverOpenDelayMs,
@@ -308,7 +316,10 @@ export class ShavinApp {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   }
 
-  get prefs() { return this.data.preferences; }
+  // While a preview is open the UI reads the draft; the stored document is
+  // still untouched until Apply.
+  get prefs() { return this._preview ? this._preview.draft : this.data.preferences; }
+  get previewActive() { return Boolean(this._preview); }
   get t() { return this.i18n.t.bind(this.i18n); }
   get system() { return this._system; }
   get secondarySystem() { return this._secondarySystem; }
@@ -1058,14 +1069,26 @@ export class ShavinApp {
 
   // ---------- preferences ----------
   updatePrefs(patch) {
+    if (this._preview) {
+      // Preview (P7-03): the draft changes and the UI repaints, but the stored
+      // document is not touched and no save is scheduled.  Apply is the only
+      // path that persists a preview.
+      this._preview = previewPatch(this._preview, patch);
+      this.applyPreferenceSideEffects(patch);
+      return;
+    }
     this.data.preferences = normalizePreferences({ ...this.data.preferences, ...patch });
+    this.applyPreferenceSideEffects(patch);
+    this.scheduleSave();
+  }
+
+  applyPreferenceSideEffects(patch) {
     this.rebuildSystems();
     this.applyDocumentPreferences();
     this.syncHoverSettings();
     if (Object.hasOwn(patch, 'popupPinSticky')) {
       this.applyPin(this.prefs.popupPinSticky ? 'sticky' : 'none');
     }
-    this.scheduleSave();
   }
 
   syncHoverSettings() {
@@ -1086,6 +1109,67 @@ export class ShavinApp {
     const defaults = defaultPreferences();
     if (!Object.hasOwn(defaults, key)) return false;
     this.updatePrefs({ [key]: defaults[key] });
+    return true;
+  }
+
+  // ---------- settings preview (P7-03) ----------
+  // A preview is a temporary layer: the snapshot is the exact stored state, the
+  // draft is what the UI paints, and neither reaches the document before Apply.
+  beginSettingsPreview() {
+    if (this._preview) return true;
+    this._preview = createPreview(this.data.preferences);
+    return true;
+  }
+
+  cancelSettingsPreview() {
+    if (!this._preview) return false;
+    this._preview = null;
+    // The document was never touched, so repainting from it is the whole
+    // rollback; only the derived locale and native window values need a resend.
+    this.i18n.setLocale(this.data.preferences.uiLocale);
+    this.locale = this.i18n.locale;
+    this.applyPreferenceSideEffects({ popupPinSticky: this.data.preferences.popupPinSticky });
+    this.refresh();
+    return true;
+  }
+
+  async commitSettingsPreview() {
+    if (!this._preview) return false;
+    const changed = previewChanges(this._preview);
+    if (!changed.length) {
+      this._preview = null;
+      return true;
+    }
+    // Machine-owned registration is deferred to Apply: a preview edit must not
+    // change the OS startup entry or the global hotkey before it is committed.
+    if (changed.includes('startupEnabled') &&
+        this._preview.draft.startupEnabled !== this._preview.snapshot.startupEnabled) {
+      const result = await bridge.setStartup(Boolean(this._preview.draft.startupEnabled));
+      if (!result.ok && !result.unsupported) {
+        showToast(result.error || this.t('error'), 'error');
+        return false;
+      }
+      if (result.unsupported) showToast(this.t('restartRequired'));
+    }
+    const draft = previewDraft(this._preview);
+    this._preview = null;
+    this.data.preferences = normalizePreferences(draft);
+    this.applyPreferenceSideEffects({ popupPinSticky: this.data.preferences.popupPinSticky });
+    if (changed.includes('quickCaptureHotkey') || changed.includes('quickCaptureEnabled')) {
+      await this.syncHotkeyToHost();
+    }
+    this.scheduleSave();
+    this.refresh();
+    return true;
+  }
+
+  // Scoped reset (P7-03): only the appearance controls, never language, time
+  // zone, pointer timing or a user-authored list.
+  resetAppearance() {
+    const defaults = defaultPreferences();
+    const patch = {};
+    for (const key of APPEARANCE_RESET_KEYS) patch[key] = defaults[key];
+    this.updatePrefs(patch);
     return true;
   }
 
@@ -1238,6 +1322,12 @@ export class ShavinApp {
   }
 
   resetSettings() {
+    if (this._preview) {
+      // Reset all is a preview edit like any other; Apply is still the only
+      // persist point, so Cancel can undo the reset exactly.
+      this.updatePrefs(resetPreferences(this.prefs));
+      return true;
+    }
     this.data.preferences = resetPreferences(this.data.preferences);
     this.rebuildSystems();
     this.applyDocumentPreferences();
@@ -1245,9 +1335,13 @@ export class ShavinApp {
     this.applyPin('none');
     this.scheduleSave();
     this.refresh();
+    return true;
   }
 
   replaceData(data) {
+    // A replaced document owns its preferences; a draft from the old one must
+    // never be applied on top of it.
+    this._preview = null;
     this.data = upgradeData(data);
     this._readOnlyReason = this.data.meta?.readOnlyReason || null;
     this.syncInboxDraftFromDocument();
@@ -1726,9 +1820,9 @@ export class ShavinApp {
     this._inboxDraft.text = next;
     // Written directly instead of through `updatePrefs`: that path re-applies
     // the document preferences and re-posts the dock settings to the host,
-    // which must not happen on every keystroke.  The value is already inside
-    // the validated length, so the next normalisation keeps it as is.
-    this.prefs.inboxDraftText = next;
+    // which must not happen on every keystroke.  The stored document is the
+    // only source of truth, so a settings preview never owns this buffer.
+    this.data.preferences.inboxDraftText = next;
     this.scheduleSave();
   }
 
@@ -3462,7 +3556,8 @@ export class ShavinApp {
 
   setQuickCaptureEnabled(enabled) {
     this.updatePrefs({ quickCaptureEnabled: Boolean(enabled) });
-    return this.syncHotkeyToHost();
+    // The host registration follows the committed preference, not a preview.
+    return this._preview ? Promise.resolve(null) : this.syncHotkeyToHost();
   }
 
   renderPopupSummaryOnly() {

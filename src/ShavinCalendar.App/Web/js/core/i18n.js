@@ -726,6 +726,14 @@ export const STRINGS = Object.freeze({
     opacityPercent: '{n}٪',
     opacityHint: 'کمترین مقدار ۶۰٪ است؛ ۱۰۰٪ پنجره‌ی کاملاً مات است.',
     resetSetting: 'بازگردانی این تنظیم',
+    // Settings preview and scoped reset (P7-03).
+    settingsPreview: 'پیش‌نمایش',
+    applySettings: 'اعمال',
+    settingsPreviewHint: 'حالت پیش‌نمایش: تغییرها همین حالا دیده می‌شوند اما تا زدن «اعمال» ذخیره نمی‌شوند. «انصراف» مقادیر قبلی را برمی‌گرداند.',
+    settingsApplied: 'تنظیمات ذخیره شد',
+    settingsPreviewCancelled: 'پیش‌نمایش لغو شد؛ مقادیر قبلی برگشتند',
+    resetAppearance: 'بازگردانی ظاهر',
+    confirmResetAppearance: 'همه‌ی تنظیمات ظاهر به پیش‌فرض برگردد؟ فقط ظاهر بازنشانی می‌شود؛ زبان، منطقه‌ی زمانی و بقیه‌ی تنظیمات دست‌نخورده می‌مانند.',
     // Profiles (P7-02).
     profiles: 'پروفایل‌ها',
     profilesHint: 'یک پروفایل فقط ظاهر و چیدمان را نگه می‌دارد؛ تعویض آن هیچ رویداد، کار، یادداشت یا معامله‌ای را تغییر نمی‌دهد.',
@@ -1717,6 +1725,14 @@ export const STRINGS = Object.freeze({
     opacityPercent: '{n}%',
     opacityHint: 'The minimum is 60%; 100% is a fully opaque window.',
     resetSetting: 'Reset this setting',
+    // Settings preview and scoped reset (P7-03).
+    settingsPreview: 'Preview',
+    applySettings: 'Apply',
+    settingsPreviewHint: 'Preview mode: changes are shown immediately but are not saved until Apply. Cancel restores the previous values.',
+    settingsApplied: 'Settings saved',
+    settingsPreviewCancelled: 'Preview cancelled; the previous values were restored',
+    resetAppearance: 'Reset appearance',
+    confirmResetAppearance: 'Reset every appearance setting to its default? Only the look is reset; language, time zone and the other settings stay untouched.',
     // Profiles (P7-02).
     profiles: 'Profiles',
     profilesHint: 'A profile keeps the look and layout only; switching one never changes an event, task, note or trade.',

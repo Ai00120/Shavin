@@ -23,20 +23,30 @@ import {
 export function openSettings(state) {
   const t = state.t;
   const prefs = state.prefs;
+  const previewing = state.previewActive;
   // The durable scheduler state belongs to the host; asking again when the page
   // opens keeps the line truthful after a resume or a settings change.
   void state.refreshReminderSchedulerState();
   const card = h('div', {});
+  if (previewing) card.dataset.settingsPreview = 'on';
+  // A dialog that only needs to repaint (language, reset, profile) must not end
+  // the preview; closing it any other way cancels and restores the snapshot.
+  let keepPreview = false;
+  const rerender = () => {
+    keepPreview = true;
+    modal.close();
+    openSettings(state);
+  };
   const closeBtn = h('button', { type: 'button', class: 'icon-btn modal-close', title: t('close'), 'aria-label': t('close'), onclick: () => modal.close() }, '×');
 
-  const apply = (patch, { rerender = true } = {}) => {
+  const apply = (patch, { refresh = true } = {}) => {
     state.updatePrefs(patch);
-    if (rerender) state.refresh();
+    if (refresh) state.refresh();
   };
 
   const langButtons = h('div', { class: 'segmented' }, [
-    h('button', { type: 'button', class: prefs.uiLocale === 'fa' ? 'on' : '', onclick: () => { state.setLocale('fa'); modal.close(); openSettings(state); } }, 'فارسی'),
-    h('button', { type: 'button', class: prefs.uiLocale === 'en' ? 'on' : '', onclick: () => { state.setLocale('en'); modal.close(); openSettings(state); } }, 'English')
+    h('button', { type: 'button', class: prefs.uiLocale === 'fa' ? 'on' : '', onclick: () => { state.setLocale('fa'); rerender(); } }, 'فارسی'),
+    h('button', { type: 'button', class: prefs.uiLocale === 'en' ? 'on' : '', onclick: () => { state.setLocale('en'); rerender(); } }, 'English')
   ]);
 
   const themeButtons = h('div', { class: 'segmented' }, ['dark', 'light', 'high-contrast'].map((theme) => h('button', {
@@ -94,8 +104,7 @@ export function openSettings(state) {
     dataset: { resetSetting: key },
     onclick: () => {
       state.resetPreference(key);
-      modal.close();
-      openSettings(state);
+      rerender();
     }
   }, '⟲');
 
@@ -123,8 +132,7 @@ export function openSettings(state) {
   });
   const themeAccentBtn = button(t('accentThemeDefault'), 'subtle-btn', () => {
     state.updatePrefs({ accent: '' });
-    modal.close();
-    openSettings(state);
+    rerender();
   });
 
   const fontSelect = select([
@@ -291,6 +299,12 @@ export function openSettings(state) {
     onchange: (event) => apply({ reminderQuietHours: { ...state.prefs.reminderQuietHours, end: event.target.value } })
   });
   const startupEnabled = h('input', { type: 'checkbox', checked: prefs.startupEnabled, onchange: async (event) => {
+    // In a preview the OS startup entry is untouched until Apply; that is the
+    // one place the host registration runs.
+    if (state.previewActive) {
+      apply({ startupEnabled: event.target.checked });
+      return;
+    }
     const result = await bridge.setStartup(event.target.checked);
     if (result.ok || result.unsupported) {
       apply({ startupEnabled: event.target.checked });
@@ -328,7 +342,8 @@ export function openSettings(state) {
     }
     hotkeyInput.value = gesture;
     state.updatePrefs({ quickCaptureHotkey: gesture });
-    await state.syncHotkeyToHost();
+    // Registration is host-owned and happens on Apply, never on a preview edit.
+    if (!state.previewActive) await state.syncHotkeyToHost();
     hotkeyStateLine.textContent = state.hotkeyStateText();
   };
   hotkeyInput.addEventListener('change', commitHotkey);
@@ -747,10 +762,7 @@ export function openSettings(state) {
           dataset: { profileApply: profile.id },
           'aria-label': `${t('profileApply')}: ${state.profileLabel(profile)}`,
           onclick: () => {
-            if (state.applyProfileById(profile.id)) {
-              modal.close();
-              openSettings(state);
-            }
+            if (state.applyProfileById(profile.id)) rerender();
           }
         }, t('profileApply')),
         h('button', {
@@ -818,10 +830,7 @@ export function openSettings(state) {
           if (state.saveCurrentAsProfile({
             name: profileNameInput.value,
             kind: profileKindSelect.value
-          })) {
-            modal.close();
-            openSettings(state);
-          }
+          })) rerender();
         }
       }, t('profileSave')),
       h('button', {
@@ -830,17 +839,75 @@ export function openSettings(state) {
         id: 'profileImportBtn',
         onclick: async () => {
           const profile = await state.importProfile();
-          if (profile) {
-            modal.close();
-            openSettings(state);
-          }
+          if (profile) rerender();
         }
       }, t('profileImport'))
     ])
   ]);
 
+  const applyPreview = async () => {
+    const applied = await state.commitSettingsPreview();
+    if (applied) showToast(t('settingsApplied'), 'success');
+    // A failed commit keeps the draft (and its reason) on screen.
+    rerender();
+  };
+  const footer = state.previewActive
+    ? h('div', { class: 'modal-actions settings-preview-actions' }, [
+      h('button', {
+        type: 'button',
+        class: 'subtle-btn',
+        dataset: { settingsCancel: '' },
+        onclick: () => {
+          state.cancelSettingsPreview();
+          showToast(t('settingsPreviewCancelled'), 'warning');
+          rerender();
+        }
+      }, t('cancel')),
+      h('button', {
+        type: 'button',
+        class: 'primary-btn',
+        dataset: { settingsApply: '' },
+        onclick: () => { void applyPreview(); }
+      }, t('applySettings'))
+    ])
+    : h('div', { class: 'modal-actions' }, [
+      h('button', {
+        type: 'button',
+        class: 'subtle-btn',
+        dataset: { settingsPreview: '' },
+        onclick: () => {
+          state.beginSettingsPreview();
+          rerender();
+        }
+      }, t('settingsPreview')),
+      button(t('close'), 'primary-btn', () => modal.close())
+    ]);
+
+  // Enter applies a preview and Escape cancels it (openModal closes, onClose
+  // restores).  A focused button keeps its own Enter behaviour, and a
+  // multi-line field keeps Enter as a newline.
+  card.addEventListener('keydown', (event) => {
+    if (!state.previewActive) return;
+    if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    const target = event.target;
+    if (target instanceof HTMLElement) {
+      if (['BUTTON', 'TEXTAREA', 'A', 'SELECT'].includes(target.tagName) || target.isContentEditable) return;
+      // Flush a pending change event before the draft is committed.
+      target.blur();
+    }
+    event.preventDefault();
+    setTimeout(() => { void applyPreview(); }, 0);
+  });
+
   const sections = [
     h('h3', {}, t('settings')),
+    state.previewActive
+      ? h('div', {
+        class: 'hint settings-preview-banner',
+        id: 'settingsPreviewBanner',
+        role: 'status'
+      }, t('settingsPreviewHint'))
+      : null,
     h('div', { class: 'settings-grid' }, [
       formRow(t('language'), langButtons),
       formRow(t('theme'), themeButtons),
@@ -883,6 +950,23 @@ export function openSettings(state) {
         formRow(t('windowOpacity'), h('div', { class: 'appearance-control' }, [
           opacitySelect, resetButton('windowOpacity', 'windowOpacity')
         ]), { hint: t('opacityHint') })
+      ]),
+      // Scoped reset (P7-03): the appearance group only.  It is destructive, so
+      // it asks first, and it is visibly separate from "reset all settings".
+      h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
+        h('button', {
+          type: 'button',
+          class: 'subtle-btn',
+          dataset: { resetAppearance: '' },
+          onclick: async () => {
+            const ok = await openConfirm(state, t('confirmResetAppearance'), {
+              title: t('resetAppearance'), okLabel: t('resetAppearance'), danger: true
+            });
+            if (!ok) { openSettings(state); return; }
+            state.resetAppearance();
+            openSettings(state);
+          }
+        }, t('resetAppearance'))
       ])
     ]),
     profilesSection,
@@ -947,15 +1031,25 @@ export function openSettings(state) {
       h('p', { class: 'muted' }, `${t('appName')} ${state.appVersion} — ${t('dataSafe')}`),
       h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
         button(t('resetSettings'), 'subtle-btn', async () => {
-          const ok = await openConfirm(state, t('confirmResetSettings'), { okLabel: t('resetSettings'), danger: true });
+          const ok = await openConfirm(state, t('confirmResetSettings'), {
+            title: t('resetSettings'), okLabel: t('resetSettings'), danger: true
+          });
           if (!ok) { openSettings(state); return; }
           state.resetSettings();
           openSettings(state);
-        })
+        }, { dataset: { resetAllSettings: '' } })
       ])
     ]),
-    h('div', { class: 'modal-actions' }, [button(t('close'), 'primary-btn', () => modal.close())])
+    footer
   ];
-  card.append(closeBtn, ...sections);
-  const modal = openModal(card, { wide: true });
+  card.append(closeBtn, ...sections.filter(Boolean));
+  const modal = openModal(card, {
+    wide: true,
+    onClose: () => {
+      // Closing the surface without Apply must leave the stored values exactly
+      // as they were; a pure repaint re-render keeps the draft instead.
+      if (!keepPreview) state.cancelSettingsPreview();
+      keepPreview = false;
+    }
+  });
 }

@@ -65,6 +65,14 @@ export const WINDOW_OPACITY_MIN_PERCENT = 60;
 export const WINDOW_OPACITY_MAX_PERCENT = 100;
 export const WINDOW_OPACITY_DEFAULT_PERCENT = 100;
 
+// The scoped reset (P7-03): exactly the controls the appearance section shows,
+// including the dock scale it owns (DCK-01).  Language, time zone, week
+// numbers, pointer timing and every user-authored list stay outside, so
+// "reset appearance" can never be mistaken for "reset all settings".
+export const APPEARANCE_RESET_KEYS = Object.freeze([
+  'accent', 'fontFamily', 'textSize', 'density', 'dockSize', 'popupSize', 'windowOpacity'
+]);
+
 const HEX_COLOR = /^#[0-9a-f]{6}$/;
 
 /**
