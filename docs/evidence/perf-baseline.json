@@ -1,0 +1,121 @@
+{
+  "profile": "P8-06 / PERF-01 active-surface render gating",
+  "label": "baseline",
+  "method": "scripts/perf-profile.mjs, three runs; every value is the median of the three runs, and each run already medians five samples",
+  "environment": {
+    "node": "v24.22.3",
+    "platform": "linux 6.8.0-1055-gke",
+    "cpu": "AMD EPYC 9B14",
+    "cores": 4,
+    "runs": 5,
+    "chromium": "141.0.7390.37"
+  },
+  "storage": [
+    {
+      "label": "500 events",
+      "megabytes": 0.54,
+      "validateMs": 2.1,
+      "serializeMs": 5.3,
+      "parseMs": 13.3,
+      "heapMb": 28.5
+    },
+    {
+      "label": "2000 events (~2 MB)",
+      "megabytes": 1.98,
+      "validateMs": 5.2,
+      "serializeMs": 18.6,
+      "parseMs": 43.6,
+      "heapMb": 31.6
+    },
+    {
+      "label": "5000 events (~5 MB cap)",
+      "megabytes": 4.89,
+      "validateMs": 12.1,
+      "serializeMs": 51,
+      "parseMs": 116.3,
+      "heapMb": 37.7
+    }
+  ],
+  "browser": {
+    "500": {
+      "events": 500,
+      "heapMb": 5.1,
+      "coldStartMs": 324.8,
+      "popupOpenMs": 8.6,
+      "monthChangeMs": 15.7,
+      "dockRefreshMs": 16.9,
+      "popupRefreshMs": 21.6,
+      "fullRefreshMs": 41.3,
+      "searchColdMs": 25.6,
+      "searchWarmMs": 9.1,
+      "saveMs": 30.1,
+      "cpuTaskSeconds": 1.6,
+      "renders": {
+        "dockRefresh": {
+          "dock": 5,
+          "popup": 5,
+          "full": 5
+        },
+        "popupRefresh": {
+          "dock": 5,
+          "popup": 5,
+          "full": 5
+        },
+        "popupMonthChange": {
+          "dock": 5,
+          "popup": 5,
+          "full": 5
+        },
+        "fullRefresh": {
+          "dock": 5,
+          "popup": 5,
+          "full": 5
+        }
+      },
+      "errors": []
+    },
+    "5000": {
+      "events": 5000,
+      "heapMb": 14.2,
+      "coldStartMs": 986.5,
+      "popupOpenMs": 63.1,
+      "monthChangeMs": 110.1,
+      "dockRefreshMs": 107.6,
+      "popupRefreshMs": 110.5,
+      "fullRefreshMs": 161.1,
+      "searchColdMs": 52.4,
+      "searchWarmMs": 15.9,
+      "saveMs": 75.7,
+      "cpuTaskSeconds": 7.1,
+      "renders": {
+        "dockRefresh": {
+          "dock": 5,
+          "popup": 5,
+          "full": 5
+        },
+        "popupRefresh": {
+          "dock": 5,
+          "popup": 5,
+          "full": 5
+        },
+        "popupMonthChange": {
+          "dock": 5,
+          "popup": 5,
+          "full": 5
+        },
+        "fullRefresh": {
+          "dock": 5,
+          "popup": 5,
+          "full": 5
+        }
+      },
+      "errors": []
+    }
+  },
+  "stress": {
+    "events": 50000,
+    "popupOpenMs": 144.5,
+    "monthChangeMs": 173.4,
+    "fullOpenMs": 51.8
+  }
+}

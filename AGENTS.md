@@ -814,3 +814,20 @@ python3 scripts/make_manifest.py --final
   dataset still carries `licenseStatus: unconfirmed` and renders as
   `partial`/`unofficial` (R-15); Windows WebView2 policy validation is still
   NOT RUN.
+- Active-surface rendering (P8-06 / PERF-01, R-11) is the render contract:
+  `js/ui/render-plan.js` is pure and returns which of the three trees (`dock`,
+  `popup`, `full`) one repaint must build, `paintActiveSurface()` in `app.js`
+  is the only painter that `refresh()` and `render()` use, and a surface is
+  rendered when its mode becomes active. A hidden surface is never rebuilt, so
+  the popup's month grid and the full surface's 900-day index no longer run in
+  dock mode. The shared chrome (the body-level focus ring and the dock button's
+  accessible name) lives in `syncDockChrome()` and is updated in every mode, so
+  skipping a surface never skips it. No data, schema, preference or visual
+  change. Measured before/after numbers, budgets and the remaining hotspot (the
+  dock badge expands every recurring event, ~48 ms at the 5 MB cap) are in
+  `docs/PERFORMANCE_FA.md` and `docs/evidence/perf-*.json`; re-run with
+  `npm run benchmark:perf`. Guarded by `tests-js/render-plan.test.js`,
+  `tests-js/browser/perf-profile.mjs` and the Core
+  `Saving_a_large_document_stays_inside_the_documented_budget` theory (2 MB and
+  5 MB through the real `DataFileStore`, 1 s ceiling).
+  Windows WPF/WebView2 profiling is NOT RUN.

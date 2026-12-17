@@ -256,6 +256,46 @@ public sealed class DataFileStoreTests : IDisposable
         Assert.DoesNotContain("\\u06", text);
     }
 
+    // P8-06 / PERF-01: the documented budget is "a 2 MB document saves in under
+    // one second". The UI serialises and the host replaces the file, so the
+    // second half of that path is measured here on the real store: the first
+    // save creates the primary, the second replaces it and rotates the previous
+    // file into .bak, which is the path every real edit takes. The ceiling is
+    // deliberately generous - this is a regression guard, not a benchmark - and
+    // the measured value is printed so it can be compared with the profile in
+    // docs/PERFORMANCE_FA.md.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(5)]
+    public async Task Saving_a_large_document_stays_inside_the_documented_budget(int megabytes)
+    {
+        // PersianDocument rounds up to a whole repeat, so a 5 MB request must
+        // stay just under the cap or it would build a document the store refuses.
+        var target = Math.Min(megabytes * 1024L * 1024L, AppPaths.MaxDataBytes - 8192);
+        var data = PersianDocument(target);
+        var canonical = DataFileStore.CanonicalByteCount(data);
+        Assert.InRange(canonical, (long)(target * 0.9), AppPaths.MaxDataBytes);
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var first = await _store.SaveAsync(data);
+        var firstMs = clock.Elapsed.TotalMilliseconds;
+        clock.Restart();
+        var second = await _store.SaveAsync(data);
+        var secondMs = clock.Elapsed.TotalMilliseconds;
+
+        Assert.True(first.Ok, first.Error);
+        Assert.True(second.Ok, second.Error);
+        Assert.True(File.Exists(_dataPath));
+        Assert.True(File.Exists(_dataPath + ".bak"));
+        Assert.True(firstMs < 1000, $"first save of {megabytes} MB took {firstMs:F1} ms");
+        Assert.True(secondMs < 1000, $"replacing save of {megabytes} MB took {secondMs:F1} ms");
+
+        var loaded = await _store.LoadAsync();
+        Assert.False(loaded.PrimaryInvalid);
+        Assert.Equal(canonical, DataFileStore.CanonicalByteCount(loaded.Data));
+        Console.WriteLine($"save budget: {megabytes} MB first {firstMs:F1} ms, replace {secondMs:F1} ms");
+    }
+
     [Fact]
     public async Task Legacy_escaped_primary_above_the_canonical_cap_still_loads()
     {
