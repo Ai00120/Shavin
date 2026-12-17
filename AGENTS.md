@@ -771,6 +771,28 @@ python3 scripts/make_manifest.py --final
   `BackupSchedulerTests`, `BackupRetentionTests` and `BackupHealthTests`; docs
   live in `docs/DATA_AND_BACKUP_FA.md`. Windows runtime validation (startup
   schedule, permission and read-only behaviour) is still NOT RUN.
+- Optional encrypted backups (P8-05 / SEC-04, ADR-015) are additive and **off by
+  default**: `BackupEncryptionService` only reads a verified plaintext backup and
+  writes a separate `Backups/<name>.bak.enc` container plus its sidecar, so the
+  live document, `schemaVersion` (4), the plaintext backup set and retention are
+  untouched. `EncryptedBackupContainer` is the pure v1 format: 64-byte header
+  (magic/version/KDF id/cipher id/iterations/salt/nonce/key check/plaintext
+  length) used as GCM AAD, PBKDF2-HMAC-SHA256 at 600 000 iterations with a fresh
+  16-byte salt, AES-256-GCM with a 12-byte nonce and a 16-byte tag. The
+  passphrase is the only key and is never stored, logged or sent over the
+  bridge; a lost passphrase loses only the containers because the plaintext
+  backup stays the documented recovery path. `PlanEnable`/`EnableAsync` require
+  an explicit `acknowledgeUnrecoverable`, `CreateAsync` refuses while the switch
+  is off or the source is unverified, `RotateAsync` verifies the staged re-seal
+  before the atomic replace and leaves the original byte-for-byte on a wrong old
+  or an invalid new passphrase, and `ExportPlaintextAsync` is the only plaintext
+  path (own acknowledgement, absolute target outside the data folder, never
+  overwrites). `open` never applies the creation passphrase rule, so a future
+  policy change cannot lock an old container. DPAPI is deliberately not used: it
+  would bind a backup to one Windows user/machine and create the unrecoverable
+  loss SEC-04 forbids. No settings UI exists yet and nothing is encrypted
+  automatically. Guarded by `BackupEncryptionTests`; docs live in
+  `docs/BACKUP_ENCRYPTION_FA.md`; Windows runtime validation is NOT RUN.
 - The privacy/threat-model audit (P8-04 / SEC-01…03, DAT-01, DAT-09, HOL-01,
   ADR-004, ADR-009) is documented in `docs/THREAT_MODEL_FA.md`. Four host-side
   guards are load-bearing and mirrored by static tests in

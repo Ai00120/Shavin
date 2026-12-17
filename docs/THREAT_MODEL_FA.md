@@ -16,7 +16,7 @@ Commit `d193fb2` (پس از P8-03). هیچ ادعای اجرای Windows در ا
 | پشتیبان‌ها + sidecar هش + کپی پیوست‌ها | `%LOCALAPPDATA%\ShavinCalendar\Backups` | شخصی |
 | لاگ عملیاتی | `%LOCALAPPDATA%\ShavinCalendar\ShavinCalendar.log` | عملیاتی، بدون محتوا |
 | cache مرورگر | `%LOCALAPPDATA%\ShavinCalendar\WebView2` | قابل بازسازی |
-| کلید/اعتبارنامه | ندارد (برنامه اعتبارنامه ذخیره نمی‌کند) | — |
+| کلید/اعتبارنامه | ندارد (برنامه اعتبارنامه ذخیره نمی‌کند؛ گذرواژه‌ی اختیاری کانتینر پشتیبان P8-05 فقط در حافظه می‌ماند) | — |
 
 دارایی‌هایی که باید محافظت شوند: محرمانگی محتوای شخصی، یکپارچگی سند (نبود بازنویسی خاموش)،
 و نبود خروج شبکه‌ای (ADR-004).
@@ -93,6 +93,13 @@ Commit `d193fb2` (پس از P8-03). هیچ ادعای اجرای Windows در ا
   فعال (`html`, `htm`, `xhtml`, `svg`, `mht`, `mhtml`, `swf`, `chm`, `hlp`)، Office ماکرو‌دار
   (`docm`, `xlsm`, `pptm`) و بسته/دیسک (`msix`, `appx`, `iso`, `vhd`, `vhdx`) است و در Host و JS
   یکسان نگه داشته می‌شود.
+- SEC-04: رمزگذاری at-rest **اختیاری و پیش‌فرض خاموش** است و فقط پشتیبان را پوشش
+  می‌دهد (`BackupEncryptionService`، ADR-015). کلید از گذرواژه با PBKDF2-HMAC-SHA256
+  (۶۰۰٬۰۰۰ تکرار، salt تازه) مشتق و با AES-256-GCM رمز می‌شود؛ هیچ کلید، salt مشترک،
+  escrow یا کد بازیابی ذخیره نمی‌شود و گذرواژه در سند، sidecar، لاگ و پیام پل نیست.
+  گم شدن گذرواژه فقط کانتینرها را از دست می‌دهد چون پشتیبان plaintext مسیر بازیابی
+  رسمی است. خروجی plaintext فقط با تأیید جداگانه و مقصدی بیرون پوشه‌ی داده ممکن است.
+  DPAPI رد شده است چون رمز را به یک کاربر/ماشین Windows گره می‌زند.
 - HOL-01: هر dataset `country`، `region`، `category` (کلید `official`/`religious`/`observances`)،
   `sourceUrl`، `license`، `licenseStatus`، `version`، `retrievedAt`، `effectiveYears` و
   `integrity.sha256` دارد. dataset با مجوز تأییدنشده `partial`/`unofficial` می‌ماند.
@@ -109,6 +116,7 @@ Commit `d193fb2` (پس از P8-03). هیچ ادعای اجرای Windows در ا
 | Core `ValidationAndLoggingTests` | نرمال‌سازی reason، sanitize لاگ، شکل سند |
 | Core `AttachmentStoreTests` | مسیر امن، refusal محتوای فعال، کپی بدون overwrite |
 | Core `BackupServiceTests` | بازیابی امن و safety backup |
+| Core `BackupEncryptionTests` | پیش‌فرض خاموش، تأیید اجباری، چرخش کلید، گذرواژه‌ی اشتباه، فایل خراب، قابل‌حمل بودن، گم شدن گذرواژه و خروجی plaintext |
 
 اجرای دستی اسکن: `node --test tests-js/privacy-audit.test.js`.
 

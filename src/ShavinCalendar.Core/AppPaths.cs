@@ -52,6 +52,14 @@ public static class AppPaths
     /// </summary>
     public static string BackupsFolder => Path.Combine(RootPath, "Backups");
 
+    /// <summary>
+    /// The single switch of the optional encrypted backup (P8-05, ADR-015).
+    /// It sits beside the document so the document itself keeps its bytes and
+    /// its schema version, and it never contains a passphrase.
+    /// </summary>
+    public static string BackupEncryptionSettingsPath =>
+        Path.Combine(RootPath, BackupEncryptionPolicy.SettingsFileName);
+
     public static string WebView2Folder => Path.Combine(RootPath, "WebView2");
 
     /// <summary>
