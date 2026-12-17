@@ -16,7 +16,9 @@ import { APPEARANCE_RESET_KEYS } from '../src/ShavinCalendar.App/Web/js/core/app
 import { STRINGS } from '../src/ShavinCalendar.App/Web/js/core/i18n.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
+// Source assertions must behave the same on a Windows checkout (CRLF) and on
+// Linux (LF).
+const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8').replace(/\r\n/g, '\n');
 const appJs = read('src/ShavinCalendar.App/Web/js/ui/app.js');
 const settingsJs = read('src/ShavinCalendar.App/Web/js/ui/settings.js');
 const domJs = read('src/ShavinCalendar.App/Web/js/ui/dom.js');
