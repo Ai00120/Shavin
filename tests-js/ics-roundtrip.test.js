@@ -64,6 +64,7 @@ function project(event) {
 const GOLDEN = [
   'google-weekly.ics',
   'outlook-windows-zone.ics',
+  'outlook-cancel.ics',
   'lightning-prefixed-zone.ics',
   'apple-overrides.ics',
   'all-day-dst.ics'
@@ -152,10 +153,15 @@ test('AC-2: the exported VTIMEZONE describes the real transitions', () => {
 test('AC-3: every property outside the subset is reported, none is dropped silently', () => {
   const result = parseICS(read('google-weekly.ics'), { defaultTimeZone: REFERENCE_ZONE });
   assert.deepEqual(result.unsupported.sort(), [
+    'ATTENDEE', 'LAST-MODIFIED', 'SEQUENCE', 'TRANSP', 'X-GOOGLE-CONFERENCE', 'X-WR-TIMEZONE'
+  ]);
+  // The event-level report is also stored on the event, so a later export can
+  // repeat it; calendar metadata has no field in the document and stays in the
+  // report only.
+  assert.deepEqual(result.events[0].unsupportedProperties.sort(), [
     'ATTENDEE', 'LAST-MODIFIED', 'SEQUENCE', 'TRANSP', 'X-GOOGLE-CONFERENCE'
   ]);
-  // The report is also stored on the event, so a later export can repeat it.
-  assert.deepEqual(result.events[0].unsupportedProperties.sort(), result.unsupported);
+  assert.deepEqual(result.unsupportedCalendar, ['X-WR-TIMEZONE']);
 
   const todo = parseICS([
     'BEGIN:VCALENDAR', 'VERSION:2.0',
@@ -166,6 +172,71 @@ test('AC-3: every property outside the subset is reported, none is dropped silen
   assert.deepEqual(todo.unsupportedComponents, ['VTODO']);
   assert.equal(todo.events.length, 1);
   assert.deepEqual(todo.errors, []);
+});
+
+test('AC-3: calendar-level metadata is reported instead of disappearing', () => {
+  const ics = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Test//EN', 'CALSCALE:GREGORIAN',
+    'METHOD:REQUEST', 'X-WR-TIMEZONE:Asia/Tehran', 'REFRESH-INTERVAL;VALUE=DURATION:PT12H',
+    'BEGIN:VEVENT', 'UID:method-1', 'DTSTAMP:20240101T000000Z', 'DTSTART:20240301T090000Z',
+    'SUMMARY:دعوت', 'END:VEVENT', 'END:VCALENDAR'
+  ].join('\r\n');
+  const result = parseICS(ics, { defaultTimeZone: REFERENCE_ZONE });
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.unsupportedCalendar.sort(), ['METHOD:REQUEST', 'REFRESH-INTERVAL', 'X-WR-TIMEZONE']);
+  assert.deepEqual(result.unsupported.sort(), result.unsupportedCalendar);
+  // A scheduling method is not applied and has nowhere to be stored, so the
+  // record itself must not claim it.
+  assert.equal(result.events[0].unsupportedProperties, undefined);
+
+  // METHOD:PUBLISH is what importing a file means, so the common Google and
+  // Outlook header stays quiet.
+  const published = parseICS(ics.replace('METHOD:REQUEST', 'METHOD:PUBLISH'), { defaultTimeZone: REFERENCE_ZONE });
+  assert.deepEqual(published.unsupportedCalendar.sort(), ['REFRESH-INTERVAL', 'X-WR-TIMEZONE']);
+  const legacy = parseICS(ics.replace('VERSION:2.0', 'VERSION:1.0'), { defaultTimeZone: REFERENCE_ZONE });
+  assert.ok(legacy.unsupportedCalendar.includes('VERSION:1.0'), 'a vCalendar 1.0 header must not pass as 2.0');
+});
+
+test('AC-3: a repeating alarm is reported, and one reminder is stored', () => {
+  const ics = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0',
+    'BEGIN:VEVENT', 'UID:repeat-alarm-1', 'DTSTAMP:20240101T000000Z',
+    'DTSTART;TZID=Asia/Tehran:20240301T090000', 'DTEND;TZID=Asia/Tehran:20240301T100000',
+    'SUMMARY:یادآوری تکرارشونده',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:یادآوری', 'TRIGGER:-PT30M',
+    'REPEAT:3', 'DURATION:PT5M', 'ATTENDEE:mailto:sara@example.com', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'
+  ].join('\r\n');
+  const { events, unsupported, errors } = parseICS(ics, { defaultTimeZone: REFERENCE_ZONE });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(unsupported.sort(), ['VALARM:ATTENDEE', 'VALARM:DURATION', 'VALARM:REPEAT']);
+  // The reminder itself is kept; only the repetition is reported.
+  assert.deepEqual(events[0].reminders, [{ minutesBefore: 30, method: 'popup' }]);
+  assert.deepEqual(unsupportedExportProperties(events), ['VALARM:ATTENDEE', 'VALARM:DURATION', 'VALARM:REPEAT']);
+  const exported = serializeICS(events);
+  assert.match(exported, /TRIGGER:-PT30M/);
+  assert.doesNotMatch(exported, /REPEAT:/);
+});
+
+test('AC-1/AC-3: an Outlook cancellation imports and round-trips with its report', () => {
+  const result = parseICS(read('outlook-cancel.ics'), { defaultTimeZone: REFERENCE_ZONE });
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.events.length, 1);
+  const [event] = result.events;
+  assert.equal(event.status, 'cancelled');
+  assert.equal(event.title, 'جلسهٔ بازبینی فصلی با تیم محصول و طراحی و مهندسی — این جلسه لغو شد');
+  assert.equal(event.description, 'این جلسه لغو شده است; لطفاً تقویم خود را به‌روز کنید.', 'the escaped semicolon must survive unfolding');
+  assert.deepEqual(result.unsupportedCalendar, ['METHOD:CANCEL', 'X-WR-TIMEZONE']);
+  assert.deepEqual(event.unsupportedProperties.sort(), [
+    'ATTENDEE', 'CLASS', 'SEQUENCE', 'VALARM:DURATION', 'VALARM:REPEAT'
+  ]);
+
+  const exported = serializeICS(result.events);
+  assert.doesNotMatch(exported, /METHOD:/, 'a cancellation is not re-published as a normal calendar');
+  assert.match(exported, /STATUS:CANCELLED/);
+  const second = parseICS(exported, { defaultTimeZone: REFERENCE_ZONE });
+  assert.deepEqual(second.errors, []);
+  assert.deepEqual(second.events.map(project), result.events.map(project));
 });
 
 test('AC-3: an RRULE part the engine cannot expand is reported and preserved', () => {

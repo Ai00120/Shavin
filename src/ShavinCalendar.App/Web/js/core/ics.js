@@ -21,6 +21,20 @@ const SUPPORTED_EVENT_PROPS = new Set([
   'CREATED', 'COLOR'
 ]);
 
+// Properties this importer reads on VCALENDAR itself.  Anything else is
+// reported: a calendar-level METHOD:CANCEL or REFRESH-INTERVAL has no field in
+// the document, so it is named instead of disappearing (ADR-006).  METHOD is
+// accepted only as PUBLISH, which is what importing a file means; the
+// scheduling methods (REQUEST/REPLY/CANCEL) carry semantics this importer does
+// not apply.
+const SUPPORTED_CALENDAR_PROPS = new Set(['VERSION', 'PRODID', 'CALSCALE', 'METHOD', 'X-WR-CALNAME']);
+
+// A VALARM stores one reminder offset.  REPEAT/DURATION (a repeating alarm)
+// and the attendee/attachment properties have no equivalent, so they are
+// reported as VALARM:<NAME> rather than turning a repeating alarm into a
+// single one without a word.
+const SUPPORTED_ALARM_PROPS = new Set(['ACTION', 'TRIGGER', 'DESCRIPTION']);
+
 const PRIORITY_CODES = Object.freeze({ urgent: 1, high: 3, normal: 5, low: 7 });
 
 export function unfoldLines(text) {
@@ -169,6 +183,7 @@ export function parseICS(text, context = {}) {
   const warnings = [];
   const errors = [];
   const unsupported = new Set();
+  const unsupportedCalendar = new Set();
   const unsupportedComponents = new Set();
   const timezones = new Set();
 
@@ -230,7 +245,16 @@ export function parseICS(text, context = {}) {
       if (!SUPPORTED_EVENT_PROPS.has(prop.name)) currentEvent.unsupported.add(prop.name);
       continue;
     }
-    if (prop.name === 'X-WR-CALNAME' && currentCalendar) currentCalendar.name = unescapeText(prop.value);
+    // Only a direct child of VCALENDAR is calendar metadata; the properties
+    // inside VTIMEZONE/STANDARD/DAYLIGHT are the definition this importer
+    // deliberately replaces with the IANA database (documented limitation).
+    if (currentCalendar && stack.length === 1) {
+      const value = prop.value.trim();
+      if (prop.name === 'X-WR-CALNAME') currentCalendar.name = unescapeText(prop.value);
+      else if (!SUPPORTED_CALENDAR_PROPS.has(prop.name)) unsupportedCalendar.add(prop.name);
+      else if (prop.name === 'VERSION' && value !== '2.0') unsupportedCalendar.add(`VERSION:${value}`);
+      else if (prop.name === 'METHOD' && value.toUpperCase() !== 'PUBLISH') unsupportedCalendar.add(`METHOD:${value.toUpperCase()}`);
+    }
   }
 
   const allEvents = [];
@@ -277,7 +301,10 @@ export function parseICS(text, context = {}) {
     errors,
     duplicates,
     orphanOverrides,
-    unsupported: [...unsupported],
+    unsupported: [...new Set([...unsupported, ...unsupportedCalendar])],
+    // Calendar-level names are report-only: the document has no field for
+    // them, so they are not stored on an event.
+    unsupportedCalendar: [...unsupportedCalendar],
     unsupportedComponents: [...unsupportedComponents],
     timezones: [...timezones]
   };
@@ -362,6 +389,9 @@ function buildEvent(raw, defaultTimeZone) {
 
   const reminders = [];
   for (const alarm of raw.alarms || []) {
+    for (const prop of alarm.props) {
+      if (!SUPPORTED_ALARM_PROPS.has(prop.name)) raw.unsupported.add(`VALARM:${prop.name}`);
+    }
     const trigger = alarm.props.find((p) => p.name === 'TRIGGER');
     const action = (alarm.props.find((p) => p.name === 'ACTION')?.value || 'DISPLAY').toUpperCase();
     if (action !== 'DISPLAY') {
