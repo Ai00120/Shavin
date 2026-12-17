@@ -804,3 +804,47 @@ body[data-theme="light"] .trade-form,body[data-theme="light"] .trade-template,bo
 .trade-row-rules{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:9.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .trade-badge-rules{color:var(--text)}
 textarea.trade-input{min-height:64px;resize:vertical;font-family:inherit}
+
+/* ---------- unified exact search (P4-07 / CAP-07) ---------- */
+.search-view{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow:auto;padding-inline-end:4px;scrollbar-gutter:stable}
+.search-head{display:flex;flex-direction:column;gap:2px}
+.search-title-head{margin:0;font-size:15px;font-weight:600}
+.search-intro{margin:0;font-size:10.5px;line-height:1.8;color:var(--muted);max-width:80ch}
+.search-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.search-query{display:flex;align-items:center;gap:6px;flex:1 1 260px;min-width:0}
+.search-input{flex:1;min-width:0;border-radius:999px;border:1px solid var(--line);background:rgba(0,0,0,.18);padding:7px 13px;font:inherit;font-size:12px;color:var(--text)}
+.search-input:focus{outline:none;box-shadow:var(--focus);border-color:var(--line-strong)}
+body[data-theme="light"] .search-input{background:#fff}
+.search-kinds{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.search-kind-chip{padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font:inherit;font-size:11px;cursor:pointer}
+.search-kind-chip:hover{background:var(--surface-hover)}
+.search-kind-chip.active{background:var(--accent-soft);color:var(--text);border-color:var(--accent);font-weight:600}
+.search-kind-chip:focus-visible{outline:none;box-shadow:var(--focus)}
+.search-dates{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.search-date-field,.search-sort-field{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:var(--muted)}
+.search-date,.search-select{border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;font-size:11px;padding:5px 8px}
+.search-date:focus-visible,.search-select:focus-visible{outline:none;box-shadow:var(--focus)}
+.search-summary{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;border-block:1px solid var(--line);padding-block:6px;font-size:11px;color:var(--muted)}
+.search-count{font-variant-numeric:tabular-nums}
+.search-limits{list-style:none;margin:0;margin-inline-start:auto;padding:0;display:flex;gap:10px;flex-wrap:wrap;font-size:9.5px;color:var(--faint)}
+.search-results{display:flex;flex-direction:column;gap:10px;min-height:0}
+.search-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.search-row{margin:0}
+.search-row-open{display:flex;flex-direction:column;gap:3px;width:100%;text-align:start;padding:8px 10px;border-radius:12px;border:1px solid var(--line);background:var(--glass-strong);cursor:pointer}
+.search-row-open:hover{background:var(--surface-hover)}
+.search-row-open:focus-visible{outline:none;box-shadow:var(--focus)}
+body[data-theme="light"] .search-row-open{background:rgba(255,255,255,.72)}
+.search-row-head{display:flex;align-items:baseline;gap:8px;min-width:0}
+.search-kind{flex:none;font-size:9px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.search-row.kind-event .search-kind{color:var(--accent);border-color:rgba(111,157,255,.4)}
+.search-row.kind-task .search-kind{color:var(--green);border-color:rgba(87,214,141,.4)}
+.search-row.kind-note .search-kind{color:var(--gold);border-color:rgba(243,194,101,.4)}
+.search-row.kind-inbox .search-kind{color:var(--purple);border-color:rgba(181,140,255,.4)}
+.search-row.kind-trade .search-kind{color:var(--orange);border-color:rgba(255,163,102,.4)}
+.search-row-title{flex:1;min-width:0;font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.search-row-date{flex:none;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.search-row-preview{font-size:10.5px;color:var(--muted);line-height:1.7;overflow-wrap:anywhere;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.search-row-meta{display:flex;gap:10px;flex-wrap:wrap;font-size:9.5px;color:var(--faint)}
+.search-row-fields{color:var(--muted)}
+.search-empty{display:flex;flex-direction:column;gap:3px;padding:10px;border-radius:12px;border:1px dashed var(--line-strong);background:var(--surface);font-size:11px}
+.search-empty p{margin:0;font-size:10.5px}

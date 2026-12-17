@@ -1,0 +1,288 @@
+{
+  "description": "Persian search corpus for P4-07: ZWNJ, Arabic letter variants, harakat, Persian/Arabic digits, Latin text and every record kind the index covers.",
+  "document": {
+    "events": [
+      {
+        "id": "evt_meeting",
+        "title": "جلسه‌ی هفتگی تیم",
+        "description": "بررسی نقشهٔ راه و بودجهٔ سه‌ماهه",
+        "location": "اتاق جلسات ۱۲",
+        "start": {
+          "date": "2026-12-20"
+        },
+        "category": "work",
+        "status": "confirmed"
+      },
+      {
+        "id": "evt_dentist",
+        "title": "Dentist appointment",
+        "description": "Check-up at the clinic",
+        "location": "Vanak",
+        "start": {
+          "date": "2026-12-22"
+        },
+        "category": "health",
+        "status": "confirmed"
+      },
+      {
+        "id": "evt_search",
+        "title": "کدگذاری ماژول جست‌وجو",
+        "description": "پیاده‌سازی جست‌وجوی دقیق محلی",
+        "location": "https://example.com/search",
+        "start": {
+          "date": "2026-12-18"
+        },
+        "category": "work",
+        "status": "cancelled"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "task_report",
+        "title": "ارسال گزارش ماهانه",
+        "notes": "گزارش باید شامل نمودار فروش باشد",
+        "dueDate": "2026-12-18",
+        "status": "todo"
+      },
+      {
+        "id": "task_vendor",
+        "title": "تماس با فروشنده",
+        "notes": "قیمت‌ها را بپرس",
+        "dueDate": null,
+        "waitingReason": "منتظر پاسخ",
+        "status": "todo"
+      },
+      {
+        "id": "task_bread",
+        "title": "خرید نان",
+        "notes": "",
+        "dueDate": "2026-12-17",
+        "status": "done"
+      }
+    ],
+    "notes": {
+      "1405/09/27": "یادداشت: تصمیم گرفتیم جست‌وجو آفلاین بماند",
+      "1405/09/28": "فهرست خرید: برنج، نان، ماست"
+    },
+    "inbox": [
+      {
+        "id": "inbox_semantic",
+        "rawText": "ایده: جست‌وجوی معنایی بعداً",
+        "suggestedKind": "idea",
+        "kind": null,
+        "state": "open",
+        "createdAt": "2026-12-16T08:30:00.000Z"
+      },
+      {
+        "id": "inbox_removed",
+        "rawText": "این مورد حذف شد",
+        "suggestedKind": "note",
+        "kind": "note",
+        "state": "deleted",
+        "createdAt": "2026-12-17T08:30:00.000Z",
+        "deletedAt": "2026-12-17T09:00:00.000Z"
+      },
+      {
+        "id": "inbox_rice",
+        "rawText": "خرید ۲ کیلو برنج",
+        "suggestedKind": "task",
+        "kind": "task",
+        "state": "converted",
+        "createdAt": "2026-12-19T05:00:00.000Z",
+        "convertedTo": {
+          "type": "task",
+          "id": "task_bread",
+          "at": "2026-12-19T06:00:00.000Z"
+        }
+      }
+    ],
+    "trades": [
+      {
+        "id": "trade_breakout",
+        "date": "2026-12-15",
+        "state": "approved",
+        "setup": "شکست سطح مقاومت",
+        "rationale": "حجم بالا در کندل تأیید",
+        "invalidation": "بسته شدن زیر سطح",
+        "checklist": [
+          {
+            "id": "chk_trend",
+            "label": "بررسی روند روزانه",
+            "checked": true,
+            "required": true
+          }
+        ],
+        "postTrade": {
+          "outcome": "win",
+          "lessons": "صبوری در ورود"
+        }
+      },
+      {
+        "id": "trade_flag",
+        "date": "2026-12-16",
+        "state": "draft",
+        "setup": "الگوی پرچم",
+        "rationale": "",
+        "invalidation": "",
+        "checklist": []
+      }
+    ]
+  },
+  "queries": [
+    {
+      "id": "zwnj-query",
+      "query": "جست‌وجو",
+      "expect": [
+        "event:evt_search",
+        "inbox:inbox_semantic",
+        "note:1405/09/27"
+      ]
+    },
+    {
+      "id": "zwnj-typed-as-space",
+      "query": "جست وجو",
+      "expect": [
+        "event:evt_search",
+        "inbox:inbox_semantic",
+        "note:1405/09/27"
+      ]
+    },
+    {
+      "id": "diacritics-ignored",
+      "query": "نقشه راه",
+      "expect": [
+        "event:evt_meeting"
+      ]
+    },
+    {
+      "id": "persian-digits",
+      "query": "۱۲",
+      "expect": [
+        "event:evt_meeting"
+      ]
+    },
+    {
+      "id": "latin-digits-match-persian-digits",
+      "query": "12",
+      "expect": [
+        "event:evt_meeting"
+      ]
+    },
+    {
+      "id": "arabic-indic-digits",
+      "query": "٢",
+      "expect": [
+        "inbox:inbox_rice",
+        "event:evt_meeting"
+      ]
+    },
+    {
+      "id": "latin-text",
+      "query": "dentist",
+      "expect": [
+        "event:evt_dentist"
+      ]
+    },
+    {
+      "id": "location-text",
+      "query": "vanak",
+      "expect": [
+        "event:evt_dentist"
+      ]
+    },
+    {
+      "id": "task-notes",
+      "query": "نمودار فروش",
+      "expect": [
+        "task:task_report"
+      ]
+    },
+    {
+      "id": "task-waiting-reason",
+      "query": "منتظر پاسخ",
+      "expect": [
+        "task:task_vendor"
+      ]
+    },
+    {
+      "id": "note-text",
+      "query": "آفلاین",
+      "expect": [
+        "note:1405/09/27"
+      ]
+    },
+    {
+      "id": "inbox-text",
+      "query": "معنایی",
+      "expect": [
+        "inbox:inbox_semantic"
+      ]
+    },
+    {
+      "id": "deleted-inbox-is-not-indexed",
+      "query": "حذف شد",
+      "expect": []
+    },
+    {
+      "id": "trade-setup",
+      "query": "شکست سطح",
+      "expect": [
+        "trade:trade_breakout"
+      ]
+    },
+    {
+      "id": "trade-checklist-label",
+      "query": "روند روزانه",
+      "expect": [
+        "trade:trade_breakout"
+      ]
+    },
+    {
+      "id": "trade-lesson",
+      "query": "صبوری",
+      "expect": [
+        "trade:trade_breakout"
+      ]
+    },
+    {
+      "id": "all-tokens-must-match",
+      "query": "گزارش نمودار",
+      "expect": [
+        "task:task_report"
+      ]
+    },
+    {
+      "id": "tokens-across-fields",
+      "query": "جلسه بودجه",
+      "expect": [
+        "event:evt_meeting"
+      ]
+    },
+    {
+      "id": "no-partial-token-match",
+      "query": "گزارش نامه",
+      "expect": []
+    },
+    {
+      "id": "kinds-filter",
+      "query": "خرید",
+      "kinds": [
+        "inbox"
+      ],
+      "expect": [
+        "inbox:inbox_rice"
+      ]
+    },
+    {
+      "id": "date-range",
+      "query": "",
+      "from": "2026-12-20",
+      "to": "2026-12-22",
+      "sort": "date-asc",
+      "expect": [
+        "event:evt_meeting",
+        "event:evt_dentist"
+      ]
+    }
+  ]
+}

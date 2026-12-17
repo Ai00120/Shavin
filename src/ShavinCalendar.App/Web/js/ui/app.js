@@ -15,6 +15,7 @@ import {
   renderReview, renderTrades
 } from './views.js';
 import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
+import { renderSearch, renderSearchResults, searchSummaryText } from './search.js';
 import { openInboxAttachmentsDialog } from './attachments.js';
 import { openTradeOutcomeDialog } from './trade-outcome.js';
 import { openCaptureReview } from './capture-review.js';
@@ -49,6 +50,9 @@ import { selectNowNext, NOW_NEXT_HORIZON_DAYS } from '../core/now-next.js';
 import { buildActivityMemory, activityRangeFor, ACTIVITY_DEFAULT_DAYS, ACTIVITY_MAX_DAYS } from '../core/activity.js';
 import { buildReview, planTaskMove, REVIEW_PERIODS } from '../core/review.js';
 import {
+  buildSearchIndex, searchIndex as runSearchIndex, SEARCH_KINDS, SEARCH_SORT_MODES, SEARCH_QUERY_MAX
+} from '../core/search.js';
+import {
   createTradeEntry, updateTradeEntry, applyTradeTemplate, approveTradePlan as approveTradePlanEntry,
   skipTradePlan as skipTradePlanEntry, tradePlanStatus, sortedTradeEntries, normalizeTradeTemplate,
   defaultTradeTemplate, tradeFieldLabelKey, TRADE_FIELDS, TRADE_RISK_MODES, TRADE_RISK_MAX,
@@ -58,7 +62,7 @@ import {
 } from '../core/trade-journal.js';
 import { HOTKEY_DEFAULT_GESTURE, hotkeyStatusMessageKey, hotkeyStatusOk } from '../core/hotkey.js';
 import { isoToJalali, jalaliDateKey, parseJalaliDateKey, jalaliToISO } from '../core/jalali.js';
-import { addDaysToISO, compareISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetweenISO } from '../core/civil.js';
+import { addDaysToISO, compareISO, isValidISO, isoToJDN, jdnToISO, weekdayFromJDN, daysBetweenISO } from '../core/civil.js';
 import { createHolidayService } from '../core/holidays.js';
 import { wallTimeToInstant, wallParts, systemTimeZone, companionClocks, sessionStateAt, nextSessionTransition } from '../core/timezone.js';
 import { isSessionException, sessionLabel } from '../core/trading-sessions.js';
@@ -159,6 +163,16 @@ export class ShavinApp {
     // state, never a preference; the page is derived from the document.
     this._reviewPeriod = 'day';
     this._reviewAnchor = this.todayISO;
+    // Unified exact search (P4-07): the query, the kind filters, the date range
+    // and the sort are session view state, never a preference.  The index is
+    // derived from the document and dropped on every change, so it can never
+    // disagree with what the user just edited.
+    this._searchText = '';
+    this._searchKinds = [...SEARCH_KINDS];
+    this._searchFrom = '';
+    this._searchTo = '';
+    this._searchSort = 'relevance';
+    this._searchIndexCache = null;
     this._quickMenuOpen = false;
     this._quickMenuIndex = -1;
     this._quickMenuIso = this.selectedISO;
@@ -418,6 +432,7 @@ export class ShavinApp {
     this.version += 1;
     this._dayCache.clear();
     this._visibleIndex = null;
+    this._searchIndexCache = null;
   }
 
   syncViewToSelection() {
@@ -433,7 +448,7 @@ export class ShavinApp {
   }
 
   setView(mode) {
-    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus', 'review', 'trades'].includes(mode)) return;
+    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus', 'review', 'trades', 'search'].includes(mode)) return;
     this.viewMode = mode;
     if (mode === 'week' || mode === 'day') this.syncViewToSelection();
     this.refresh();
@@ -452,6 +467,9 @@ export class ShavinApp {
     // flat list and the focus page is a session, so none of them has a period
     // to page through.
     if (this.viewMode === 'nownext' || this.viewMode === 'inbox' || this.viewMode === 'focus' || this.viewMode === 'trades') return;
+    // The search page has no period: its result list is the answer, so paging
+    // never moves the calendar behind it.
+    if (this.viewMode === 'search') return;
     if (this.viewMode === 'review') {
       this.navigateReview(delta);
       return;
@@ -2266,6 +2284,164 @@ export class ShavinApp {
     return true;
   }
 
+  // ---------- unified exact search (P4-07 / CAP-07) ----------
+  // The page is a query over the shared document: the index is derived from the
+  // document on first use, dropped on every change, and never persisted.  The
+  // query, the kind filters, the range and the sort are session view state, so
+  // no search ever touches a preference or the data file.
+  get searchText() {
+    return this._searchText;
+  }
+
+  get searchFrom() {
+    return this._searchFrom;
+  }
+
+  get searchTo() {
+    return this._searchTo;
+  }
+
+  get searchSort() {
+    return this._searchSort;
+  }
+
+  searchIndexForDocument() {
+    if (!this._searchIndexCache) {
+      this._searchIndexCache = buildSearchIndex(this.data, { timeZoneId: this.prefs.timeZoneId });
+    }
+    return this._searchIndexCache;
+  }
+
+  searchModel() {
+    return runSearchIndex(this.searchIndexForDocument(), this._searchText, {
+      kinds: this._searchKinds,
+      from: this._searchFrom || null,
+      to: this._searchTo || null,
+      sort: this._searchSort
+    });
+  }
+
+  setSearchText(value) {
+    const next = String(value ?? '').slice(0, SEARCH_QUERY_MAX);
+    if (next === this._searchText) return;
+    this._searchText = next;
+    // Only the results and the count are replaced, so the caret stays in the
+    // field while the user types.
+    this.refreshSearchResults();
+  }
+
+  clearSearchText() {
+    this._searchText = '';
+    this.refresh();
+    byId('searchQuery')?.focus();
+  }
+
+  toggleSearchKind(kind) {
+    if (!SEARCH_KINDS.includes(kind)) return;
+    const enabled = new Set(this._searchKinds);
+    if (enabled.has(kind)) enabled.delete(kind);
+    else enabled.add(kind);
+    // Turning every kind off would ask an empty question, so the last one stays.
+    if (!enabled.size) return;
+    this._searchKinds = SEARCH_KINDS.filter((entry) => enabled.has(entry));
+    this.refresh();
+    document.querySelector(`.search-kind-chip[data-kind="${kind}"]`)?.focus();
+  }
+
+  // Moving one end past the other carries the range with it, so the filter can
+  // never become an inverted range the query would have to refuse.
+  setSearchDate(which, value) {
+    const next = isValidISO(value) ? value : '';
+    if (which === 'from') {
+      if (next === this._searchFrom) return;
+      this._searchFrom = next;
+      if (next && this._searchTo && compareISO(next, this._searchTo) > 0) this._searchTo = next;
+    } else if (which === 'to') {
+      if (next === this._searchTo) return;
+      this._searchTo = next;
+      if (next && this._searchFrom && compareISO(this._searchFrom, next) > 0) this._searchFrom = next;
+    } else {
+      return;
+    }
+    this.refresh();
+    byId(which === 'from' ? 'searchFrom' : 'searchTo')?.focus();
+  }
+
+  clearSearchRange() {
+    this._searchFrom = '';
+    this._searchTo = '';
+    this.refresh();
+    byId('searchFrom')?.focus();
+  }
+
+  setSearchSort(value) {
+    if (!SEARCH_SORT_MODES.includes(value) || value === this._searchSort) return;
+    this._searchSort = value;
+    this.refresh();
+    byId('searchSort')?.focus();
+  }
+
+  refreshSearchResults() {
+    const host = byId('searchResults');
+    if (!host) {
+      this.refresh();
+      return;
+    }
+    replace(host, renderSearchResults(this));
+    const count = byId('searchCount');
+    if (count) count.textContent = searchSummaryText(this);
+    const clear = byId('searchClearQuery');
+    if (clear) clear.hidden = !this._searchText;
+  }
+
+  // A result is only a reference: opening it hands the stored record to the
+  // editor that already owns it.  No write happens here.
+  openSearchResult(result) {
+    const kind = result?.source?.kind || result?.kind;
+    const id = result?.source?.id || result?.id;
+    if (kind === 'event') {
+      const event = this.data.events.find((item) => item?.id === id);
+      if (event) {
+        this.openEvent(event, null);
+        return;
+      }
+    } else if (kind === 'task') {
+      const task = this.data.tasks.find((item) => item?.id === id);
+      if (task) {
+        this.openTask(task);
+        return;
+      }
+    } else if (kind === 'note') {
+      if (result?.date) {
+        this.select(result.date);
+        const field = byId('fullNote');
+        if (field) {
+          field.focus();
+          field.scrollIntoView({ block: 'nearest' });
+        }
+        return;
+      }
+    } else if (kind === 'inbox') {
+      this.setView('inbox');
+      const row = document.querySelector(`.inbox-item[data-inbox-id="${CSS.escape(String(id))}"]`);
+      if (row) {
+        row.scrollIntoView({ block: 'center' });
+        row.classList.add('flash');
+        setTimeout(() => row.classList.remove('flash'), 1200);
+      }
+      return;
+    } else if (kind === 'trade') {
+      const trade = (Array.isArray(this.data.trades) ? this.data.trades : []).find((item) => item?.id === id);
+      if (trade) {
+        this.setView('trades');
+        if (trade.state === 'draft') this.editTradeDraft(id);
+        else this.openTradeOutcome(id);
+        return;
+      }
+    }
+    showToast(this.t('searchNoSource'), 'error');
+  }
+
   // ---------- pre-trade plan (P6-02 / TRD-02) ----------
   // The page records the user's own plan.  Nothing here scores a setup, reads a
   // price or suggests a direction: the only writes are the fields the user
@@ -2891,6 +3067,7 @@ export class ShavinApp {
     else if (this.viewMode === 'focus') content = renderFocus(this);
     else if (this.viewMode === 'review') content = renderReview(this);
     else if (this.viewMode === 'trades') content = renderTrades(this);
+    else if (this.viewMode === 'search') content = renderSearch(this);
     else content = renderAgenda(this);
     replace(stage, content);
 
@@ -2913,7 +3090,9 @@ export class ShavinApp {
                     ? this.t('review')
                     : this.viewMode === 'trades'
                       ? this.t('trades')
-                      : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
+                      : this.viewMode === 'search'
+                        ? this.t('search')
+                        : `${this.system.monthName(parts.month, this.locale)} ${this.localize(parts.year)}`;
     byId('periodLabel').textContent = label;
     byId('todayBtn').textContent = this.t('today');
     byId('fullAddEvent').textContent = `+ ${this.t('addEvent')}`;
@@ -3539,6 +3718,7 @@ export class ShavinApp {
       else if (event.key === 'PageDown') this.navigate(1);
       else if (event.key === 'ArrowDown') this.select(addDaysToISO(this.selectedISO, 7));
       else if (event.key === 'ArrowUp') this.select(addDaysToISO(this.selectedISO, -7));
+      else if (event.key === '0') this.setView('search');
       else if (/^[1-9]$/.test(event.key)) this.setView(['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus'][Number(event.key) - 1]);
     });
 
