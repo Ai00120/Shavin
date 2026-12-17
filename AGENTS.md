@@ -694,3 +694,25 @@ python3 scripts/make_manifest.py --final
   `tests-js/trade-interchange.test.js` and
   `tests-js/browser/trade-interchange.mjs`; docs live in
   `docs/TRADE_INTERCHANGE_FA.md`.
+- iCalendar import/export is a documented subset with an explicit report, not a
+  best-effort parser (P8-01 / ICAL-01, DAT-08, CAL-03, ADR-006): `js/core/ics.js`
+  keeps the RFC 5545 shape, `resolveIcsTimeZone` maps an IANA id, a Windows id
+  (`W. Europe Standard Time`) or a vendor-prefixed id
+  (`/mozilla.org/20050126_1/Asia/Tehran`) and never guesses an unknown zone, and
+  every property it cannot store (`ATTENDEE`, `SEQUENCE`, `CLASS`, `TRANSP`,
+  `LAST-MODIFIED`, `X-…`, a non-DISPLAY `VALARM`, an after-start or absolute
+  `TRIGGER`, `RECURRENCE-ID;RANGE`, an unknown `RRULE` part, a `VTODO`) is
+  reported in `unsupported`/`unsupportedComponents` and kept on the event as
+  `unsupportedProperties`; an unknown `RRULE` part is preserved and re-emitted
+  while an unexpandable `FREQ` keeps the single occurrence instead of dropping
+  the event. Export writes `EXDATE`/`RDATE`/`RECURRENCE-ID` as `;VALUE=DATE`,
+  `;TZID=` or `Z` to match the value, derives `DTEND` from `durationMinutes` so
+  a DST-crossing event keeps its length, emits the real `VTIMEZONE` onset in the
+  offset before the change, and reports through `unsupportedExportProperties`
+  (UI toast `icsExportUnsupported`) what it cannot write. Masters are collected
+  before overrides, so a `RECURRENCE-ID` that appears first still attaches, and
+  a malformed file imports nothing while the preview disables confirm. All-day
+  values stay date-only end to end. Guarded by `tests-js/ics.test.js`,
+  `tests-js/ics-roundtrip.test.js`, `tests-js/fixtures/ics/` and
+  `tests-js/browser/ics-import.mjs`; docs live in
+  `docs/ICALENDAR_COMPATIBILITY_FA.md`. No schema change (`schemaVersion` stays 3).

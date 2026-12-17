@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# iCalendar fixtures keep their CRLF line endings: RFC 5545 requires them and
+# the parser must be exercised on the real byte shape.
+tests-js/fixtures/ics/*.ics -text
