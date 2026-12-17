@@ -988,3 +988,47 @@ body[data-theme="light"] .search-row-open{background:rgba(255,255,255,.72)}
 .search-row-fields{color:var(--muted)}
 .search-empty{display:flex;flex-direction:column;gap:3px;padding:10px;border-radius:12px;border:1px dashed var(--line-strong);background:var(--surface);font-size:var(--fs-11)}
 .search-empty p{margin:0;font-size:var(--fs-10-5)}
+
+/* Personal cross-module report (P7-05 / RPT-01) */
+.report-view{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow:auto;padding-inline-end:4px;scrollbar-gutter:stable}
+.report-head{display:flex;flex-direction:column;gap:3px}
+.report-title-head{margin:0;font-size:var(--fs-15);font-weight:600}
+.report-intro{margin:0;font-size:var(--fs-10-5);line-height:1.8;color:var(--muted);max-width:90ch}
+.report-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.report-periods{display:inline-flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+.report-period-btn{border:0;background:transparent;color:var(--muted);font:inherit;font-size:var(--fs-10-5);padding:5px 12px;border-radius:999px;cursor:pointer}
+.report-period-btn:hover{background:var(--surface-hover);color:var(--text)}
+.report-period-btn.active{background:var(--accent-soft);color:var(--text);font-weight:600}
+.report-period-btn:focus-visible{outline:none;box-shadow:var(--focus)}
+.report-range{font-size:var(--fs-11);color:var(--muted);font-variant-numeric:tabular-nums}
+.report-summary{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;border-block:1px solid var(--line);padding-block:6px;margin:0;font-size:var(--fs-11);color:var(--muted)}
+.report-groups{display:flex;flex-direction:column;gap:12px}
+.report-group{display:flex;flex-direction:column;gap:7px}
+.report-group-title{margin:0;font-size:var(--fs-12-5);font-weight:600;border-bottom:1px solid var(--line);padding-block-end:4px}
+.report-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;align-items:start}
+.report-metric{display:flex;flex-direction:column;gap:5px;border:1px solid var(--line);border-radius:14px;background:var(--glass-strong);padding:10px}
+body[data-theme="light"] .report-metric{background:rgba(255,255,255,.72)}
+.report-metric-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.report-metric-label{margin:0;font-size:var(--fs-11);font-weight:600}
+.report-metric-scope{font-size:var(--fs-9);color:var(--faint)}
+.report-metric-value{font-size:var(--fs-19);font-weight:600;font-variant-numeric:tabular-nums}
+.report-metric[data-state="empty"] .report-metric-value,
+.report-metric[data-state="no-data"] .report-metric-value{color:var(--muted)}
+.report-metric-meta{display:flex;gap:8px;flex-wrap:wrap;font-size:var(--fs-9-5);color:var(--faint)}
+.report-metric-fraction{font-size:var(--fs-10-5);color:var(--muted);font-variant-numeric:tabular-nums}
+.report-metric-unknown{font-size:var(--fs-9-5);color:var(--orange)}
+.report-metric-warning{margin:0;font-size:var(--fs-9-5);line-height:1.7;color:var(--muted)}
+.report-metric-warning.state-low-sample{color:var(--gold)}
+.report-metric-warning.state-no-data{color:var(--orange)}
+.report-metric-def{margin:0;font-size:var(--fs-9-5);line-height:1.7;color:var(--muted)}
+.report-drill-toggle{align-self:flex-start;font-size:var(--fs-9-5)}
+.report-drill{display:flex;flex-direction:column;gap:4px;border-top:1px dashed var(--line);padding-block-start:5px}
+.report-drill-count,.report-drill-truncated,.report-drill-empty{margin:0;font-size:var(--fs-9);color:var(--faint)}
+.report-drill-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;max-height:220px;overflow:auto}
+.report-drill-row{margin:0}
+.report-drill-open{display:block;width:100%;text-align:start;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:10px;padding:5px 8px;font:inherit;font-size:var(--fs-9-5);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.report-drill-open:hover{background:var(--surface-hover)}
+.report-drill-open:focus-visible{outline:none;box-shadow:var(--focus)}
+.report-limits{display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--line);padding-block-start:8px}
+.report-limits-title{margin:0;font-size:var(--fs-11);font-weight:600}
+.report-limitations{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:var(--fs-9-5);color:var(--faint);line-height:1.7}

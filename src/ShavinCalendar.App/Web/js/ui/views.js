@@ -33,6 +33,10 @@ import {
   TRADE_REPORT_DEFINITIONS, TRADE_REPORT_LIMITATION_KEYS, TRADE_REPORT_REPEAT_MIN,
   TRADE_REPORT_UNSPECIFIED_SESSION
 } from '../core/trade-report.js';
+import {
+  REPORT_GROUPS, REPORT_GROUP_LABEL_KEYS, REPORT_SOURCE_LABEL_KEYS, REPORT_LIMITATION_KEYS,
+  REPORT_LOW_SAMPLE
+} from '../core/reports.js';
 
 function dots(entries) {
   const wrap = h('span', { class: 'dots', 'aria-hidden': 'true' });
@@ -1409,6 +1413,217 @@ export function renderReview(state) {
     h('ul', { class: 'review-limitations' },
       model.limitations.map((code) => h('li', {}, state.t(REVIEW_LIMITATION_KEYS[code] || code)))),
     body
+  ]);
+}
+
+// ---------- Personal cross-module report (P7-05 / RPT-01) ----------
+// Every metric is a card that states its own value, definition, source, period
+// and sample size, and drills back to the records it counted.  The page writes
+// nothing and has no forecast: it is a query over the document.
+
+function reportValueText(state, metric) {
+  if (!metric.available) return '—';
+  if (metric.unit === 'percent') {
+    return metric.percent == null
+      ? '—'
+      : `${state.localize(metric.percent)}${state.t('reportUnitPercent')}`;
+  }
+  if (metric.unit === 'minutes') {
+    return `${state.localize(metric.value)} ${state.t('reportUnitMinutes')}`;
+  }
+  return state.localize(metric.value);
+}
+
+function reportWarningText(state, metric) {
+  if (!metric.available) return state.t('reportSourceMissing');
+  if (metric.state === 'empty') return state.t('reportStateEmpty');
+  if (metric.state === 'low-sample') return state.t('reportStateLowSample', { n: state.localize(REPORT_LOW_SAMPLE) });
+  if (metric.state === 'no-data') return state.t('reportStateNoData');
+  return null;
+}
+
+function reportDefinitionText(state, definition) {
+  if (!definition) return '';
+  const base = state.t(definition.definitionKey);
+  if (!definition.numeratorKey) return base;
+  return `${base} — ${state.t(definition.numeratorKey)} ${state.t(definition.denominatorKey)}`;
+}
+
+function reportDrillLabel(state, item) {
+  const date = item.date ? state.formatDate(item.date) : '';
+  if (item.kind === 'event') {
+    const when = item.time ? `${date} ${state.formatTime(item.time)}`.trim() : date;
+    return state.t('reportRowEvent', { title: item.title, date: when });
+  }
+  if (item.kind === 'task') return state.t('reportRowTask', { title: item.title, date });
+  if (item.kind === 'focus') {
+    return state.t('reportRowFocus', {
+      time: item.time ? state.formatTime(item.time) : '—',
+      duration: focusClockText(state, item.elapsedMs || 0)
+    });
+  }
+  const tradeState = item.state === 'skipped'
+    ? state.t('reportTradeSkippedState')
+    : state.t('reportTradeApprovedState');
+  return state.t('reportRowTrade', { state: tradeState, date });
+}
+
+function reportDrillPanel(state, metric) {
+  if (!state.reportDrillOpen(metric.id)) return null;
+  const body = h('div', { class: 'report-drill', id: `report-drill-${metric.id}` });
+  if (!metric.drill.length) {
+    body.append(h('p', { class: 'report-drill-empty muted' }, state.t('reportDrillEmpty')));
+    return body;
+  }
+  body.append(h('p', { class: 'report-drill-count muted' },
+    state.t('reportDrillCount', { n: state.localize(metric.drillTotal) })));
+  body.append(h('ul', { class: 'report-drill-list' }, metric.drill.map((item) => h('li', {
+    class: 'report-drill-row',
+    dataset: { kind: item.kind, sourceId: item.id }
+  }, [
+    h('button', {
+      type: 'button',
+      class: 'report-drill-open',
+      title: state.t('reportOpenSource'),
+      'aria-label': `${state.t('reportOpenSource')}: ${reportDrillLabel(state, item)}`,
+      onclick: () => state.openReportSource(item)
+    }, reportDrillLabel(state, item))
+  ]))));
+  if (metric.drillTruncated) {
+    body.append(h('p', { class: 'report-drill-truncated muted' },
+      state.t('reportDrillTruncated', { n: state.localize(metric.drillTotal - metric.drill.length) })));
+  }
+  return body;
+}
+
+function reportMetricCard(state, model, id) {
+  const metric = model.metrics[id];
+  const definition = model.definitions[id];
+  const warning = reportWarningText(state, metric);
+  const canDrill = metric.available && metric.drillTotal > 0;
+  const open = state.reportDrillOpen(id);
+  return h('article', {
+    class: 'report-metric',
+    dataset: { metric: id, state: metric.state, available: String(metric.available) }
+  }, [
+    h('header', { class: 'report-metric-head' }, [
+      h('h4', { class: 'report-metric-label' }, state.t(metric.labelKey)),
+      h('span', { class: 'report-metric-scope' },
+        state.t(metric.scope === 'current' ? 'reportScopeCurrent' : 'reportScopePeriod'))
+    ]),
+    h('div', {
+      class: 'report-metric-value',
+      dir: metric.unit === 'percent' ? 'ltr' : null
+    }, reportValueText(state, metric)),
+    h('div', { class: 'report-metric-meta' }, [
+      h('span', { class: 'report-metric-source' },
+        state.t('reportSourceLabel', { source: state.t(REPORT_SOURCE_LABEL_KEYS[metric.source]) })),
+      metric.available
+        ? h('span', { class: 'report-metric-sample' },
+          state.t('reportSample', { n: state.localize(metric.sampleSize) }))
+        : null
+    ]),
+    metric.available && definition.numeratorKey
+      ? h('span', { class: 'report-metric-fraction' },
+        `${state.localize(metric.numerator)} ÷ ${state.localize(metric.denominator)}`)
+      : null,
+    metric.available && metric.unknown
+      ? h('span', { class: 'report-metric-unknown' },
+        state.t('reportTradeUnknown', { n: state.localize(metric.unknown) }))
+      : null,
+    warning
+      ? h('p', { class: `report-metric-warning state-${metric.state}`, role: 'status' }, warning)
+      : null,
+    h('p', { class: 'report-metric-def' }, reportDefinitionText(state, definition)),
+    canDrill
+      ? h('button', {
+        type: 'button',
+        class: 'text-btn report-drill-toggle',
+        dataset: { drillMetric: id },
+        'aria-expanded': String(open),
+        'aria-controls': `report-drill-${id}`,
+        onclick: () => state.toggleReportDrill(id)
+      }, state.t(open ? 'reportDrillHide' : 'reportDrillShow'))
+      : null,
+    reportDrillPanel(state, metric)
+  ]);
+}
+
+function reportGroup(state, model, group) {
+  return h('section', {
+    class: 'report-group',
+    dataset: { group },
+    'aria-labelledby': `report-group-${group}`
+  }, [
+    h('h3', { id: `report-group-${group}`, class: 'report-group-title' },
+      state.t(REPORT_GROUP_LABEL_KEYS[group])),
+    h('div', { class: 'report-metrics' },
+      model.groups[group].map((id) => reportMetricCard(state, model, id)))
+  ]);
+}
+
+export function reportSummaryText(state, model = state.reportModel()) {
+  const summaryValue = (id) => (model.metrics[id].available
+    ? state.localize(model.metrics[id].value ?? 0)
+    : '—');
+  return state.t('reportSummary', {
+    events: summaryValue('events'),
+    completed: summaryValue('tasksCompleted'),
+    focus: summaryValue('focusSessions'),
+    trades: summaryValue('tradePlans')
+  });
+}
+
+export function renderReports(state) {
+  const model = state.reportModel();
+  const periodButton = (period, labelKey) => h('button', {
+    type: 'button',
+    class: `report-period-btn${model.period === period ? ' active' : ''}`,
+    'aria-pressed': String(model.period === period),
+    dataset: { period },
+    onclick: () => state.setReportPeriod(period)
+  }, state.t(labelKey));
+
+  const controls = h('div', { class: 'report-controls' }, [
+    h('div', { class: 'report-periods', role: 'group', 'aria-label': state.t('reportPeriodLabel') }, [
+      periodButton('day', 'reportPeriodDay'),
+      periodButton('week', 'reportPeriodWeek'),
+      periodButton('month', 'reportPeriodMonth')
+    ]),
+    h('button', {
+      type: 'button', class: 'icon-btn', id: 'reportPrev',
+      title: state.t('reportPrev'), 'aria-label': state.t('reportPrev'),
+      onclick: () => state.navigateReport(-1)
+    }, '‹'),
+    h('span', { class: 'report-range', id: 'reportRangeLabel' },
+      `${state.formatDate(model.range.from)} — ${state.formatDate(model.range.to)}`),
+    h('button', {
+      type: 'button', class: 'icon-btn', id: 'reportNext',
+      title: state.t('reportNext'), 'aria-label': state.t('reportNext'),
+      onclick: () => state.navigateReport(1)
+    }, '›'),
+    h('button', {
+      type: 'button', class: 'subtle-btn', id: 'reportToday',
+      onclick: () => state.reportToday()
+    }, state.t('reportToday'))
+  ]);
+
+  // The stage is a polite live region; this page keeps its own small summary
+  // region so a re-render does not read the whole report aloud.
+  return h('div', { class: 'report-view', 'aria-live': 'off' }, [
+    h('header', { class: 'report-head' }, [
+      h('h2', { class: 'report-title-head' }, state.t('reportsTitle')),
+      h('p', { class: 'report-intro' }, state.t('reportsIntro'))
+    ]),
+    controls,
+    h('p', { class: 'report-summary', id: 'reportSummary', role: 'status', 'aria-live': 'polite' },
+      reportSummaryText(state, model)),
+    h('div', { class: 'report-groups' }, REPORT_GROUPS.map((group) => reportGroup(state, model, group))),
+    h('section', { class: 'report-limits', 'aria-labelledby': 'reportLimitsTitle' }, [
+      h('h3', { id: 'reportLimitsTitle', class: 'report-limits-title' }, state.t('reportLimitsTitle')),
+      h('ul', { class: 'report-limitations', id: 'reportLimits' },
+        model.limitations.map((code) => h('li', {}, state.t(REPORT_LIMITATION_KEYS[code] || code))))
+    ])
   ]);
 }
 
