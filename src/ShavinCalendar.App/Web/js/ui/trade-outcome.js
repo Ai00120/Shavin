@@ -10,7 +10,9 @@ import { h, button, formRow, openModal } from './dom.js';
 import { attachmentErrorKey, createAttachmentSection } from './attachments.js';
 import {
   TRADE_ADHERENCE_LEVELS, TRADE_OUTCOMES, TRADE_PNL_UNITS, TRADE_POST_TRADE_TEXT_MAX,
-  tradeAdherenceLabelKey, tradeOutcomeLabelKey, tradeOutcomeStatus, tradePnlUnitLabelKey
+  TRADE_RULE_REASON_MAX, TRADE_RULE_STATUSES,
+  tradeAdherenceLabelKey, tradeOutcomeLabelKey, tradeOutcomeStatus, tradePnlUnitLabelKey,
+  evaluateTradeRules, tradeRuleStatusLabelKey
 } from '../core/trade-journal.js';
 import {
   attachmentFromStore, attachmentState, attachmentStateMap, formatAttachmentSize
@@ -28,6 +30,7 @@ function plannedRiskText(state, entry) {
 export function openTradeOutcomeDialog(state, entry) {
   const t = state.t;
   const status = tradeOutcomeStatus(entry);
+  const ruleEvaluation = evaluateTradeRules(entry);
   let attachments = status.attachments;
   let chartId = status.chartAttachmentId;
   let statuses = new Map();
@@ -47,9 +50,57 @@ export function openTradeOutcomeDialog(state, entry) {
       h('li', {}, t('tradeOutcomePlanRisk', { risk: plannedRiskText(state, entry) })),
       h('li', {}, t('tradeOutcomeChecklist', {
         checked: state.localize(checked), total: state.localize(entry.checklist.length)
-      }))
+      })),
+      h('li', {}, ruleEvaluation.templateVersion
+        ? t('tradeRulesSnapshot', { n: state.localize(ruleEvaluation.templateVersion) })
+        : t('tradeRulesSnapshotNoVersion'))
     ])
   ]);
+
+  // The rules are the record's own snapshot.  Each row records one descriptive
+  // status the user chooses; a reason is offered for a violation or a rule that
+  // was not carried out, and nothing here judges the setup (ADR-010).
+  const ruleRows = ruleEvaluation.items.map((rule) => {
+    const recorded = (Array.isArray(entry.postTrade?.ruleReview) ? entry.postTrade.ruleReview : [])
+      .find((item) => item.ruleId === rule.ruleId);
+    const initialStatus = TRADE_RULE_STATUSES.includes(recorded?.status) ? recorded.status : '';
+    const reason = h('textarea', {
+      class: 'trade-input trade-rule-reason',
+      rows: '2',
+      maxlength: String(TRADE_RULE_REASON_MAX),
+      placeholder: t('tradeRuleReasonHint'),
+      'aria-label': `${t('tradeRuleReason')}: ${rule.text}`
+    }, recorded?.reason || '');
+    const select = h('select', {
+      class: 'trade-select trade-rule-status',
+      'aria-label': `${t('tradeRuleStatus')}: ${rule.text}`
+    }, [
+      h('option', { value: '' }, t('tradeRuleUnreviewed')),
+      ...TRADE_RULE_STATUSES.map((value) => h('option', { value, selected: initialStatus === value },
+        t(tradeRuleStatusLabelKey(value))))
+    ]);
+    const reasonWrap = h('div', { class: 'trade-rule-reason-wrap' }, reason);
+    const sync = () => {
+      const needsReason = select.value === 'violated' || select.value === 'not-completed';
+      reason.disabled = !needsReason;
+      reasonWrap.classList.toggle('hidden', !needsReason);
+    };
+    select.addEventListener('change', sync);
+    sync();
+    return h('div', { class: 'trade-rule-row', dataset: { ruleId: rule.ruleId } }, [
+      h('span', { class: 'trade-rule-text' }, rule.text),
+      select,
+      reasonWrap
+    ]);
+  });
+
+  const ruleSection = ruleRows.length
+    ? h('section', { id: 'tradeOutcomeRules', class: 'trade-outcome-rules', 'aria-label': t('tradeRuleReviewTitle') }, [
+      h('h4', {}, t('tradeRuleReviewTitle')),
+      h('p', { class: 'muted trade-rules-intro' }, t('tradeRuleReviewIntro')),
+      ...ruleRows
+    ])
+    : null;
 
   const outcomeSelect = h('select', { id: 'tradeOutcomeSelect', class: 'trade-select' }, [
     h('option', { value: '' }, t('tradeOutcomeNone')),
@@ -188,12 +239,25 @@ export function openTradeOutcomeDialog(state, entry) {
       }
       pnlValue = number;
     }
+    const ruleReview = ruleRows.map((row) => {
+      const select = row.querySelector('.trade-rule-status');
+      const reason = row.querySelector('.trade-rule-reason');
+      if (!select?.value) return null;
+      return {
+        ruleId: row.dataset.ruleId,
+        status: select.value,
+        // A reason belongs to a violation or a rule that was not carried out;
+        // a followed rule carries no reason instead of a stale one.
+        reason: select.value === 'followed' ? '' : String(reason?.value ?? '')
+      };
+    }).filter(Boolean);
     const saved = state.saveTradeOutcome(entry.id, {
       outcome: outcomeSelect.value || null,
       pnl: { unit: pnlUnitSelect.value, value: pnlValue },
       exitReason: exitReasonInput.value,
       adherence: adherenceSelect.value || null,
       lessons: lessonsInput.value,
+      ruleReview,
       chartAttachmentId: chartId,
       attachments
     });
@@ -208,6 +272,7 @@ export function openTradeOutcomeDialog(state, entry) {
     h('h3', {}, t('tradeOutcomeTitle')),
     h('p', { class: 'muted trade-outcome-intro' }, t('tradeOutcomeIntro')),
     summary,
+    ...(ruleSection ? [ruleSection] : []),
     h('div', { class: 'form-grid' }, [
       formRow(t('tradeOutcomeResult'), outcomeSelect),
       formRow(t('tradePnl'), h('div', { class: 'trade-risk-row' }, [pnlValueInput, pnlUnitSelect])),

@@ -88,13 +88,15 @@ node tests-js/browser/trades.mjs | tee docs/evidence/trades.log
 TRADES=${PIPESTATUS[0]}
 node tests-js/browser/trade-outcome.mjs | tee docs/evidence/trade-outcome.log
 TRADEOUTCOME=${PIPESTATUS[0]}
+node tests-js/browser/strategy-rules.mjs | tee docs/evidence/strategy-rules.log
+RULES=${PIPESTATUS[0]}
 if [ -n "$HTTP_PID" ]; then kill "$HTTP_PID" 2>/dev/null || true; fi
 mkdir -p docs/screenshots
 cp -f evidence/screenshots/*.png docs/screenshots/ 2>/dev/null || true
 
 echo
-echo "JS=$JS DOTNET=$DOTNET BROWSER=$BROWSER EDIT=$EDIT HOST=$HOST HANDSHAKE=$HANDSHAKE SHUTDOWN=$SHUTDOWN PREFERENCES=$PREFERENCES DOCK=$DOCK HOVER=$HOVER DISMISS=$DISMISS DRAG=$DRAG QUICKMENU=$QUICKMENU NOWNEXT=$NOWNEXT DAYTIMELINE=$DAYTIMELINE CAPACITY=$CAPACITY COMPANION=$COMPANION TRADING=$TRADING INBOX=$INBOX INBOXCONVERT=$INBOXCONVERT CAPTURE=$CAPTURE REVIEW=$REVIEW ACTIVITY=$ACTIVITY TASK=$TASK TASKGRAPH=$TASKGRAPH ATTACH=$ATTACH REMINDERS=$REMINDERS REMINDERSCHEDULER=$REMINDERSCHEDULER HOLIDAYS=$HOLIDAYS FOCUS=$FOCUS DAYREVIEW=$DAYREVIEW TRADES=$TRADES TRADEOUTCOME=$TRADEOUTCOME"
-if [ "$JS" -ne 0 ] || [ "$DOTNET" -ne 0 ] || [ "$BROWSER" -ne 0 ] || [ "$EDIT" -ne 0 ] || [ "$HOST" -ne 0 ] || [ "$HANDSHAKE" -ne 0 ] || [ "$SHUTDOWN" -ne 0 ] || [ "$PREFERENCES" -ne 0 ] || [ "$DOCK" -ne 0 ] || [ "$HOVER" -ne 0 ] || [ "$DISMISS" -ne 0 ] || [ "$DRAG" -ne 0 ] || [ "$QUICKMENU" -ne 0 ] || [ "$NOWNEXT" -ne 0 ] || [ "$DAYTIMELINE" -ne 0 ] || [ "$CAPACITY" -ne 0 ] || [ "$COMPANION" -ne 0 ] || [ "$TRADING" -ne 0 ] || [ "$INBOX" -ne 0 ] || [ "$INBOXCONVERT" -ne 0 ] || [ "$CAPTURE" -ne 0 ] || [ "$REVIEW" -ne 0 ] || [ "$ACTIVITY" -ne 0 ] || [ "$TASK" -ne 0 ] || [ "$TASKGRAPH" -ne 0 ] || [ "$ATTACH" -ne 0 ] || [ "$REMINDERS" -ne 0 ] || [ "$REMINDERSCHEDULER" -ne 0 ] || [ "$HOLIDAYS" -ne 0 ] || [ "$FOCUS" -ne 0 ] || [ "$DAYREVIEW" -ne 0 ] || [ "$TRADES" -ne 0 ] || [ "$TRADEOUTCOME" -ne 0 ]; then
+echo "JS=$JS DOTNET=$DOTNET BROWSER=$BROWSER EDIT=$EDIT HOST=$HOST HANDSHAKE=$HANDSHAKE SHUTDOWN=$SHUTDOWN PREFERENCES=$PREFERENCES DOCK=$DOCK HOVER=$HOVER DISMISS=$DISMISS DRAG=$DRAG QUICKMENU=$QUICKMENU NOWNEXT=$NOWNEXT DAYTIMELINE=$DAYTIMELINE CAPACITY=$CAPACITY COMPANION=$COMPANION TRADING=$TRADING INBOX=$INBOX INBOXCONVERT=$INBOXCONVERT CAPTURE=$CAPTURE REVIEW=$REVIEW ACTIVITY=$ACTIVITY TASK=$TASK TASKGRAPH=$TASKGRAPH ATTACH=$ATTACH REMINDERS=$REMINDERS REMINDERSCHEDULER=$REMINDERSCHEDULER HOLIDAYS=$HOLIDAYS FOCUS=$FOCUS DAYREVIEW=$DAYREVIEW TRADES=$TRADES TRADEOUTCOME=$TRADEOUTCOME RULES=$RULES"
+if [ "$JS" -ne 0 ] || [ "$DOTNET" -ne 0 ] || [ "$BROWSER" -ne 0 ] || [ "$EDIT" -ne 0 ] || [ "$HOST" -ne 0 ] || [ "$HANDSHAKE" -ne 0 ] || [ "$SHUTDOWN" -ne 0 ] || [ "$PREFERENCES" -ne 0 ] || [ "$DOCK" -ne 0 ] || [ "$HOVER" -ne 0 ] || [ "$DISMISS" -ne 0 ] || [ "$DRAG" -ne 0 ] || [ "$QUICKMENU" -ne 0 ] || [ "$NOWNEXT" -ne 0 ] || [ "$DAYTIMELINE" -ne 0 ] || [ "$CAPACITY" -ne 0 ] || [ "$COMPANION" -ne 0 ] || [ "$TRADING" -ne 0 ] || [ "$INBOX" -ne 0 ] || [ "$INBOXCONVERT" -ne 0 ] || [ "$CAPTURE" -ne 0 ] || [ "$REVIEW" -ne 0 ] || [ "$ACTIVITY" -ne 0 ] || [ "$TASK" -ne 0 ] || [ "$TASKGRAPH" -ne 0 ] || [ "$ATTACH" -ne 0 ] || [ "$REMINDERS" -ne 0 ] || [ "$REMINDERSCHEDULER" -ne 0 ] || [ "$HOLIDAYS" -ne 0 ] || [ "$FOCUS" -ne 0 ] || [ "$DAYREVIEW" -ne 0 ] || [ "$TRADES" -ne 0 ] || [ "$TRADEOUTCOME" -ne 0 ] || [ "$RULES" -ne 0 ]; then
   echo "One or more automated suites failed."
   exit 1
 fi

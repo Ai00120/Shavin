@@ -791,4 +791,16 @@ body[data-theme="light"] .trade-form,body[data-theme="light"] .trade-template,bo
 .trade-chart-actions{display:flex;gap:8px;flex-wrap:wrap}
 .trade-chart-empty{margin:0;font-size:10px}
 .trade-outcome-error{margin:0;font-size:10.5px;color:var(--orange)}
+.trade-template-version{margin:0;font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.trade-template-rules-section{display:flex;flex-direction:column;gap:6px}
+.trade-rules-intro{margin:0;font-size:10px}
+.trade-rule-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:11px}
+.trade-rule-list li{padding:5px 9px;border-radius:9px;border:1px solid var(--line);background:var(--surface);overflow-wrap:anywhere}
+.trade-outcome-rules{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:11px;border:1px solid var(--line);background:var(--surface)}
+.trade-outcome-rules h4{margin:0;font-size:10px;font-weight:600;color:var(--muted)}
+.trade-rule-row{display:grid;grid-template-columns:minmax(120px,1fr) minmax(120px,160px);gap:6px;align-items:start}
+.trade-rule-text{font-size:11px;overflow-wrap:anywhere}
+.trade-rule-reason-wrap{grid-column:1 / -1}
+.trade-row-rules{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:9.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.trade-badge-rules{color:var(--text)}
 textarea.trade-input{min-height:64px;resize:vertical;font-family:inherit}

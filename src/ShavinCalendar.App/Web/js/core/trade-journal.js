@@ -7,6 +7,13 @@
 // every entry from its declared keys only, so an advice field can never survive
 // a load, a merge or an import.
 //
+// Strategy rules (P6-04 / TRD-04) extend that same template with a user-written
+// rule list and a monotonic `version`.  A new plan snapshots the version and the
+// rules it was judged against, so editing the template later never changes what
+// an earlier record says.  After the trade the user records, per rule, whether
+// it was followed, violated or not completed, with an optional reason.  The
+// evaluation is descriptive only: it never scores a setup and never recommends.
+//
 // The document section is additive and optional (`trades`), and the checklist
 // template is an additive preference key (`tradeTemplate`), so schema v3 stays
 // v3 and a document written before this existed loads with an empty list and
@@ -28,6 +35,25 @@ export const TRADE_CHECKLIST_ID_PREFIX = 'chk';
 export const TRADE_RISK_MODES = Object.freeze(['percent', 'amount']);
 export const TRADE_RISK_DEFAULT_MODE = 'percent';
 export const TRADE_STATES = Object.freeze(['draft', 'approved', 'skipped']);
+
+// Strategy rules (P6-04 / TRD-04).  The rules are written by the user; the
+// template version starts at 1 and is bumped by the settings layer on every
+// template edit, so a plan can name the exact revision it was measured against.
+export const TRADE_RULES_MAX = 20;
+export const TRADE_RULE_TEXT_MAX = 300;
+export const TRADE_RULE_REASON_MAX = 500;
+export const TRADE_RULE_ID_MAX = 64;
+export const TRADE_RULE_ID_PREFIX = 'rule';
+export const TRADE_TEMPLATE_VERSION_DEFAULT = 1;
+export const TRADE_RULE_STATUSES = Object.freeze(['followed', 'violated', 'not-completed']);
+export const TRADE_RULE_UNREVIEWED = 'unreviewed';
+
+export const TRADE_RULE_STATUS_LABEL_KEYS = Object.freeze({
+  followed: 'tradeRuleFollowed',
+  violated: 'tradeRuleViolated',
+  'not-completed': 'tradeRuleNotCompleted',
+  unreviewed: 'tradeRuleUnreviewed'
+});
 
 // Post-trade outcome (P6-03 / TRD-03).  The result is what the user says
 // happened, never something this module derives: a profit/loss figure is only
@@ -62,12 +88,13 @@ export const TRADE_ADHERENCE_LABEL_KEYS = Object.freeze({
 /** The post-trade keys a patch may touch; nothing pre-trade is in this list. */
 export const TRADE_POST_TRADE_KEYS = Object.freeze([
   'outcome', 'pnl', 'exitReason', 'adherence', 'lessons',
-  'chartAttachmentId', 'attachments', 'closedAt', 'recordedAt'
+  'ruleReview', 'chartAttachmentId', 'attachments', 'closedAt', 'recordedAt'
 ]);
 
 const PRE_TRADE_KEYS = Object.freeze([
   'id', 'state', 'date', 'sessionId', 'setup', 'rationale', 'invalidation',
-  'plannedRisk', 'requiredFields', 'checklist', 'planDecidedAt', 'createdAt'
+  'plannedRisk', 'requiredFields', 'checklist', 'templateVersion', 'rules',
+  'planDecidedAt', 'createdAt'
 ]);
 
 /** The form fields.  `plannedRisk` is the only non-text one. */
@@ -99,13 +126,15 @@ export const TRADE_DEFAULT_CHECKLIST_KEYS = Object.freeze({
 /** The documented default template: every field required, four process checks. */
 export function defaultTradeTemplate() {
   return {
+    version: TRADE_TEMPLATE_VERSION_DEFAULT,
     requiredFields: [...TRADE_FIELDS],
     checklist: [
       { id: 'chk_setup_match', label: '', required: true },
       { id: 'chk_invalidation', label: '', required: true },
       { id: 'chk_risk', label: '', required: true },
       { id: 'chk_news', label: '', required: false }
-    ]
+    ],
+    rules: []
   };
 }
 
@@ -157,7 +186,74 @@ function normalizeRequiredFields(value, fallback) {
 }
 
 /**
- * Validates the checklist template stored in `preferences.tradeTemplate`.
+ * Template rules are the user's own text.  A damaged item is dropped here so a
+ * broken preference never blocks startup; the entry snapshot below is strict
+ * instead, because silently dropping a rule from a saved record would rewrite
+ * the history the record is supposed to keep.
+ */
+function normalizeTemplateRules(list) {
+  const rules = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(list) ? list : []) {
+    if (!isObject(raw)) continue;
+    const text = typeof raw.text === 'string' ? raw.text.slice(0, TRADE_RULE_TEXT_MAX) : '';
+    if (!text.trim()) continue;
+    let id = typeof raw.id === 'string' ? raw.id.trim().slice(0, TRADE_RULE_ID_MAX) : '';
+    if (!id || seen.has(id)) id = generateId(TRADE_RULE_ID_PREFIX);
+    seen.add(id);
+    rules.push({ id, text });
+    if (rules.length >= TRADE_RULES_MAX) break;
+  }
+  return rules;
+}
+
+function normalizeTemplateVersion(value) {
+  return Number.isInteger(value) && value >= 1 && value <= Number.MAX_SAFE_INTEGER
+    ? value
+    : TRADE_TEMPLATE_VERSION_DEFAULT;
+}
+
+function normalizeRuleSnapshot(value) {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new TypeError('Trade rules snapshot must be an array');
+  if (value.length > TRADE_RULES_MAX) throw new RangeError('Trade rules snapshot is too long');
+  const seen = new Set();
+  const rules = [];
+  for (const raw of value) {
+    if (!isObject(raw)) throw new TypeError('Trade rule snapshot must be an object');
+    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    if (!id || id.length > TRADE_RULE_ID_MAX) throw new RangeError('Trade rule id is invalid');
+    if (seen.has(id)) throw new RangeError('Trade rule id is duplicated');
+    seen.add(id);
+    const text = textOf(raw.text, TRADE_RULE_TEXT_MAX, 'rule');
+    if (!text.trim()) throw new RangeError('Trade rule text is empty');
+    rules.push({ id, text });
+  }
+  return rules.length ? rules : undefined;
+}
+
+function normalizeRuleReview(value, rules) {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new TypeError('Trade rule review must be an array');
+  const known = new Set(rules.map((rule) => rule.id));
+  const seen = new Set();
+  const review = [];
+  for (const raw of value) {
+    if (!isObject(raw)) throw new TypeError('Trade rule review entry must be an object');
+    const ruleId = typeof raw.ruleId === 'string' ? raw.ruleId.trim() : '';
+    // A review of a rule that is not in this record's snapshot cannot be shown
+    // against the rule the plan kept, so it is refused instead of guessed.
+    if (!known.has(ruleId)) throw new RangeError('Trade rule review references an unknown rule');
+    if (!TRADE_RULE_STATUSES.includes(raw.status)) throw new RangeError('Trade rule review status is invalid');
+    if (seen.has(ruleId)) continue;
+    seen.add(ruleId);
+    review.push({ ruleId, status: raw.status, reason: textOf(raw.reason, TRADE_RULE_REASON_MAX, 'rule reason') });
+  }
+  return review.length ? review : undefined;
+}
+
+/**
+ * Validates the checklist and rule template stored in `preferences.tradeTemplate`.
  * Returns `undefined` when the stored value is unusable, so the settings layer
  * falls back to the documented default instead of blocking startup; a single
  * damaged item is dropped rather than poisoning the whole template.
@@ -169,8 +265,10 @@ export function normalizeTradeTemplate(value) {
   if (!hasFields && !hasChecklist) return undefined;
   const defaults = defaultTradeTemplate();
   return {
+    version: normalizeTemplateVersion(value.version),
     requiredFields: normalizeRequiredFields(value.requiredFields, defaults.requiredFields),
-    checklist: hasChecklist ? normalizeChecklist(value.checklist, false) : defaults.checklist
+    checklist: hasChecklist ? normalizeChecklist(value.checklist, false) : defaults.checklist,
+    rules: normalizeTemplateRules(value.rules)
   };
 }
 
@@ -199,7 +297,7 @@ function normalizePnl(value) {
   return { unit, value: number };
 }
 
-function normalizePostTrade(raw) {
+function normalizePostTrade(raw, rules) {
   if (!isObject(raw)) return null;
   const attachments = normalizeAttachments(raw.attachments);
   // The chart is a reference to one image attachment of this record; a link or
@@ -211,10 +309,11 @@ function normalizePostTrade(raw) {
   const exitReason = textOf(raw.exitReason, TRADE_POST_TRADE_TEXT_MAX, 'exit reason');
   const lessons = textOf(raw.lessons, TRADE_POST_TRADE_TEXT_MAX, 'lessons');
   const pnl = normalizePnl(raw.pnl);
+  const ruleReview = normalizeRuleReview(raw.ruleReview, rules);
   const recordedAt = isTimestamp(raw.recordedAt) ? raw.recordedAt : (isTimestamp(raw.closedAt) ? raw.closedAt : null);
   const closedAt = isTimestamp(raw.closedAt) ? raw.closedAt : recordedAt;
   const empty = !outcome && !adherence && pnl.value === null && chart === null
-    && !exitReason.trim() && !lessons.trim() && attachments.length === 0;
+    && !exitReason.trim() && !lessons.trim() && attachments.length === 0 && !ruleReview;
   // An untouched outcome is omitted instead of stored empty, so a record written
   // before this section existed keeps its exact shape after a load and save.
   if (empty) return null;
@@ -224,6 +323,7 @@ function normalizePostTrade(raw) {
     exitReason,
     adherence,
     lessons,
+    ...(ruleReview ? { ruleReview } : {}),
     chartAttachmentId: chart,
     attachments,
     closedAt,
@@ -265,6 +365,43 @@ export function isTradeDecided(entry) {
 }
 
 /**
+ * Descriptive rule evaluation (P6-04 / TRD-04).  The rules come from the
+ * record's own snapshot and the status from what the user recorded, so editing
+ * the template later changes nothing here.  A rule with no recorded status is
+ * `unreviewed`, never assumed followed, and nothing is scored or recommended.
+ */
+export function evaluateTradeRules(entry) {
+  const rules = Array.isArray(entry?.rules) ? entry.rules : [];
+  const review = Array.isArray(entry?.postTrade?.ruleReview) ? entry.postTrade.ruleReview : [];
+  const recorded = new Map(review.map((item) => [item.ruleId, item]));
+  const items = rules.map((rule) => {
+    const item = recorded.get(rule.id);
+    return {
+      ruleId: rule.id,
+      text: rule.text,
+      status: TRADE_RULE_STATUSES.includes(item?.status) ? item.status : TRADE_RULE_UNREVIEWED,
+      reason: typeof item?.reason === 'string' ? item.reason : ''
+    };
+  });
+  const counts = { total: items.length, followed: 0, violated: 0, notCompleted: 0, unreviewed: 0 };
+  for (const item of items) {
+    if (item.status === 'followed') counts.followed += 1;
+    else if (item.status === 'violated') counts.violated += 1;
+    else if (item.status === 'not-completed') counts.notCompleted += 1;
+    else counts.unreviewed += 1;
+  }
+  return {
+    templateVersion: Number.isInteger(entry?.templateVersion) ? entry.templateVersion : null,
+    items,
+    counts
+  };
+}
+
+export function tradeRuleStatusLabelKey(status) {
+  return TRADE_RULE_STATUS_LABEL_KEYS[status] || TRADE_RULE_STATUS_LABEL_KEYS.unreviewed;
+}
+
+/**
  * Normalises one stored entry.  Only the declared keys are kept, so a record
  * that carries `signal`, `recommendation`, `side` or `action` loses it on load.
  */
@@ -282,7 +419,13 @@ export function normalizeTradeEntry(input, context = {}) {
   // so it falls back to an editable draft instead of being displayed as final.
   const decided = (input.state === 'approved' || input.state === 'skipped') && isTimestamp(input.planDecidedAt);
   const state = decided ? input.state : 'draft';
-  const postTrade = normalizePostTrade(input.postTrade);
+  // The rule snapshot is pre-trade history: it is read before the outcome so a
+  // review can only name a rule this record actually kept.
+  const rules = normalizeRuleSnapshot(input.rules);
+  const templateVersion = Number.isInteger(input.templateVersion) && input.templateVersion >= 1
+    ? input.templateVersion
+    : undefined;
+  const postTrade = normalizePostTrade(input.postTrade, rules || []);
   return {
     id,
     state,
@@ -294,6 +437,8 @@ export function normalizeTradeEntry(input, context = {}) {
     plannedRisk: normalizePlannedRisk(input.plannedRisk),
     requiredFields: normalizeRequiredFields(input.requiredFields, TRADE_FIELDS),
     checklist: normalizeChecklist(input.checklist, true),
+    ...(templateVersion ? { templateVersion } : {}),
+    ...(rules ? { rules } : {}),
     planDecidedAt: decided ? input.planDecidedAt : null,
     createdAt,
     updatedAt: isTimestamp(input.updatedAt) ? input.updatedAt : createdAt,
@@ -316,6 +461,8 @@ export function createTradeEntry(input = {}, context = {}) {
     plannedRisk: { mode: input.riskMode ?? TRADE_RISK_DEFAULT_MODE, value: null },
     requiredFields: template.requiredFields,
     checklist: template.checklist.map((item) => ({ ...item, checked: false })),
+    templateVersion: template.version,
+    rules: template.rules.map((rule) => ({ ...rule })),
     state: 'draft',
     createdAt: now,
     updatedAt: now
@@ -334,14 +481,18 @@ function assertDraft(entry) {
  */
 export function updateTradeEntry(entry, patch = {}, context = {}) {
   assertDraft(entry);
-  const next = { ...entry, ...(isObject(patch) ? patch : {}) };
+  // The template snapshot is not a form field: only `applyTradeTemplate` may
+  // refresh it, so an ordinary edit can never rewrite what the plan kept.
+  const { rules: _rules, templateVersion: _version, ...rest } = isObject(patch) ? patch : {};
+  const next = { ...entry, ...rest };
   return normalizeTradeEntry({ ...next, updatedAt: nowOf(context) }, context);
 }
 
 /**
- * Re-applies the user's template to a draft: the order and the required flags
- * come from the template, an existing tick survives by item id, and an item the
- * template no longer has is dropped.  A decided entry keeps its snapshot.
+ * Re-applies the user's template to a draft: the order, the required flags and
+ * the rule list come from the template, an existing tick survives by item id,
+ * and an item the template no longer has is dropped.  A decided entry keeps its
+ * snapshot, including the template version it was measured against.
  */
 export function applyTradeTemplate(entry, template, context = {}) {
   assertDraft(entry);
@@ -351,6 +502,8 @@ export function applyTradeTemplate(entry, template, context = {}) {
     ...entry,
     requiredFields: normalized.requiredFields,
     checklist: normalized.checklist.map((item) => ({ ...item, checked: checked.get(item.id) === true })),
+    templateVersion: normalized.version,
+    rules: normalized.rules.map((rule) => ({ ...rule })),
     updatedAt: nowOf(context)
   }, context);
 }
@@ -488,6 +641,53 @@ export function tradePostTradeErrors(postTrade, label = 'postTrade') {
 
 export function tradeOutcomeLabelKey(outcome) {
   return TRADE_OUTCOME_LABEL_KEYS[outcome] || null;
+}
+
+/**
+ * Structural problems a stored rule snapshot or review must not have.  A rule
+ * list that cannot be rendered, or a review that names a rule the record does
+ * not keep, is a writer bug or a damaged import, never something to hide.
+ */
+export function tradeRuleErrors(entry, label = 'trade') {
+  const errors = [];
+  if (entry?.templateVersion !== undefined
+    && !(Number.isInteger(entry.templateVersion) && entry.templateVersion >= 1)) {
+    errors.push(`${label}.templateVersion`);
+  }
+  if (entry?.rules !== undefined) {
+    if (!Array.isArray(entry.rules)) errors.push(`${label}.rules`);
+    else {
+      if (entry.rules.length > TRADE_RULES_MAX) errors.push(`${label}.rules`);
+      const seen = new Set();
+      entry.rules.forEach((rule, index) => {
+        const at = `${label}.rules[${index}]`;
+        const id = rule?.id;
+        if (typeof id !== 'string' || !id.trim() || id.length > TRADE_RULE_ID_MAX) errors.push(`${at}.id`);
+        else if (seen.has(id)) errors.push(`${at}.id`);
+        else seen.add(id);
+        if (typeof rule?.text !== 'string' || !rule.text.trim() || rule.text.length > TRADE_RULE_TEXT_MAX) {
+          errors.push(`${at}.text`);
+        }
+      });
+    }
+  }
+  const review = entry?.postTrade?.ruleReview;
+  if (review !== undefined) {
+    if (!Array.isArray(review)) errors.push(`${label}.postTrade.ruleReview`);
+    else {
+      const ruleIds = new Set((Array.isArray(entry?.rules) ? entry.rules : []).map((rule) => rule?.id));
+      const seen = new Set();
+      review.forEach((item, index) => {
+        const at = `${label}.postTrade.ruleReview[${index}]`;
+        if (typeof item?.ruleId !== 'string' || !ruleIds.has(item.ruleId)) errors.push(`${at}.ruleId`);
+        else if (seen.has(item.ruleId)) errors.push(`${at}.ruleId`);
+        else seen.add(item.ruleId);
+        if (!TRADE_RULE_STATUSES.includes(item?.status)) errors.push(`${at}.status`);
+        if (typeof item?.reason !== 'string' || item.reason.length > TRADE_RULE_REASON_MAX) errors.push(`${at}.reason`);
+      });
+    }
+  }
+  return errors;
 }
 
 export function tradePnlUnitLabelKey(unit) {
