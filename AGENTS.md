@@ -717,19 +717,25 @@ python3 scripts/make_manifest.py --final
   (`W. Europe Standard Time`) or a vendor-prefixed id
   (`/mozilla.org/20050126_1/Asia/Tehran`) and never guesses an unknown zone, and
   every property it cannot store (`ATTENDEE`, `SEQUENCE`, `CLASS`, `TRANSP`,
-  `LAST-MODIFIED`, `X-…`, a non-DISPLAY `VALARM`, an after-start or absolute
-  `TRIGGER`, `RECURRENCE-ID;RANGE`, an unknown `RRULE` part, a `VTODO`) is
-  reported in `unsupported`/`unsupportedComponents` and kept on the event as
-  `unsupportedProperties`; an unknown `RRULE` part is preserved and re-emitted
-  while an unexpandable `FREQ` keeps the single occurrence instead of dropping
-  the event. Export writes `EXDATE`/`RDATE`/`RECURRENCE-ID` as `;VALUE=DATE`,
-  `;TZID=` or `Z` to match the value, derives `DTEND` from `durationMinutes` so
-  a DST-crossing event keeps its length, emits the real `VTIMEZONE` onset in the
-  offset before the change, and reports through `unsupportedExportProperties`
-  (UI toast `icsExportUnsupported`) what it cannot write. Masters are collected
-  before overrides, so a `RECURRENCE-ID` that appears first still attaches, and
-  a malformed file imports nothing while the preview disables confirm. All-day
-  values stay date-only end to end. Guarded by `tests-js/ics.test.js`,
-  `tests-js/ics-roundtrip.test.js`, `tests-js/fixtures/ics/` and
-  `tests-js/browser/ics-import.mjs`; docs live in
-  `docs/ICALENDAR_COMPATIBILITY_FA.md`. No schema change (`schemaVersion` stays 3).
+  `LAST-MODIFIED`, `X-…`, a non-DISPLAY `VALARM`, a `VALARM` `REPEAT`/`DURATION`
+  or any other alarm property as `VALARM:<NAME>`, an after-start or absolute
+  `TRIGGER`, `RECURRENCE-ID;RANGE`, an unknown `RRULE` part, a `VTODO`, a
+  `VERSION` other than `2.0`) is reported in `unsupported`/
+  `unsupportedComponents` and kept on the event as `unsupportedProperties`;
+  calendar-level metadata (`X-WR-TIMEZONE`, `REFRESH-INTERVAL`, `SOURCE`, …) and
+  a `METHOD` other than `PUBLISH` (`METHOD:CANCEL`/`REQUEST`/`REPLY`) are named
+  in `unsupportedCalendar` and in `unsupported` but not stored, because the
+  document has no field for them, and an unknown `RRULE` part is preserved and
+  re-emitted while an unexpandable `FREQ` keeps the single occurrence instead of
+  dropping the event. Export writes `EXDATE`/`RDATE`/`RECURRENCE-ID` as
+  `;VALUE=DATE`, `;TZID=` or `Z` to match the value, derives `DTEND` from
+  `durationMinutes` so a DST-crossing event keeps its length, emits the real
+  `VTIMEZONE` onset in the offset before the change, and reports through
+  `unsupportedExportProperties` (UI toast `icsExportUnsupported`) what it cannot
+  write. Masters are collected before overrides, so a `RECURRENCE-ID` that
+  appears first still attaches, and a malformed file imports nothing while the
+  preview disables confirm. All-day values stay date-only end to end. Guarded by
+  `tests-js/ics.test.js`, `tests-js/ics-roundtrip.test.js`,
+  `tests-js/fixtures/ics/` and `tests-js/browser/ics-import.mjs`; docs live in
+  `docs/ICALENDAR_COMPATIBILITY_FA.md`. No schema change (`schemaVersion` stays
+  4, ADR-014).

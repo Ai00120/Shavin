@@ -24,6 +24,9 @@
 | `VTIMEZONE` | تعریف بازخوانی نمی‌شود؛ منبع حقیقت `TZID` و پایگاه‌دادهٔ IANA است (به «محدودیت‌ها» نگاه کنید) |
 | `VALARM` با `ACTION:DISPLAY` و `TRIGGER` منفی (`-PT15M`, `-P1D`) | پشتیبانی |
 | `VALARM` با `TRIGGER;RELATED=END` | پشتیبانی (به آفست نسبت به شروع تبدیل می‌شود) |
+| `VALARM` با `ACTION:DISPLAY`، `TRIGGER` و `DESCRIPTION` | تنها propertyهای خوانده‌شده؛ هر property دیگر (مثل `REPEAT`/`DURATION`/`ATTENDEE`) به‌صورت `VALARM:<NAME>` گزارش می‌شود |
+| `METHOD:PUBLISH` | پذیرفته و گزارش نمی‌شود؛ ورود یک فایل دقیقاً همان معنای انتشار است |
+| `VERSION:2.0` | پذیرفته؛ نسخهٔ دیگر (مثلاً `VERSION:1.0`) به‌صورت `VERSION:<value>` گزارش می‌شود |
 | UTF-8، فارسی، escape، line folding | پشتیبانی |
 | UID تکراری | گزارش و تغییر UID برای جلوگیری از بازنویسی |
 | `RECURRENCE-ID` پیش از master خود در فایل | درست به master متصل می‌شود (ترتیب کامپوننت‌ها اهمیت ندارد) |
@@ -31,16 +34,18 @@
 
 ## ورودی گزارش‌شده اما پشتیبانی‌نشده
 
-این موارد import نمی‌شوند، اما **در گزارش import و در فهرست `unsupported` دیده می‌شوند** و روی خود رویداد (`unsupportedProperties`) ذخیره می‌شوند تا در export هم تکرار شوند:
+این موارد import نمی‌شوند، اما **در گزارش import و در فهرست `unsupported` دیده می‌شوند**؛ propertyهای سطح رویداد و آلارم روی خود رویداد (`unsupportedProperties`) ذخیره می‌شوند تا در export هم تکرار شوند، و متادیتای سطح تقویم فقط در گزارش (`unsupportedCalendar`) می‌آید:
 
 - `ATTENDEE`, `ORGANIZER`, `CONFERENCE`, `GEO`, `ATTACH`, `RELATED-TO`.
 - `SEQUENCE`, `CLASS`, `TRANSP`, `LAST-MODIFIED` (مدل داده جای ذخیرهٔ آن‌ها را ندارد).
 - `VALARM` با `ACTION:EMAIL`/`AUDIO` (`VALARM:EMAIL`).
+- `VALARM` با `REPEAT`/`DURATION` (`VALARM:REPEAT`, `VALARM:DURATION`) و هر property دیگر آلارم (`VALARM:<NAME>`)؛ یک یادآوری ذخیره می‌شود و تکرار آن گزارش می‌شود، نه اینکه بی‌صدا تک‌بار شود.
 - `TRIGGER` مثبت (پس از شروع) یا absolute (`VALARM:TRIGGER`)؛ جابه‌جا کردن آن به «قبل از شروع» انجام نمی‌شود.
 - `RECURRENCE-ID` با `RANGE=THISANDFUTURE` (`RECURRENCE-ID:RANGE`)؛ فقط همان رخداد جایگزین می‌شود.
 - کامپوننت‌های غیرپشتیبانی‌شده (`VTODO`, `VJOURNAL`, `VFREEBUSY`, …) در `unsupportedComponents`.
 - `TZID` ناشناخته: رویداد با خطای صریح import نمی‌شود (هیچ منطقه‌ای حدس زده نمی‌شود).
 - propertyهای ناشناخته (`X-…`): در `unsupported` گزارش می‌شوند.
+- propertyهای سطح `VCALENDAR` (`X-WR-TIMEZONE`, `REFRESH-INTERVAL`, `SOURCE`, `X-PUBLISHED-TTL`, …) و `METHOD` غیر از `PUBLISH` (`METHOD:REQUEST`, `METHOD:CANCEL`, `METHOD:REPLY`): در فهرست `unsupportedCalendar` گزارش می‌شوند و در `unsupported` هم می‌آیند. سند هیچ فیلدی برای متادیتای تقویم ندارد، پس این‌ها فقط در گزارش import دیده می‌شوند و روی رکورد ذخیره نمی‌شوند؛ در export هم نوشته نمی‌شوند (یک فایل `METHOD:CANCEL` به‌عنوان تقویم عادی بازمنتشر نمی‌شود).
 
 ## خروجی
 
@@ -68,13 +73,14 @@
 
 ## آزمون‌ها
 
-- `tests-js/ics-roundtrip.test.js` — golden round-trip روی fixtureهای `tests-js/fixtures/ics/` (Google، Outlook، Apple، Mozilla) و آزمون‌های AC-1…AC-4 و CAL-03.
+- `tests-js/ics-roundtrip.test.js` — golden round-trip روی fixtureهای `tests-js/fixtures/ics/` (Google، Outlook، Outlook با `METHOD:CANCEL`، Apple، Mozilla) و آزمون‌های AC-1…AC-4 و CAL-03، از جمله گزارش متادیتای سطح تقویم و آلارم تکرارشونده.
 - `tests-js/ics.test.js` — رفتار پایهٔ parser/writer.
 - `tests-js/browser/ics-import.mjs` — پیش‌نمایش، گزارش، غیرفعال بودن تأیید برای فایل بی‌استفاده، عدم تغییر سند و هشدار export.
 
 ## محدودیت‌های واقعی
 
 - تعریف کامل `VTIMEZONE` ورودی بازخوانی نمی‌شود؛ `TZID` به IANA نگاشت می‌شود. اگر فایلی فقط `VTIMEZONE` سفارشی بدون `TZID` قابل نگاشت داشته باشد، رویداد import نمی‌شود و خطا گزارش می‌شود.
+- متادیتای سطح تقویم (`METHOD`, `X-WR-TIMEZONE`, `REFRESH-INTERVAL`, …) و تکرار آلارم (`REPEAT`/`DURATION`) جایی در سند ندارند: در گزارش import نام برده می‌شوند، اما در export بازنویسی نمی‌شوند؛ ادعای round-trip برای آن‌ها وجود ندارد.
 - propertyهای پشتیبانی‌نشده حفظ نمی‌شوند (فقط گزارش می‌شوند)؛ ادعای round-trip فقط برای زیرمجموعهٔ بالا معتبر است.
 - `VALARM` فقط `ACTION:DISPLAY` را می‌پذیرد؛ آفست absolute یا «پس از شروع» پشتیبانی نمی‌شود.
 - `RANGE=THISANDFUTURE` پشتیبانی نمی‌شود.

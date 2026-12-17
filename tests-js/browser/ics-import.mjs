@@ -153,6 +153,7 @@ assert.ok(preview.text.includes('1'), 'one event is reported');
 assert.ok(preview.text.includes('ATTENDEE'), 'ATTENDEE is reported as unsupported');
 assert.ok(preview.text.includes('X-GOOGLE-CONFERENCE'), 'the vendor property is reported');
 assert.ok(preview.text.includes('SEQUENCE'), 'a property the model cannot store is reported');
+assert.ok(preview.text.includes('X-WR-TIMEZONE'), 'calendar-level metadata is reported, not dropped');
 assert.equal(preview.confirmDisabled, false, 'a usable file can be confirmed');
 await page.screenshot({ path: path.join(OUT, 'P8-01-ics-import-preview.png') });
 
