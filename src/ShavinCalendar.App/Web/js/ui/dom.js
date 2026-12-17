@@ -83,20 +83,28 @@ export function showToast(message, kind = '') {
   showToast._timer = setTimeout(() => toast.classList.add('hidden'), 2600);
 }
 
+// Only the topmost dialog answers Escape.  A dialog that is replaced by a
+// nested one (a confirm opened from settings) keeps no key handler, so Escape
+// can never close a dialog the user is no longer looking at.
+let activeModalKeyHandler = null;
+
 export function openModal(content, { wide = false, onClose } = {}) {
   const root = byId('modalRoot');
+  if (activeModalKeyHandler) document.removeEventListener('keydown', activeModalKeyHandler);
   const close = () => {
     root.replaceChildren();
     document.removeEventListener('keydown', onKey);
+    if (activeModalKeyHandler === onKey) activeModalKeyHandler = null;
     bridge.overlay(false);
     onClose?.();
   };
   const onKey = (event) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && backdrop.isConnected) {
       event.stopPropagation();
       close();
     }
   };
+  activeModalKeyHandler = onKey;
   const backdrop = h('div', { class: 'modal-backdrop', role: 'presentation' }, [
     h('div', { class: `modal-card${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true' }, [content])
   ]);

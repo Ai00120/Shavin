@@ -92,6 +92,24 @@ python3 scripts/make_manifest.py --final
   always get a fresh local id, and a settings reset keeps the saved list.
   Guarded by `tests-js/profiles.test.js` and `tests-js/browser/profiles.mjs`;
   docs live in `docs/PROFILES_FA.md`.
+- Settings preview and scoped reset (P7-03) are a temporary layer, not a second
+  store: `js/core/preview.js` is pure and holds a `snapshot` plus a `draft` of
+  the stored preferences, `get prefs()` returns the draft only while a session
+  is open, `updatePrefs` then patches the draft and never calls `scheduleSave`,
+  and `commitSettingsPreview` is the single persist point (it also defers the
+  host-owned startup entry and hotkey registration to Apply).
+  `cancelSettingsPreview` only drops the draft — the document was never touched,
+  so Cancel returns the exact prior object; closing the dialog (×, Escape,
+  outside click) cancels, while a re-render keeps the session. `Escape` cancels
+  and `Enter` applies; `openModal` gives Escape to the topmost dialog only.
+  `APPEARANCE_RESET_KEYS` in `appearance.js` is the confirmed scoped reset
+  (`accent`, `fontFamily`, `textSize`, `density`, `dockSize`, `popupSize`,
+  `windowOpacity`) and never reaches language, time zone, theme, week numbers,
+  pointer timing or a user list; reset all keeps its own confirmation. No
+  schema change (`schemaVersion` stays 3) and no migration. Guarded by
+  `tests-js/settings-preview.test.js` and
+  `tests-js/browser/settings-preview.mjs`; docs live in
+  `docs/SETTINGS_PREVIEW_FA.md`.
 - Dock hover-open is a pure state machine (`ui/dock-hover.js`) gated to dock
   mode, no open modal, and `hoverOpenEnabled`; `hoverOpenDelayMs` is 100–2000 ms
   (default 300). Hover posts `mode` with `activate:false` so the popup never
