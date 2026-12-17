@@ -490,6 +490,27 @@ python3 scripts/make_manifest.py --final
   scored or recommended (ADR-010). Guarded by
   `tests-js/trade-journal.test.js` and `tests-js/browser/strategy-rules.mjs`;
   docs live in `docs/STRATEGY_RULES_FA.md`.
+- The behaviour and adherence report (P6-05 / TRD-05) is a derived query over
+  the trade records, never a store: `js/core/trade-report.js` is pure (no DOM,
+  network, storage or logging), writes nothing, adds no document key
+  (`schemaVersion` stays 3) and lives as the `#tradeReport` section at the top
+  of the trades page. Every rate is
+  `{ numerator, denominator, sampleSize, value, percent, state, unknown }`:
+  adherence = full / approved trades with a recorded adherence, off-plan =
+  none / the same denominator, rule adherence = followed / every recorded rule
+  review, and a record with no recorded adherence or an unreviewed rule is
+  `unknown` — never folded into either side. `state` is `ok` /
+  `low-sample` (`TRADE_REPORT_LOW_SAMPLE` 5) / `no-data`, and `value` is `null`
+  whenever the denominator is zero, so a period without a decided plan renders
+  the explicit empty state instead of 0 %. Distributions use the decided plans
+  (approved + skipped) as their denominator: weekday from the plan's own `date`
+  and session from `sessionId` (an unknown id is labelled as missing, not
+  hidden), because the record keeps no execution clock. Repeated patterns
+  (`TRADE_REPORT_REPEAT_MIN` 2) cover rule violations, off-plan trades per
+  session and weekdays with several plans; P/L is only counted per unit and
+  never summed. The period (`all|30d|90d|365d`) is session view state, never a
+  preference. Guarded by `tests-js/trade-report.test.js` and
+  `tests-js/browser/trade-report.mjs`; docs live in `docs/TRADE_REPORT_FA.md`.
 - The daily/weekly review (P5-06) is a derived query, not a store:
   `viewMode = 'review'` (tab `data-view="review"`) and the pure
   `js/core/review.js` turn the persisted tasks, notes and focus sessions into
