@@ -58,21 +58,40 @@ export function openSettings(state) {
     }
   }, theme === 'dark' ? t('dark') : theme === 'light' ? t('light') : 'High contrast')));
 
-  const primarySelect = select(CALENDAR_IDS.map((id) => ({ value: id, label: state.systemLabel(id) })), prefs.primaryCalendar, {
-    onchange: (event) => apply({ primaryCalendar: event.target.value })
-  });
+  const secondaryBox = h('div', { class: 'segmented', id: 'secondaryCalendarControl' });
+  // The dialog is not re-rendered after a toggle, so every handler reads the
+  // live stored value. Building the patch from the opening snapshot dropped
+  // the previous toggle in the same session.
+  const renderSecondaryBox = () => {
+    const selected = new Set(state.prefs.secondaryCalendars || []);
+    const primary = state.prefs.primaryCalendar;
+    secondaryBox.replaceChildren(...CALENDAR_IDS.filter((id) => id !== primary).map((id) => {
+      const btn = h('button', {
+        type: 'button',
+        class: selected.has(id) ? 'on' : '',
+        'aria-pressed': selected.has(id) ? 'true' : 'false'
+      }, state.systemLabel(id));
+      btn.addEventListener('click', () => {
+        const current = new Set(state.prefs.secondaryCalendars || []);
+        if (current.has(id)) current.delete(id); else current.add(id);
+        apply({ secondaryCalendars: [...current] });
+        btn.classList.toggle('on', current.has(id));
+        btn.setAttribute('aria-pressed', current.has(id) ? 'true' : 'false');
+      });
+      return btn;
+    }));
+  };
+  renderSecondaryBox();
 
-  const secondaryBox = h('div', { class: 'segmented' }, CALENDAR_IDS.filter((id) => id !== prefs.primaryCalendar).map((id) => {
-    const active = prefs.secondaryCalendars.includes(id);
-    const btn = h('button', { type: 'button', class: active ? 'on' : '' }, state.systemLabel(id));
-    btn.addEventListener('click', () => {
-      const set = new Set(prefs.secondaryCalendars);
-      if (set.has(id)) set.delete(id); else set.add(id);
-      apply({ secondaryCalendars: [...set] });
-      btn.classList.toggle('on', set.has(id));
-    });
-    return btn;
-  }));
+  const primarySelect = select(CALENDAR_IDS.map((id) => ({ value: id, label: state.systemLabel(id) })), prefs.primaryCalendar, {
+    onchange: (event) => {
+      const primary = event.target.value;
+      // A calendar is either the primary or a secondary one, never both.
+      const secondary = (state.prefs.secondaryCalendars || []).filter((id) => id !== primary);
+      apply({ primaryCalendar: primary, secondaryCalendars: secondary });
+      renderSecondaryBox();
+    }
+  });
 
   const firstDaySelect = select(['saturday', 'sunday', 'monday'].map((day) => ({ value: day, label: t(day) })), prefs.firstDayOfWeek, {
     onchange: (event) => apply({ firstDayOfWeek: event.target.value })
@@ -243,8 +262,18 @@ export function openSettings(state) {
   const weekNumbers = h('input', { type: 'checkbox', checked: prefs.weekNumbers, onchange: (event) => { apply({ weekNumbers: event.target.checked }); document.body.classList.toggle('show-week-numbers', event.target.checked); } });
   const reducedMotion = h('input', { type: 'checkbox', checked: prefs.reducedMotion, onchange: (event) => { apply({ reducedMotion: event.target.checked }); document.body.classList.toggle('reduced-motion', event.target.checked); } });
   const showHolidays = h('input', { type: 'checkbox', checked: prefs.showHolidays, onchange: (event) => apply({ showHolidays: event.target.checked }) });
-  const remindersEnabled = h('input', { type: 'checkbox', checked: prefs.remindersEnabled, onchange: (event) => apply({ remindersEnabled: event.target.checked }) });
-  const notificationsEnabled = h('input', { type: 'checkbox', checked: prefs.notificationsEnabled, onchange: (event) => apply({ notificationsEnabled: event.target.checked }) });
+  const remindersEnabled = h('input', { type: 'checkbox', id: 'remindersEnabledSetting', checked: prefs.remindersEnabled, onchange: (event) => apply({ remindersEnabled: event.target.checked }) });
+  const notificationsEnabled = h('input', {
+    type: 'checkbox',
+    id: 'notificationsEnabledSetting',
+    checked: prefs.notificationsEnabled,
+    onchange: (event) => {
+      apply({ notificationsEnabled: event.target.checked });
+      // The scheduler line reports the effective delivery state, so it is
+      // refreshed without rebuilding the whole dialog.
+      state.renderReminderSchedulerState();
+    }
+  });
 
   // Reminder policy (P5-03): the repeat stop policy and the quiet window.  Both
   // are additive preference keys; nothing about the stored reminders changes.
@@ -361,6 +390,8 @@ export function openSettings(state) {
   });
 
   const timezoneSelect = select([...new Set([prefs.timeZoneId, ...COMMON_TIME_ZONES])].map((zone) => ({ value: zone, label: zone })), prefs.timeZoneId, {
+    id: 'timeZoneSelect',
+    'aria-label': t('timeZone'),
     onchange: (event) => apply({ timeZoneId: event.target.value })
   });
 
@@ -689,11 +720,14 @@ export function openSettings(state) {
   };
   const datasetsInfo = h('div', { class: 'report-box dataset-list', id: 'holidayDatasetList' }, datasetRows());
 
-  const categoryToggles = h('div', {}, HOLIDAY_CATEGORIES.map((category) => h('label', { class: 'check-row' }, [
+  const categoryToggles = h('div', { id: 'holidayCategoryToggles' }, HOLIDAY_CATEGORIES.map((category) => h('label', { class: 'check-row' }, [
     h('input', {
       type: 'checkbox',
-      checked: prefs.holidayCategories?.[category] !== false,
-      onchange: (event) => apply({ holidayCategories: { ...prefs.holidayCategories, [category]: event.target.checked } })
+      dataset: { holidayCategory: category },
+      checked: state.prefs.holidayCategories?.[category] !== false,
+      // Compose with the live value: the opening snapshot would re-enable a
+      // category that the previous toggle in this session turned off.
+      onchange: (event) => apply({ holidayCategories: { ...state.prefs.holidayCategories, [category]: event.target.checked } })
     }),
     h('span', {}, t(category))
   ])));
@@ -958,10 +992,10 @@ export function openSettings(state) {
         ]), { hint: t('densityHint') }),
         formRow(t('dockSize'), h('div', { class: 'appearance-control' }, [
           dockSizeSelect, resetButton('dockSize', 'dockSize')
-        ])),
+        ]), { hint: t('dockSizeHint') }),
         formRow(t('popupSize'), h('div', { class: 'appearance-control' }, [
           popupSizeSelect, resetButton('popupSize', 'popupSize')
-        ])),
+        ]), { hint: t('popupSizeHint') }),
         formRow(t('windowOpacity'), h('div', { class: 'appearance-control' }, [
           opacitySelect, resetButton('windowOpacity', 'windowOpacity')
         ]), { hint: t('opacityHint') })

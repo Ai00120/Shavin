@@ -1041,10 +1041,14 @@ public partial class MainWindow : Window
                 case "uiState":
                     // Both fields are optional so an older payload that only
                     // reports overlayOpen still works.
+                    var overlayBefore = _overlayOpen;
                     if (message.Root.TryGetProperty("overlayOpen", out var overlayOpen))
                         _overlayOpen = overlayOpen.ValueKind == JsonValueKind.True;
                     if (message.Root.TryGetProperty("popupPinned", out var popupPinned))
                         _popupPinned = popupPinned.ValueKind == JsonValueKind.True;
+                    // Opening or closing a modal changes readability, not the
+                    // stored setting, so only the effective opacity is refreshed.
+                    if (_overlayOpen != overlayBefore) ApplyEffectiveOpacity();
                     break;
                 case "drag":
                     // DragMove blocks until the button is released and throws
@@ -1978,8 +1982,7 @@ public partial class MainWindow : Window
             Topmost = false;
             ResizeMode = ResizeMode.CanResize;
             ShowInTaskbar = true;
-            BeginAnimation(OpacityProperty, null);
-            Opacity = _windowOpacity;
+            ApplyEffectiveOpacity();
 
             var monitors = GetMonitors();
             var restored = WindowPresentationPlanner.Restore(
@@ -2018,8 +2021,7 @@ public partial class MainWindow : Window
         _fullscreen = false;
         _fullscreenRestore = WindowPresentation.Normal;
         _fullscreenRestorePlacement = default;
-        BeginAnimation(OpacityProperty, null);
-        Opacity = _windowOpacity;
+        ApplyEffectiveOpacity();
         Topmost = false;
     }
 
@@ -2139,14 +2141,20 @@ public partial class MainWindow : Window
         var next = Math.Clamp(percent.Value, 60, 100) / 100.0;
         if (Math.Abs(next - _windowOpacity) < 0.001) return;
         _windowOpacity = next;
-        // A fullscreen surface stays opaque for readability; the stored value
-        // is applied again when fullscreen ends.
-        if (!_fullscreen)
-        {
-            BeginAnimation(OpacityProperty, null);
-            Opacity = _windowOpacity;
-        }
+        ApplyEffectiveOpacity();
         AppLog.Info($"Window opacity changed. Opacity={_windowOpacity:0.00}");
+    }
+
+    // The stored transparency applies to the app surfaces. An open modal (or a
+    // genuine fullscreen surface) must stay readable, so the effective opacity
+    // is 1 there and the stored value returns when the overlay closes.
+    private double EffectiveOpacity => _overlayOpen ? 1 : _windowOpacity;
+
+    private void ApplyEffectiveOpacity()
+    {
+        if (_fullscreen) return;
+        BeginAnimation(OpacityProperty, null);
+        Opacity = EffectiveOpacity;
     }
 
     // The UI owns the persisted dock scale; the host only applies the matching
@@ -2188,10 +2196,10 @@ public partial class MainWindow : Window
         if (mode == "dock")
         {
             BeginAnimation(OpacityProperty, null);
-            Opacity = _windowOpacity;
+            Opacity = EffectiveOpacity;
             return;
         }
-        BeginAnimation(OpacityProperty, new DoubleAnimation(0, _windowOpacity, TimeSpan.FromMilliseconds(130))
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, EffectiveOpacity, TimeSpan.FromMilliseconds(130))
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
         });

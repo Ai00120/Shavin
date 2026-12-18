@@ -269,9 +269,11 @@ test('the native popup sizes are declared identically in the host', () => {
   assert.match(mainWindow, /case "popupSize":/);
   assert.match(mainWindow, /private void ApplyWindowOpacity\(int\? percent\)/);
   assert.match(mainWindow, /case "opacity":/);
-  // The window animation must fade to the persisted opacity, not always to 1.
-  assert.match(mainWindow, /Opacity = _windowOpacity;/);
-  assert.match(mainWindow, /new DoubleAnimation\(0, _windowOpacity,/);
+  // The window animation must fade to the persisted opacity, not always to 1;
+  // an open modal holds the window at 1 so the dialog stays readable.
+  assert.match(mainWindow, /private double EffectiveOpacity => _overlayOpen \? 1 : _windowOpacity;/);
+  assert.match(mainWindow, /Opacity = EffectiveOpacity;/);
+  assert.match(mainWindow, /new DoubleAnimation\(0, EffectiveOpacity,/);
 });
 
 test('the bridge posts the popup size and the opacity and the host allows them', () => {

@@ -333,9 +333,15 @@ export class ShavinApp {
     this.holidays = createHolidayService(loaded);
   }
 
+  // The reference zone owns the clock and the "today" boundary, exactly like
+  // events, sessions and reminder planning. Using the machine zone here showed
+  // two different "today" dates after a time-zone change.
+  referenceWallTime(now = new Date()) {
+    return wallParts(now, this.prefs.timeZoneId);
+  }
+
   localTodayISO() {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    return this.referenceWallTime().date;
   }
 
   // While a preview is open the UI reads the draft; the stored document is
@@ -1511,6 +1517,9 @@ export class ShavinApp {
 
   refresh() {
     this.invalidate();
+    // A time-zone change (immediate or previewed) moves "today" with the
+    // reference clock; recomputing here covers apply, cancel and commit.
+    this.todayISO = this.localTodayISO();
     this.applyDocumentPreferences();
     this.applyMode(document.body.dataset.mode || 'dock');
     this.paintActiveSurface();
@@ -1868,7 +1877,7 @@ export class ShavinApp {
     const parts = this.dateParts(this.todayISO);
     day.textContent = this.localize(parts.day);
     month.textContent = this.system.monthName(parts.month, this.locale);
-    clock.textContent = this.formatTime(`${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
+    clock.textContent = this.formatTime(this.referenceWallTime().time);
     // The badge counts today's occurrences, which expands every recurring
     // event over the lookback window; it is the one expensive part of a dock
     // repaint and the orb is the only place it shows.
@@ -1884,7 +1893,7 @@ export class ShavinApp {
     const parts = this.dateParts(this.selectedISO);
     byId('popupTitle').textContent = this.formatDate(this.selectedISO);
     byId('popupSub').textContent = this.formatSecondaryAll(this.selectedISO) || this.formatSecondary(this.selectedISO);
-    byId('popupClock').textContent = this.formatTime(`${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
+    byId('popupClock').textContent = this.formatTime(this.referenceWallTime().time);
     const nowNextButton = byId('popupNowNext');
     if (nowNextButton) {
       nowNextButton.title = this.t('nowNext');
@@ -3882,7 +3891,7 @@ export class ShavinApp {
     this.beginVisibleRange(addDaysToISO(this.selectedISO, -400), addDaysToISO(this.selectedISO, 500));
     byId('brandName').textContent = this.t('appName');
     byId('brandVersion').textContent = this.appVersion;
-    byId('fullClock').textContent = this.formatTime(`${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
+    byId('fullClock').textContent = this.formatTime(this.referenceWallTime().time);
     byId('fullToday').textContent = this.formatDate(this.todayISO);
     for (const tab of document.querySelectorAll('.view-tabs .tab')) {
       const active = tab.dataset.view === this.viewMode;
@@ -4054,23 +4063,21 @@ export class ShavinApp {
   // ---------- clocks and reminders ----------
   startClock() {
     const tick = () => {
-      const now = new Date();
-      const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const wall = this.referenceWallTime();
       for (const id of ['dockClock', 'popupClock', 'fullClock']) {
         const el = byId(id);
-        if (el) el.textContent = this.formatTime(time);
+        if (el) el.textContent = this.formatTime(wall.time);
       }
-      if (this.todayISO !== this.localTodayISO()) {
-        this.todayISO = this.localTodayISO();
+      if (this.todayISO !== wall.date) {
+        this.todayISO = wall.date;
         this.renderDock();
       }
       // The page reports live distances, so it is recomputed when the displayed
       // minute changes. An open modal owns the focus and is left alone.
       if (this._mode === 'full') this.renderCompanionPanel();
       if (this.viewMode === 'nownext' && this._mode === 'full' && !document.querySelector('#modalRoot .modal-backdrop')) {
-        const minute = `${now.getHours()}:${now.getMinutes()}`;
-        if (this._nowNextMinute !== minute) {
-          this._nowNextMinute = minute;
+        if (this._nowNextMinute !== wall.time) {
+          this._nowNextMinute = wall.time;
           this.renderFull();
         }
       }
@@ -4151,8 +4158,11 @@ export class ShavinApp {
     return candidates;
   }
 
+  // Reminders are the in-app feature; `notificationsEnabled` only decides
+  // whether Windows also shows a toast. The durable plan must stay enabled so
+  // a scheduled tick can wake the app for the in-app card.
   reminderPlanEnabled() {
-    return Boolean(this.prefs.remindersEnabled && this.prefs.notificationsEnabled);
+    return Boolean(this.prefs.remindersEnabled);
   }
 
   buildPlan(candidates, now = Date.now()) {
@@ -4228,7 +4238,11 @@ export class ShavinApp {
     if (!state) return '';
     const parts = [this.t(state.scheduler === 'task' ? 'reminderSchedulerTask' : 'reminderSchedulerInProcess')];
     const notifications = state.notifications || this._notificationCapability;
-    if (notifications && notifications.available === false) parts.push(this.t('reminderNotificationsSystemOff'));
+    // The status line reports delivery, not only the OS probe: the user's own
+    // switch is just as authoritative as a system-disabled state.
+    if (!this.prefs.notificationsEnabled || (notifications && notifications.available === false)) {
+      parts.push(this.t('reminderNotificationsSystemOff'));
+    }
     return parts.join(' ');
   }
 
@@ -4316,19 +4330,23 @@ export class ShavinApp {
       recordId,
       occurrence
     });
-    const result = await bridge.notify(this.t('appName'), body, {
-      date,
-      kind,
-      recordId,
-      eventId: kind === 'event' ? recordId : null
-    });
-    if (result?.capability) this._notificationCapability = result.capability;
-    // A disabled system notification state is explained once per session: the
-    // in-app card is still there, so the reminder itself is never lost.
-    if (result && result.ok === false && !this._notificationBlockedShown) {
-      if (result.error === 'permission' || result.error === 'system-disabled') {
-        this._notificationBlockedShown = true;
-        showToast(this.t(result.error === 'system-disabled' ? 'reminderNotificationsSystemOff' : 'notificationBlocked'), 'error');
+    // "Windows notifications" is the OS delivery switch only. Turning it off
+    // keeps the in-app card above, so a reminder is never silently lost.
+    if (this.prefs.notificationsEnabled) {
+      const result = await bridge.notify(this.t('appName'), body, {
+        date,
+        kind,
+        recordId,
+        eventId: kind === 'event' ? recordId : null
+      });
+      if (result?.capability) this._notificationCapability = result.capability;
+      // A disabled system notification state is explained once per session: the
+      // in-app card is still there, so the reminder itself is never lost.
+      if (result && result.ok === false && !this._notificationBlockedShown) {
+        if (result.error === 'permission' || result.error === 'system-disabled') {
+          this._notificationBlockedShown = true;
+          showToast(this.t(result.error === 'system-disabled' ? 'reminderNotificationsSystemOff' : 'notificationBlocked'), 'error');
+        }
       }
     }
     return true;

@@ -116,10 +116,20 @@ python3 scripts/make_manifest.py --final
   (`calc(<n>px * var(--font-scale))`) except the dock, which keeps its own
   `--dock-*` scale (DCK-01); density only scales list/card spacing. `MainWindow`
   owns `PopupWidth/HeightSmall|Medium|Large` (mirrored in `POPUP_SIZES`) and
-  `ApplyWindowOpacity` clamps 0.6–1 while `AnimateIn` fades to the stored value.
-  Each key has one settings control and its own reset (`data-reset-setting`).
+  `ApplyWindowOpacity` clamps 0.6–1 while `AnimateIn` fades to the stored value,
+  and an open modal holds the window at 1 until it closes. Each key has one
+  settings control and its own reset (`data-reset-setting`).
   Guarded by `tests-js/appearance.test.js` and `tests-js/browser/appearance.mjs`;
   docs live in `docs/APPEARANCE_FA.md`.
+- Settings controls compose from the live value (`state.prefs`) instead of the
+  snapshot taken when the dialog opened, so two toggles in one session keep both
+  changes (secondary calendars, holiday categories). The reference zone
+  (`preferences.timeZoneId`) owns the dock/popup/full clocks, `todayISO` and
+  every "today" default, and `refresh()` recomputes it so an immediate or
+  previewed change moves "today" with the clock. `notificationsEnabled` gates
+  only the OS toast; the in-app reminder card and the durable plan stay enabled.
+  Guarded by `tests-js/settings-behavior.test.js` and
+  `tests-js/browser/settings-behavior.mjs`.
 - Profiles and presets (P7-02) are additive preference keys: `preferences.profiles`
   (saved looks, max 20) and `preferences.activeProfileId`, so the change is
   additive within schema v4 (no migration). `js/core/profiles.js` is pure,
