@@ -176,11 +176,16 @@ function candidateDates(rule, startDate, rangeEndISO) {
     const maxWeeks = Math.min(MAX_ITERATIONS, Math.ceil((isoToJDN(horizon) - isoToJDN(firstWeek)) / 7) + 1);
     for (let k = 0; k <= Math.max(0, maxWeeks); k += interval) {
       const week = addDaysToISO(firstWeek, k * 7);
+      const weekDates = [];
       for (const dayIndex of days) {
         const offset = (dayIndex - WEEKDAYS[wkst] + 7) % 7;
         const date = addDaysToISO(week, offset);
-        if (compareISO(date, startDate) >= 0) dates.push(date);
+        if (compareISO(date, startDate) >= 0) weekDates.push(date);
       }
+      // BYDAY is an unordered set: the week's dates must reach COUNT/UNTIL in
+      // chronological order, not in the order the tokens were written.
+      weekDates.sort(compareISO);
+      dates.push(...weekDates);
     }
   } else if (rule.freq === 'MONTHLY') {
     const horizonSplit = splitISO(horizon);
@@ -321,7 +326,12 @@ export function expandOccurrences(event, rangeStartISO, rangeEndISO, options = {
   if (!rule) {
     push(start.date);
   } else {
-    const candidates = candidateDates(rule, start.date, rangeEndISO);
+    const candidates = candidateDates(rule, start.date, rangeEndISO)
+      .sort(compareISO)
+      .filter((date, index, list) => index === 0 || list[index - 1] !== date);
+    // RFC 5545 3.8.5.3: DTSTART defines the first instance of the set, even
+    // when a BY* filter does not match it, and it consumes one COUNT slot.
+    if (candidates[0] !== start.date) candidates.unshift(start.date);
     let count = 0;
     for (const date of candidates) {
       if (compareISO(date, start.date) < 0) continue;
