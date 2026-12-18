@@ -158,7 +158,11 @@ python3 scripts/make_manifest.py --final
   `prefers-reduced-motion` and the stored `reducedMotion` both cancel
   transitions, animations and hover transforms, and `forced-colors` keeps a
   system-colour focus ring. The dock clock keeps its 15.5/18 px typography and
-  uses a slight horizontal scale so Persian 12-hour text fits the orb. No
+  uses a slight horizontal scale (`scaleX(.88)`) so Persian 12-hour text fits
+  the orb; the scale is sized for the widest reading, because the afternoon
+  suffix `ب.ظ` is wider than the morning `ق.ظ` and medium is the tightest size,
+  and `tests-js/browser/dock-readability.mjs` measures that widest reading at
+  every size so the check does not depend on the hour it runs at. No
   schema change and no locale-driven data write. Guarded by
   `tests-js/a11y.test.js`, `tests-js/browser/accessibility.mjs` and the
   existing browser suite; docs live in `docs/ACCESSIBILITY_FA.md`. NVDA/
