@@ -124,6 +124,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "accessibility integration test failed" }
             node tests-js/browser/backup-health.mjs
             if ($LASTEXITCODE -ne 0) { throw "backup health integration test failed" }
+            node tests-js/browser/perf-profile.mjs
+            if ($LASTEXITCODE -ne 0) { throw "active surface render gating test failed" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

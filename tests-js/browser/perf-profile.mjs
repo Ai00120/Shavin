@@ -1,0 +1,150 @@
+// Chromium validation for the active-surface render gate (P8-06 / PERF-01,
+// R-11): a repaint renders exactly the surface that is on screen, a hidden
+// surface is not rebuilt, and each surface is correct and fresh the moment it
+// becomes active. The dataset is the deterministic 500-event synthetic document
+// from scripts/perf-dataset.mjs; no real data is involved.
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { buildDocument } from '../../scripts/perf-dataset.mjs';
+
+const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
+const document = buildDocument({ events: 500, tasks: 120, notes: 60 });
+const expectedEvents = document.events.length;
+
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: 'fa-IR' });
+await context.addInitScript((json) => {
+  localStorage.setItem('shavin.calendar.v3', json);
+}, JSON.stringify(document));
+const page = await context.newPage();
+const errors = [];
+page.on('console', (message) => { if (message.type() === 'error') errors.push(`console: ${message.text()}`); });
+page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+
+await page.goto(BASE, { waitUntil: 'networkidle' });
+await page.waitForFunction(() => Boolean(window.ShavinApp && window.ShavinBridge));
+await page.waitForTimeout(300);
+
+assert.equal(await page.evaluate(() => window.ShavinApp.data.events.length), expectedEvents,
+  'the synthetic dataset reached the page');
+
+// Count every surface render, whatever the mode.
+await page.evaluate(() => {
+  const app = window.ShavinApp;
+  app.__counts = { dock: 0, popup: 0, full: 0 };
+  for (const surface of ['renderDock', 'renderPopup', 'renderFull']) {
+    const original = app[surface].bind(app);
+    const key = surface.replace('render', '').toLowerCase();
+    app[surface] = (...rest) => {
+      app.__counts[key] += 1;
+      return original(...rest);
+    };
+  }
+});
+const resetCounts = () => page.evaluate(() => { window.ShavinApp.__counts = { dock: 0, popup: 0, full: 0 }; });
+const counts = () => page.evaluate(() => ({ ...window.ShavinApp.__counts }));
+const refreshTimes = (times = 5) => page.evaluate((runs) => {
+  const samples = [];
+  for (let run = 0; run < runs; run += 1) {
+    const startedAt = performance.now();
+    window.ShavinApp.refresh();
+    samples.push(performance.now() - startedAt);
+  }
+  return samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)];
+}, times);
+
+// ---- dock mode: the popup and the full surface are hidden and untouched ----
+await page.evaluate(() => window.ShavinBridge.mode('dock'));
+await resetCounts();
+const popupGridBefore = await page.evaluate(() => document.getElementById('popupGrid').innerHTML);
+const dockRefreshMs = await refreshTimes();
+const dockCounts = await counts();
+assert.deepEqual(dockCounts, { dock: 5, popup: 0, full: 0 },
+  `a dock repaint must not render a hidden surface (got ${JSON.stringify(dockCounts)})`);
+const popupGridAfter = await page.evaluate(() => document.getElementById('popupGrid').innerHTML);
+assert.equal(popupGridAfter, popupGridBefore, 'a dock repaint leaves the hidden popup tree alone');
+
+// ---- popup mode: only the popup is repainted, and it is complete ----
+await page.evaluate(() => window.ShavinBridge.mode('popup'));
+await resetCounts();
+const popupRefreshMs = await refreshTimes();
+const popupCounts = await counts();
+assert.deepEqual(popupCounts, { dock: 0, popup: 5, full: 0 },
+  `a popup repaint must not render a hidden surface (got ${JSON.stringify(popupCounts)})`);
+const popupState = await page.evaluate(() => ({
+  cells: document.querySelectorAll('#popupGrid .day').length,
+  title: document.getElementById('popupTitle').textContent,
+  expected: window.ShavinApp.formatDate(window.ShavinApp.selectedISO),
+  summary: document.getElementById('popupSummary').textContent.trim().length,
+  visible: !document.getElementById('popupView').classList.contains('hidden'),
+  dockHidden: document.getElementById('dockView').classList.contains('hidden')
+}));
+assert.equal(popupState.cells, 42, 'the popup month grid still has six weeks of days');
+assert.equal(popupState.title, popupState.expected, 'the popup title still follows the selected day');
+assert.ok(popupState.summary > 0, 'the popup summary is still rendered');
+assert.ok(popupState.visible && popupState.dockHidden, 'only the popup surface is visible');
+
+// ---- full mode: only the full surface is repainted ----
+await page.evaluate(() => window.ShavinBridge.mode('full'));
+await resetCounts();
+const fullRefreshMs = await refreshTimes();
+const fullCounts = await counts();
+assert.deepEqual(fullCounts, { dock: 0, popup: 0, full: 5 },
+  `a full repaint must not render a hidden surface (got ${JSON.stringify(fullCounts)})`);
+assert.equal(await page.evaluate(() => document.querySelectorAll('#calendarStage .day').length), 42,
+  'the full month view still renders its grid');
+
+// ---- freshness: a hidden surface is rendered the moment it becomes active ----
+const nextISO = await page.evaluate(() => {
+  const app = window.ShavinApp;
+  const target = app.dateParts(app.selectedISO);
+  void target;
+  const moved = new Date(`${app.selectedISO}T00:00:00Z`);
+  moved.setUTCDate(moved.getUTCDate() + 3);
+  app.select(moved.toISOString().slice(0, 10));
+  return app.selectedISO;
+});
+await page.evaluate(() => window.ShavinBridge.mode('popup'));
+const popupAfterSelect = await page.evaluate(() => ({
+  title: document.getElementById('popupTitle').textContent,
+  expected: window.ShavinApp.formatDate(window.ShavinApp.selectedISO),
+  selected: document.querySelectorAll('#popupGrid .day.selected').length
+}));
+assert.equal(popupAfterSelect.title, popupAfterSelect.expected,
+  'opening the popup renders the day that was selected while it was hidden');
+assert.equal(popupAfterSelect.selected, 1, 'exactly one day is marked selected in the popup grid');
+assert.equal(popupAfterSelect.expected, await page.evaluate((iso) => window.ShavinApp.formatDate(iso), nextISO));
+
+// ---- shared chrome is not a surface: the focus ring follows every mode ----
+await page.evaluate(() => {
+  const app = window.ShavinApp;
+  app.data.focus.active = { state: 'paused', startedAt: new Date().toISOString(), accumulatedMs: 0 };
+  app.refresh();
+});
+assert.equal(await page.evaluate(() => document.body.dataset.focus), 'paused',
+  'the body-level focus ring is updated while the dock is hidden');
+const dockLabel = await page.evaluate(() => document.getElementById('dockBtn').getAttribute('aria-label'));
+assert.ok(dockLabel.includes('·'), 'the dock button still carries the focus state in its accessible name');
+await page.evaluate(() => {
+  window.ShavinApp.data.focus.active = null;
+  window.ShavinApp.refresh();
+});
+assert.equal(await page.evaluate(() => document.body.dataset.focus), 'idle');
+
+// ---- back to the dock: the orb is repainted, the others are not ----
+await page.evaluate(() => window.ShavinBridge.mode('dock'));
+await resetCounts();
+await refreshTimes(3);
+assert.deepEqual(await counts(), { dock: 3, popup: 0, full: 0 }, 'returning to the dock renders only the dock');
+assert.ok(await page.evaluate(() => document.getElementById('dockDay').textContent.trim().length > 0),
+  'the dock orb still shows its day');
+
+// A generous ceiling catches a pathological regression without making the
+// suite flaky; the exact before/after numbers come from scripts/perf-profile.mjs.
+assert.ok(dockRefreshMs < 250, `a dock repaint of 500 events took ${dockRefreshMs.toFixed(1)} ms`);
+
+console.log(`dock refresh ${dockRefreshMs.toFixed(1)} ms, popup refresh ${popupRefreshMs.toFixed(1)} ms, full refresh ${fullRefreshMs.toFixed(1)} ms (500 events)`);
+assert.deepEqual(errors, [], `the page reported no error: ${errors.join(' | ')}`);
+
+await browser.close();
+console.log('perf-profile (render gating): PASS');

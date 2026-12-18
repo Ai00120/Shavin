@@ -4,6 +4,7 @@ import { bridge } from './bridge.js';
 import { h, byId, replace, showToast, debounce, openModal } from './dom.js';
 import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
 import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPRESS_MS } from './dock-drag.js';
+import { renderPlan } from './render-plan.js';
 import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
 import {
   quickMenuItems, menuIndexFor, clampMenuBox, wheelStepsMonth,
@@ -1488,13 +1489,23 @@ export class ShavinApp {
   }
 
   // ---------- rendering ----------
+  // The dock orb, the popup and the full surface are three trees of which only
+  // one is visible. A repaint updates the shared body-level chrome and renders
+  // the active surface only; each surface is rendered when its mode becomes
+  // active (P8-06 / PERF-01, R-11).
+  paintActiveSurface() {
+    const plan = renderPlan(this._mode);
+    this.syncDockChrome();
+    if (plan.dock) this.renderDock();
+    if (plan.popup) this.renderPopup();
+    if (plan.full) this.renderFull();
+  }
+
   refresh() {
     this.invalidate();
     this.applyDocumentPreferences();
     this.applyMode(document.body.dataset.mode || 'dock');
-    this.renderDock();
-    this.renderPopup();
-    this.renderFull();
+    this.paintActiveSurface();
     this.updateNotes();
     this.syncStaticLabels();
     this.syncCaptureLabels();
@@ -1778,9 +1789,22 @@ export class ShavinApp {
 
   render(mode) {
     this.applyMode(mode ?? document.body.dataset.mode ?? 'dock');
-    this.renderDock();
-    if (document.body.dataset.mode === 'popup') this.renderPopup();
-    if (document.body.dataset.mode === 'full') this.renderFull();
+    this.paintActiveSurface();
+  }
+
+  // Body-level state every mode depends on: the focus ring is a body attribute
+  // so the orb keeps its size, and the dock button is the control that opens
+  // the other surfaces. Both are updated by every repaint, whatever the mode.
+  syncDockChrome() {
+    const focusSession = this.focusActive;
+    document.body.dataset.focus = focusSession ? focusSession.state : 'idle';
+    const dockButton = byId('dockBtn');
+    if (!dockButton) return;
+    const base = this.t('openCalendar');
+    dockButton.setAttribute('aria-label', focusSession
+      ? `${base} · ${this.t(focusSession.state === 'running' ? 'focusStateRunning' : 'focusStatePaused')}`
+      : base);
+    dockButton.title = base;
   }
 
   renderDock() {
@@ -1788,22 +1812,13 @@ export class ShavinApp {
     const month = byId('dockMonth');
     const clock = byId('dockClock');
     if (!day) return;
-    // Focus is visible on the dock itself: the ring is a body attribute so the
-    // orb keeps its size, and the accessible name carries the session state.
-    const focusSession = this.focusActive;
-    document.body.dataset.focus = focusSession ? focusSession.state : 'idle';
-    const dockButton = byId('dockBtn');
-    if (dockButton) {
-      const base = this.t('openCalendar');
-      dockButton.setAttribute('aria-label', focusSession
-        ? `${base} · ${this.t(focusSession.state === 'running' ? 'focusStateRunning' : 'focusStatePaused')}`
-        : base);
-      dockButton.title = base;
-    }
     const parts = this.dateParts(this.todayISO);
     day.textContent = this.localize(parts.day);
     month.textContent = this.system.monthName(parts.month, this.locale);
     clock.textContent = this.formatTime(`${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`);
+    // The badge counts today's occurrences, which expands every recurring
+    // event over the lookback window; it is the one expensive part of a dock
+    // repaint and the orb is the only place it shows.
     const badge = byId('dockBadge');
     const count = this.dayInfo(this.todayISO).events.length;
     badge.textContent = this.localize(count);
