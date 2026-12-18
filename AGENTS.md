@@ -891,3 +891,12 @@ python3 scripts/make_manifest.py --final
   are `unconfirmed`, there is no certificate, and the manifest's artifact hashes
   are historical (not re-verifiable in a source checkout). Guarded by
   `tests-js/release-gate.test.js`; docs live in `docs/RELEASE_QA_GATES_FA.md`.
+- The recurrence set opens with DTSTART: `expandOccurrences` in
+  `js/core/recurrence.js` emits the DTSTART date as occurrence #1 even when a
+  BYDAY/BYMONTHDAY/BYMONTH filter does not match it (RFC 5545 3.8.5.3), so it
+  consumes one COUNT slot, honours UNTIL, and an EXDATE on it removes the
+  occurrence without refunding the slot while a RECURRENCE-ID override on it
+  still applies. Candidates are sorted and deduplicated before COUNT/UNTIL are
+  applied, and a WEEKLY week is sorted chronologically, so `BYDAY=FR,MO` means
+  Friday then the following Monday, never the order the tokens were written.
+  Guarded by `tests-js/recurrence.test.js` and `tests-js/browser/integration.mjs`.

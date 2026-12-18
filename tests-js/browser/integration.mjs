@@ -28,9 +28,9 @@ const seeded = await page.evaluate(() => {
   const today = app.todayISO;
   app.data.events.push(
     ev({ title: 'بازبینی روزانه', start: { date: today, time: '10:00', tz: 'Asia/Tehran' }, durationMinutes: 60, category: 'work', color: '#0ea5e9' }),
-    ev({ title: 'جلسه تیم محصول', start: { date: today, time: '09:00', tz: 'Asia/Tehran' }, durationMinutes: 60, category: 'work', color: '#4f8cff', location: 'اتاق جلسات', description: 'بررسی نقشه راه نسخه ۴.۰', reminders: [{ minutesBefore: 15, method: 'popup' }], recurrence: { freq: 'WEEKLY', interval: 1, byDay: [{ day: 'MO', ordinal: null }], count: 12, until: null, byMonth: [], byMonthDay: [], wkst: 'MO' } }),
+    ev({ title: 'جلسه تیم محصول', start: { date: today, time: '09:00', tz: 'Asia/Tehran' }, durationMinutes: 60, category: 'work', color: '#4f8cff', location: 'اتاق جلسات', description: 'بررسی نقشه راه نسخه ۴.۰', recurrence: { freq: 'WEEKLY', interval: 1, byDay: [{ day: 'MO', ordinal: null }], count: 12, until: null, byMonth: [], byMonthDay: [], wkst: 'MO' } }),
     ev({ title: 'سفر به شیراز', allDay: true, start: { date: today, tz: 'Asia/Tehran' }, durationMinutes: 3 * 1440, category: 'personal', color: '#22c55e', location: 'شیراز' }),
-    ev({ title: 'Dentist appointment', start: { date: add(today, 2), time: '14:30', tz: 'Asia/Tehran' }, durationMinutes: 45, category: 'health', color: '#ef4444', priority: 'high' }),
+    ev({ title: 'Dentist appointment', start: { date: add(today, 2), time: '14:30', tz: 'Asia/Tehran' }, durationMinutes: 45, category: 'health', color: '#ef4444', priority: 'high', reminders: [{ minutesBefore: 15, method: 'popup' }] }),
     ev({ title: 'یادگیری TypeScript', start: { date: add(today, 1), time: '18:00', tz: 'Asia/Tehran' }, durationMinutes: 90, category: 'study', color: '#a855f7' }),
     ev({ title: 'نوروز', allDay: true, start: { date: '2027-03-21', tz: 'Asia/Tehran' }, durationMinutes: 1440, category: 'family', color: '#f59e0b' })
   );
@@ -56,14 +56,17 @@ await page.screenshot({ path: path.join(OUT, '01-full-month-fa-dark.png') });
 await page.locator('.tab[data-view="week"]').click();
 await page.waitForTimeout(300);
 assert.ok(await page.locator('.week-view .day-col').count() === 7);
-// The displayed week always holds today, so the today-only timed event is
-// always drawn; the two one-off timed seeds appear only when their date is in
-// the week, and the weekly series only once its first Monday has arrived.
+// The displayed week always holds today, so the today-only timed event and the
+// weekly series are always drawn: DTSTART is the first occurrence of a series
+// even when BYDAY names another weekday. The two one-off timed seeds appear
+// only when their date is in the week, and the series adds its Monday once a
+// Monday after DTSTART is in the week.
 const weekTimed = await page.evaluate(({ today, nextDay, dayAfter }) => {
   const dates = [...document.querySelectorAll('.week-view .day-col')].map((el) => el.dataset.date);
   const monday = dates.find((iso) => new Date(iso + 'T00:00:00Z').getUTCDay() === 1);
   const expected = [today, nextDay, dayAfter].filter((iso) => dates.includes(iso)).length
-    + Number(Boolean(monday) && monday >= today);
+    + 1
+    + Number(Boolean(monday) && monday > today);
   return { expected, rendered: document.querySelectorAll('.week-view .timed-event').length };
 }, seeded);
 assert.equal(weekTimed.rendered, weekTimed.expected, 'the week view draws exactly the timed events that fall in it');

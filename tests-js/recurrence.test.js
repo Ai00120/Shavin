@@ -40,6 +40,117 @@ test('weekly BYDAY expands in the requested window', () => {
   ]);
 });
 
+test('WEEKLY emits DTSTART first even when BYDAY excludes its weekday', () => {
+  const event = {
+    ...base,
+    start: { date: '2024-01-01', time: '09:00', tz: 'UTC' },
+    recurrence: parseRRule('FREQ=WEEKLY;BYDAY=WE;COUNT=3')
+  };
+  const occurrences = expandOccurrences(event, '2024-01-01', '2024-02-29');
+  assert.deepEqual(occurrences.map((o) => o.date), ['2024-01-01', '2024-01-03', '2024-01-10']);
+  assert.equal(occurrences[0].recurrenceId, '2024-01-01');
+
+  // DTSTART counts against COUNT even when the requested window starts later.
+  assert.deepEqual(
+    expandOccurrences(event, '2024-01-04', '2024-02-29').map((o) => o.date),
+    ['2024-01-10']
+  );
+
+  // An EXDATE removes the DTSTART occurrence but does not refund its COUNT slot.
+  const excluded = { ...event, exdates: ['2024-01-01'] };
+  assert.deepEqual(
+    expandOccurrences(excluded, '2024-01-01', '2024-02-29').map((o) => o.date),
+    ['2024-01-03', '2024-01-10']
+  );
+
+  // A RECURRENCE-ID override on the DTSTART date still replaces that occurrence.
+  const overridden = {
+    ...event,
+    overrides: [{
+      id: 'o1', recurrenceId: '2024-01-01',
+      start: { date: '2024-01-01', time: '14:00', tz: 'UTC' },
+      durationMinutes: 30, allDay: false
+    }]
+  };
+  const withOverride = expandOccurrences(overridden, '2024-01-01', '2024-02-29');
+  assert.deepEqual(withOverride.map((o) => o.date), ['2024-01-01', '2024-01-03', '2024-01-10']);
+  assert.equal(withOverride[0].time, '14:00');
+  assert.equal(withOverride[0].isOverride, true);
+});
+
+test('MONTHLY emits DTSTART first when BYMONTHDAY or BYDAY excludes it', () => {
+  const byMonthDay = {
+    ...base,
+    start: { date: '2024-01-15', time: '09:00', tz: 'UTC' },
+    recurrence: parseRRule('FREQ=MONTHLY;BYMONTHDAY=20;COUNT=3')
+  };
+  assert.deepEqual(
+    expandOccurrences(byMonthDay, '2024-01-01', '2024-12-31').map((o) => o.date),
+    ['2024-01-15', '2024-01-20', '2024-02-20']
+  );
+
+  const byDay = {
+    ...base,
+    start: { date: '2024-01-02', time: '09:00', tz: 'UTC' },
+    recurrence: parseRRule('FREQ=MONTHLY;BYDAY=1MO;COUNT=3')
+  };
+  assert.deepEqual(
+    expandOccurrences(byDay, '2024-01-01', '2024-12-31').map((o) => o.date),
+    ['2024-01-02', '2024-02-05', '2024-03-04']
+  );
+
+  // A DTSTART that the rule already matches is not emitted twice.
+  const matching = {
+    ...base,
+    start: { date: '2024-01-15', time: '09:00', tz: 'UTC' },
+    recurrence: parseRRule('FREQ=MONTHLY;BYMONTHDAY=15;COUNT=2')
+  };
+  assert.deepEqual(
+    expandOccurrences(matching, '2024-01-01', '2024-12-31').map((o) => o.date),
+    ['2024-01-15', '2024-02-15']
+  );
+});
+
+test('YEARLY emits DTSTART first when BYMONTH/BYMONTHDAY excludes it', () => {
+  const event = {
+    ...base,
+    start: { date: '2024-01-15', time: '09:00', tz: 'UTC' },
+    recurrence: parseRRule('FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=10;COUNT=3')
+  };
+  assert.deepEqual(
+    expandOccurrences(event, '2024-01-01', '2026-12-31').map((o) => o.date),
+    ['2024-01-15', '2024-03-10', '2025-03-10']
+  );
+});
+
+test('WEEKLY BYDAY is expanded chronologically, not in input order', () => {
+  const event = {
+    ...base,
+    start: { date: '2024-01-01', time: '09:00', tz: 'UTC' },
+    recurrence: parseRRule('FREQ=WEEKLY;BYDAY=FR,MO;COUNT=3')
+  };
+  assert.deepEqual(
+    expandOccurrences(event, '2024-01-01', '2024-02-29').map((o) => o.date),
+    ['2024-01-01', '2024-01-05', '2024-01-08']
+  );
+
+  const until = { ...event, recurrence: parseRRule('FREQ=WEEKLY;BYDAY=FR,MO;UNTIL=20240108') };
+  assert.deepEqual(
+    expandOccurrences(until, '2024-01-01', '2024-02-29').map((o) => o.date),
+    ['2024-01-01', '2024-01-05', '2024-01-08']
+  );
+
+  const midWeek = {
+    ...event,
+    start: { date: '2024-01-03', time: '09:00', tz: 'UTC' },
+    recurrence: parseRRule('FREQ=WEEKLY;BYDAY=SA,WE;COUNT=3;WKST=SU')
+  };
+  assert.deepEqual(
+    expandOccurrences(midWeek, '2024-01-03', '2024-02-29').map((o) => o.date),
+    ['2024-01-03', '2024-01-06', '2024-01-10']
+  );
+});
+
 test('monthly on the 31st skips months without that day', () => {
   const event = { ...base, start: { date: '2024-01-31', time: '09:00', tz: 'UTC' }, recurrence: parseRRule('FREQ=MONTHLY;COUNT=5') };
   const occurrences = expandOccurrences(event, '2024-01-01', '2025-12-31');
