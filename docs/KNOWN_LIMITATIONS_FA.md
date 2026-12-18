@@ -50,10 +50,10 @@
 
 ## ۴.۲. نصب‌کننده
 
-- Repair/Modify و Rollback خودکار پیاده‌سازی نشده‌اند؛ اجرای مجدد Setup به‌عنوان repair دستی است.
-- Upgrade به‌صورت جایگزینی فایل انجام می‌شود، نه stage/switch تراکنشی.
+- ارتقا تراکنشی است (staging + دو rename + rollback) و Repair دو سطح دارد؛ قرارداد در `INSTALLER_LIFECYCLE_FA.md`.
 - Desktop shortcut ساخته نمی‌شود؛ Start Menu و Startup اختیاری HKCU.
-- اجرای واقعی Setup/Uninstall روی Windows تأیید نشده است.
+- **اجرای واقعی Setup/Uninstall/Repair/Rollback روی Windows تأیید نشده است** (NOT RUN)؛ فقط کامپایل NSIS، تست قرارداد و هارنس سناریو موجود است.
+- auto-update وجود ندارد؛ ارتقا با اجرای Setup جدید انجام می‌شود.
 
 ## ۵. رابط کاربری
 

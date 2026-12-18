@@ -831,3 +831,25 @@ python3 scripts/make_manifest.py --final
   `Saving_a_large_document_stays_inside_the_documented_budget` theory (2 MB and
   5 MB through the real `DataFileStore`, 1 s ceiling).
   Windows WPF/WebView2 profiling is NOT RUN.
+
+- Installer upgrade/repair/rollback (P8-07 / REL-01, R-17) is one staged file
+  transaction in `installer/ShavinCalendar.nsi`: the new build is extracted to
+  `<InstallDir>.__stage`, verified, the installed tree is renamed to
+  `<InstallDir>.__previous`, the staged tree is renamed into place, and the
+  backup is deleted only after registration and verification. Every later
+  failure — and `.onInit`/`.onInstFailed` after a killed run — restores the
+  previous version and sets a distinct `SetErrorLevel`, so `/S` callers see the
+  failure. `Setup.exe /repair` re-runs the same transaction;
+  `Uninstall.exe /repair` (registered as `ModifyPath` with `NoRepair` 0)
+  rebuilds shortcuts, the uninstall entry and `install.log` without touching
+  files or data. User data and backups stay in `%LOCALAPPDATA%\ShavinCalendar`:
+  no install path writes there, uninstall keeps it by default
+  (`MB_DEFBUTTON2` + `/SD IDNO` + `IfSilent`), only an explicit "Yes" removes
+  it, and `ShavinValidateInstallDir` refuses a directory that is (or contains)
+  the data folder or is a drive/UNC root. A running instance is stopped with
+  `--quit` and a 10 s wait before any `taskkill /F`, no desktop shortcut is
+  created, every `MessageBox` carries `/SD`, and an upgrade keeps a startup
+  entry the user had turned off. Guarded by `tests-js/installer-contract.test.js`
+  (static contract plus a real `makensis` compile when available) and the
+  Windows harness `installer/tests/Invoke-InstallerScenarios.ps1`; docs live in
+  `docs/INSTALLER_LIFECYCLE_FA.md`. Windows execution is NOT RUN.
