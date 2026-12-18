@@ -123,6 +123,10 @@ function fixture(todayISO) {
 
 function documentWith(trades) {
   const document_ = createDefaultData();
+  // The fixture dates are the page's today, so the seeded document must use the
+  // same reference zone as the browser context; createDefaultData() would take
+  // the Node zone (UTC here) and the report would then read a different day.
+  document_.preferences.timeZoneId = 'Asia/Tehran';
   document_.preferences.tradingSessions = [SESSION];
   document_.trades = trades;
   return document_;
