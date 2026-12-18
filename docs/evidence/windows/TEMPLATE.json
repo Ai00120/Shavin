@@ -1,0 +1,14 @@
+[
+  {
+    "os": "<Windows 11 Pro 24H2>",
+    "build": "<26100.0000>",
+    "architecture": "x64",
+    "webView2": "<141.0.0.0>",
+    "dpiScales": [100, 125, 150, 200],
+    "scenario": "<runtime|dpi|multi-monitor|reminders|installer|accessibility|backup-restore|performance>",
+    "result": "<pass|fail>",
+    "evidence": "docs/evidence/windows/<file.png|log|mp4>",
+    "testedAt": "<2026-01-01T00:00:00Z>",
+    "commit": "<7-40 hex characters>"
+  }
+]

@@ -853,3 +853,23 @@ python3 scripts/make_manifest.py --final
   (static contract plus a real `makensis` compile when available) and the
   Windows harness `installer/tests/Invoke-InstallerScenarios.ps1`; docs live in
   `docs/INSTALLER_LIFECYCLE_FA.md`. Windows execution is NOT RUN.
+- Release gates and the evidence package (P8-08 / REL-02, HOL-01, ADR-012) are a
+  derived decision, not a typed label: `js/core/release-gate.js` is pure and
+  evaluates ten gates (automated suites, Windows runtime / installer /
+  accessibility / backup-restore / performance, artifact checksums, open P0/P1,
+  signing, holiday licence) from records that have to exist, so a missing record
+  is `not-run` and never `pass`. `scripts/release-gate.mjs` is the only collector
+  (artifact bytes, `SHA256SUMS.txt`, `docs/RELEASE_MANIFEST.json`,
+  `docs/evidence/windows/*.json`, holiday metadata, `docs/evidence/suites.json`)
+  and writes `docs/evidence/release-gate.json`. `stable` needs all ten gates,
+  `release-candidate` needs the five `release` gates (so an unsigned build can be
+  an RC), everything else stays `developer-preview`, and the `-unsigned` suffix
+  follows the absence of a verified signature. The evaluated label is compared
+  with `VERSION.txt` and the manifest, and `--strict` fails packaging when a
+  declared artifact is missing or its SHA-256 disagrees. A Windows record must
+  name `os`/`build`/`architecture`/`webView2`/`dpiScales`/`scenario`/`result`/
+  `evidence`/`testedAt`/`commit`, cover every claimed Windows version, and point
+  at a file that exists. Windows evidence is still NOT RUN, both holiday datasets
+  are `unconfirmed`, there is no certificate, and the manifest's artifact hashes
+  are historical (not re-verifiable in a source checkout). Guarded by
+  `tests-js/release-gate.test.js`; docs live in `docs/RELEASE_QA_GATES_FA.md`.

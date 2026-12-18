@@ -39,6 +39,18 @@
 7. امضای Authenticode با certificate واقعی.
 8. اجرای Windows CI و ثبت artifact/log.
 
+## دروازه‌های ماشین‌خوان (P8-08)
+
+وضعیت بالا دیگر فقط متن نیست: `docs/RELEASE_QA_GATES_FA.md` ماتریس ده دروازه را
+نگه می‌دارد و `node scripts/release-gate.mjs` آن را از شواهد واقعی محاسبه می‌کند.
+
+- `node scripts/release-gate.mjs` → گزارش انسانی + `docs/evidence/release-gate.json`
+- `node scripts/release-gate.mjs --strict` → چک بسته‌بندی (artifact گم‌شده یا hash ناهمخوان = خروج ۱)
+- شواهد ویندوز در `docs/evidence/windows/` ثبت می‌شود؛ اکنون **NOT RUN** است.
+
+برچسب `VERSION.txt` و `docs/RELEASE_MANIFEST.json` با نتیجه‌ی دروازه‌ها مقایسه می‌شود،
+پس وضعیت انتشار را نمی‌توان دستی بالاتر از شواهد نوشت.
+
 ## نکته صداقت
 
 این بسته **سورس + خروجی cross-build ویندوز** است، نه یک release تأییدشده روی Windows. فایل Setup یک PE واقعی است، اما بدون اجرای Windows نمی‌توان آن را «نصب‌شده و تست‌شده» نامید.

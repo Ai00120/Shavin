@@ -15,6 +15,10 @@ test-results/
 TestResults/
 *.trx
 
+# Generated release evidence (regenerated per commit, uploaded by CI)
+/docs/evidence/release-gate.json
+/docs/evidence/suites.json
+
 # Local runtime data must never be committed
 ShavinCalendar.data.json
 ShavinCalendar.log
