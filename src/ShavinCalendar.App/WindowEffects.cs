@@ -45,6 +45,26 @@ internal static class WindowEffects
         public int SizeOfData;
     }
 
+    /// <summary>
+    /// A fullscreen or maximized window owns the monitor corners, so the
+    /// rounded DWM preference used by the dock and popup is switched off and
+    /// restored when the window returns to a smaller surface.
+    /// </summary>
+    public static void SetSquareCorners(Window window, bool square)
+    {
+        try
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            if (handle == IntPtr.Zero) return;
+            var corner = square ? 1 : 2; // DWMWCP_DONOTROUND / DWMWCP_ROUND
+            DwmSetWindowAttribute(handle, DwmwaWindowCornerPreference, ref corner, sizeof(int));
+        }
+        catch
+        {
+            // Visual polish must never be a window-state requirement.
+        }
+    }
+
     public static void Apply(Window window, bool dark)
     {
         try

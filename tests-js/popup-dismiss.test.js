@@ -281,7 +281,8 @@ test('a hover close blocks an immediate reopen until the pointer leaves the orb'
 
 test('Escape leaves a text field before it dismisses the popup', () => {
   assert.match(appJs, /if \(event\.key === 'Escape' && event\.target\.matches\('input,textarea,select'\)\) \{\s*\n\s*event\.target\.blur\(\);/);
-  assert.match(appJs, /if \(event\.key === 'Escape'\) \{ this\.dismissPopup\(\); return; \}/);
+  // Genuine fullscreen owns Escape first, then the popup dismiss runs.
+  assert.match(appJs, /if \(event\.key === 'Escape'\) \{[\s\S]*?if \(this\._fullscreen\) \{\s*event\.preventDefault\(\);\s*bridge\.fullscreen\(false\);\s*return;\s*\}\s*this\.dismissPopup\(\);\s*return;\s*\}/);
 });
 
 test('the pin is reported to the host and honoured by its deactivation path', () => {

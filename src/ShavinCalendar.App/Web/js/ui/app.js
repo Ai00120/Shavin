@@ -4,6 +4,7 @@ import { bridge } from './bridge.js';
 import { h, byId, replace, showToast, debounce, openModal } from './dom.js';
 import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
 import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPRESS_MS } from './dock-drag.js';
+import { canStartWindowDrag } from './window-drag.js';
 import { renderPlan } from './render-plan.js';
 import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
 import {
@@ -156,6 +157,11 @@ export class ShavinApp {
       onOpen: () => this.openPopupFromHover()
     });
     this._mode = document.body.dataset.mode || 'dock';
+    // Host-owned desktop window state. Fullscreen is a presentation of the full
+    // surface, not a fourth mode; maximized is the standard Windows maximize.
+    this._fullscreen = false;
+    this._maximized = false;
+    this._minimized = false;
     this._lastOpenSource = 'user';
     this._hoverReopenBlocked = false;
     this._contextMenuOpen = false;
@@ -805,6 +811,8 @@ export class ShavinApp {
     } else if (type === 'mode') {
       this._hoverOpen.cancel();
       this.render(payload);
+    } else if (type === 'window-state') {
+      this.applyWindowState(payload);
     }
   }
 
@@ -1518,6 +1526,7 @@ export class ShavinApp {
     const previous = this._mode;
     this._mode = next;
     document.body.dataset.mode = next;
+    if (next !== 'full') this.applyWindowState({ mode: next, fullscreen: false, maximized: false, minimized: false });
     const map = { dock: byId('dockView'), popup: byId('popupView'), full: byId('fullView') };
     for (const [name, el] of Object.entries(map)) {
       if (el) el.classList.toggle('hidden', name !== next);
@@ -1527,6 +1536,36 @@ export class ShavinApp {
     if (next === 'popup' && previous !== 'popup') this.openPopupSession();
     else if (next !== 'popup' && previous === 'popup') this.closePopupSession();
     byId('dockBtn')?.setAttribute('aria-expanded', String(next !== 'dock'));
+  }
+
+  // The host owns the real window flags. The page only paints the controls and
+  // exposes the state on <body> so CSS can make the fullscreen surface opaque.
+  applyWindowState(state = {}) {
+    this._fullscreen = Boolean(state.fullscreen);
+    this._maximized = Boolean(state.maximized);
+    this._minimized = Boolean(state.minimized);
+    document.body.dataset.fullscreen = this._fullscreen ? 'true' : 'false';
+    document.body.dataset.maximized = this._maximized ? 'true' : 'false';
+    this.syncWindowControls();
+  }
+
+  syncWindowControls() {
+    if (!this.i18n) return;
+    const set = (id, key, pressed) => {
+      const el = byId(id);
+      if (!el) return;
+      const label = this.t(key);
+      el.title = label;
+      el.setAttribute('aria-label', label);
+      if (pressed !== undefined) el.setAttribute('aria-pressed', String(Boolean(pressed)));
+    };
+    set('fullFullscreen', this._fullscreen ? 'exitFullscreen' : 'enterFullscreen', this._fullscreen);
+    set('fullMaximize', this._maximized ? 'restoreWindow' : 'maximize', this._maximized);
+    set('fullMinimize', 'minimize');
+    // Fullscreen already owns the monitor; a maximize control would be a second
+    // meaning for the same box, so it is disabled until fullscreen ends.
+    const maximize = byId('fullMaximize');
+    if (maximize) maximize.disabled = this._fullscreen;
   }
 
   hoverGate() {
@@ -3647,6 +3686,7 @@ export class ShavinApp {
     label('fullClose', this.t('backToDock'));
     label('fullPrev', this.t('previous'));
     label('fullNext', this.t('next'));
+    this.syncWindowControls();
 
     text('popupFull', this.t('fullView'));
     text('popupAdd', this.t('addEvent'));
@@ -3913,6 +3953,7 @@ export class ShavinApp {
     byId('fullSearch').title = this.t('search');
     byId('fullPopup').title = this.t('quickView');
     byId('fullClose').title = this.t('backToDock');
+    this.syncWindowControls();
 
     this.renderDayPanel();
     this.renderCompanionPanel();
@@ -4535,6 +4576,9 @@ export class ShavinApp {
     click('popupClearNote', () => { byId('popupNote').value = ''; this.setNote(this.selectedISO, ''); this.renderPopupSummaryOnly(); });
     click('fullClose', () => bridge.close());
     click('fullPopup', () => this.openPopup());
+    click('fullFullscreen', () => bridge.fullscreen(!this._fullscreen));
+    click('fullMaximize', () => bridge.maximize(!this._maximized));
+    click('fullMinimize', () => bridge.minimize());
     click('fullSearch', () => openSearch(this));
     click('fullSettings', () => openSettings(this));
     click('fullAddEvent', () => this.addEvent());
@@ -4583,11 +4627,21 @@ export class ShavinApp {
       if (filter) filter.addEventListener('change', () => { this.taskFilters[key] = filter.value; this.refresh(); });
     }
 
-    const dragZone = document.querySelector('.popup-head.drag-zone');
-    if (dragZone) dragZone.addEventListener('mousedown', (event) => {
-      if (event.target.closest('button,input,select,textarea')) return;
-      bridge.drag();
-    });
+    // Only the two headers are window drag regions. The guard keeps every
+    // button, field, link and role=button control on its own gesture, and a
+    // fullscreen window never starts a move.
+    const bindWindowDragZone = (selector) => {
+      const zone = document.querySelector(selector);
+      if (!zone) return;
+      zone.addEventListener('pointerdown', (event) => {
+        if (!canStartWindowDrag(event, { fullscreen: this._fullscreen })) return;
+        event.preventDefault();
+        bridge.drag();
+      });
+      zone.addEventListener('dragstart', (event) => event.preventDefault());
+    };
+    bindWindowDragZone('.popup-head.drag-zone');
+    bindWindowDragZone('.full-head.drag-zone');
 
     document.addEventListener('keydown', (event) => {
       // An open dialog owns the keyboard: its own handler traps Tab and
@@ -4609,7 +4663,25 @@ export class ShavinApp {
         else this.openQuickMenu(null, this.selectedISO);
         return;
       }
-      if (event.key === 'Escape') { this.dismissPopup(); return; }
+      // F11 is the desktop convention: it enters fullscreen from the full
+      // surface and leaves it from fullscreen.
+      if (event.key === 'F11') {
+        event.preventDefault();
+        if (this._mode === 'full') bridge.fullscreen(!this._fullscreen);
+        else bridge.mode('full');
+        return;
+      }
+      if (event.key === 'Escape') {
+        // Escape leaves genuine fullscreen before it dismisses the surface, so
+        // the user always has a visible keyboard exit.
+        if (this._fullscreen) {
+          event.preventDefault();
+          bridge.fullscreen(false);
+          return;
+        }
+        this.dismissPopup();
+        return;
+      }
       if (event.key === 'ArrowRight') this.navigate(this.locale === 'fa' ? -1 : 1);
       else if (event.key === 'ArrowLeft') this.navigate(this.locale === 'fa' ? 1 : -1);
       else if (event.key.toLowerCase() === 't') this.today();

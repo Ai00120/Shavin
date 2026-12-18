@@ -181,7 +181,7 @@ test('the dock has exactly one pointercancel handler with one meaning', () => {
 
 test('the host snaps only after a real dock drag and persists the result', () => {
   const dragCase = mainWindow.match(/case "drag":([\s\S]*?)break;/)?.[1] ?? '';
-  assert.match(dragCase, /if \(TryNativeDrag\(\)\) CompleteDockDrag\(\);/);
+  assert.match(dragCase, /if \(TryNativeDrag\(\)\)\s*\{\s*if \(_mode == "dock"\) CompleteDockDrag\(\);\s*else CompleteWindowDrag\(\);\s*\}/);
   assert.doesNotMatch(dragCase, /finally \{ CompleteDockDrag\(\); \}/);
   assert.match(mainWindow, /private bool TryNativeDrag\(\)[\s\S]*?DragMove\(\);[\s\S]*?catch \(InvalidOperationException error\)/);
   assert.match(mainWindow, /AppLog\.Warning\(\$"Native window drag was refused\. Code=/);
@@ -194,7 +194,7 @@ test('an in-progress drag is not fought by a display change or a position write'
   assert.match(mainWindow, /private bool _nativeDragActive;/);
   assert.match(mainWindow, /_nativeDragActive = true;[\s\S]*?DragMove\(\);[\s\S]*?_nativeDragActive = false;/);
   assert.match(mainWindow, /if \(_nativeDragActive\) return;\s*\n\s*_dockSaveTimer\?\.Stop\(\);/);
-  assert.match(mainWindow, /if \(_nativeDragActive\) return;\s*\n\s*ClampDockPosition\(\);/);
+  assert.match(mainWindow, /private void OnDisplayEnvironmentChanged\(\)[\s\S]*?if \(_nativeDragActive\) return;[\s\S]*?if \(_fullscreen\)[\s\S]*?ApplyFullscreenBounds\(\);[\s\S]*?ClampDockPosition\(\);/);
 });
 
 test('the window region follows the mode and the DPI, not a stale layout', () => {
