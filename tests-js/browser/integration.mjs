@@ -17,7 +17,7 @@ await page.goto(BASE, { waitUntil: 'networkidle' });
 await page.waitForFunction(() => Boolean(window.ShavinApp && window.ShavinCore));
 await page.waitForTimeout(600);
 
-await page.evaluate(() => {
+const seeded = await page.evaluate(() => {
   const app = window.ShavinApp;
   const ev = (o) => window.ShavinCore.normalizeEvent(o);
   const add = (iso, days) => {
@@ -27,6 +27,7 @@ await page.evaluate(() => {
   };
   const today = app.todayISO;
   app.data.events.push(
+    ev({ title: 'بازبینی روزانه', start: { date: today, time: '10:00', tz: 'Asia/Tehran' }, durationMinutes: 60, category: 'work', color: '#0ea5e9' }),
     ev({ title: 'جلسه تیم محصول', start: { date: today, time: '09:00', tz: 'Asia/Tehran' }, durationMinutes: 60, category: 'work', color: '#4f8cff', location: 'اتاق جلسات', description: 'بررسی نقشه راه نسخه ۴.۰', reminders: [{ minutesBefore: 15, method: 'popup' }], recurrence: { freq: 'WEEKLY', interval: 1, byDay: [{ day: 'MO', ordinal: null }], count: 12, until: null, byMonth: [], byMonthDay: [], wkst: 'MO' } }),
     ev({ title: 'سفر به شیراز', allDay: true, start: { date: today, tz: 'Asia/Tehran' }, durationMinutes: 3 * 1440, category: 'personal', color: '#22c55e', location: 'شیراز' }),
     ev({ title: 'Dentist appointment', start: { date: add(today, 2), time: '14:30', tz: 'Asia/Tehran' }, durationMinutes: 45, category: 'health', color: '#ef4444', priority: 'high' }),
@@ -39,6 +40,7 @@ await page.evaluate(() => {
   app.invalidate();
   app.persist();
   app.refresh();
+  return { today, nextDay: add(today, 1), dayAfter: add(today, 2) };
 });
 await page.waitForTimeout(700);
 
@@ -54,7 +56,17 @@ await page.screenshot({ path: path.join(OUT, '01-full-month-fa-dark.png') });
 await page.locator('.tab[data-view="week"]').click();
 await page.waitForTimeout(300);
 assert.ok(await page.locator('.week-view .day-col').count() === 7);
-assert.ok(await page.locator('.timed-event').count() >= 1);
+// The displayed week always holds today, so the today-only timed event is
+// always drawn; the two one-off timed seeds appear only when their date is in
+// the week, and the weekly series only once its first Monday has arrived.
+const weekTimed = await page.evaluate(({ today, nextDay, dayAfter }) => {
+  const dates = [...document.querySelectorAll('.week-view .day-col')].map((el) => el.dataset.date);
+  const monday = dates.find((iso) => new Date(iso + 'T00:00:00Z').getUTCDay() === 1);
+  const expected = [today, nextDay, dayAfter].filter((iso) => dates.includes(iso)).length
+    + Number(Boolean(monday) && monday >= today);
+  return { expected, rendered: document.querySelectorAll('.week-view .timed-event').length };
+}, seeded);
+assert.equal(weekTimed.rendered, weekTimed.expected, 'the week view draws exactly the timed events that fall in it');
 await page.screenshot({ path: path.join(OUT, '02-full-week-fa-dark.png') });
 
 // Day view
