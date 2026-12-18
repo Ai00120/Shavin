@@ -22,8 +22,9 @@ python3 scripts/make_manifest.py --final
   `scripts/check-syntax.mjs`, which discovers every `*.js`/`*.mjs` under
   `src/ShavinCalendar.App/Web/js`, `scripts/` and `tests-js/browser` and runs
   `node --check` on each, failing with the offending path, so a new module is
-  covered without editing a list. A second job `browser` (ubuntu-latest,
-  15 min) runs `npm ci`, installs Playwright Chromium and runs
+  covered without editing a list. A second job `browser` (ubuntu-24.04,
+  15 min; pinned because Playwright 1.56 does not support the 26.04 image
+  behind `ubuntu-latest`) runs `npm ci`, installs Playwright Chromium and runs
   `node scripts/run-browser-suites.mjs`; it is a separate check context, so
   branch protection can require it without touching `build`. The `build` job
   itself still has no npm ci, no Chromium, no publish, no NSIS, no artifacts.
