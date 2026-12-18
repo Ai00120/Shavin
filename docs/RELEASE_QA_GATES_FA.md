@@ -44,6 +44,11 @@ P8-08 فقط یک کار دارد: اجرای همه‌ی دروازه‌های 
 | Windows runtime (WPF/WebView2) | — | **NOT RUN** | `docs/evidence/windows/README_FA.md` |
 | Windows installer | `installer/tests/Invoke-InstallerScenarios.ps1` | **NOT RUN** | `docs/INSTALLER_LIFECYCLE_FA.md` |
 | Authenticode | — | **NOT RUN** — گواهی موجود نیست | `docs/SIGNING_FA.md` |
+| CI ویندوزی (`pr-validation`، job `build`) | GitHub Actions، `windows-latest` | success — .NET ۳۵۸ pass / ۰ fail، JS ۸۸۰ تست (۸۷۹ pass، ۱ skip، ۰ fail)، syntax OK | run `50231787047` |
+
+> CI ویندوزی فقط build و تست خودکار است، نه اجرای WPF/WebView2. بنابراین دروازه‌های
+> `windows-runtime`، `windows-installer`، `windows-accessibility`،
+> `windows-backup-restore` و `windows-performance` همچنان `not-run` می‌مانند.
 
 ### ۲-۱. شکست‌های از قبل موجود (نه ناشی از این تغییر)
 
