@@ -21,7 +21,8 @@ public static class BridgeMessageValidator
 
     public static readonly IReadOnlySet<string> AllowedActions = new HashSet<string>(StringComparer.Ordinal)
     {
-        "ready", "save", "mode", "uiState", "drag", "close", "exit", "shutdownComplete",
+        "ready", "save", "mode", "uiState", "drag", "fullscreen", "maximize", "minimize",
+        "close", "exit", "shutdownComplete",
         "pickFile", "saveFile", "backup", "backupHealth", "listBackups", "restoreBackup",
         "attachFile", "attachmentStatus", "openAttachment",
         "openDataFolder", "diagnostics", "notify", "setStartup", "startupState", "theme", "dataPath",

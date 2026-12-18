@@ -102,6 +102,21 @@ public partial class MainWindow : Window
     // window box.  An unknown value falls back to the medium default.
     private int _popupWidth = PopupWidthMedium;
     private int _popupHeight = PopupHeightMedium;
+    // Genuine desktop fullscreen (FS-01/FS-02). It is a state of the full
+    // surface, not a fourth mode: the surface stays "full" while the window is
+    // borderless over the whole monitor and the previous presentation is kept
+    // for the exit restore.
+    private bool _fullscreen;
+    private WindowPresentation _fullscreenRestore = WindowPresentation.Normal;
+    private WindowPlacement _fullscreenRestorePlacement;
+    // The normal (windowed) full-window box in device pixels and DIPs. It is
+    // independent of the dock position and survives a fullscreen round-trip.
+    private WindowPlacement _fullPlacement;
+    private bool _hasFullPlacement;
+    private DispatcherTimer? _fullSaveTimer;
+    // WindowState changes raised by our own transitions must not be treated as
+    // a user maximize/restore.
+    private bool _settingWindowState;
     // Window transparency (P7-01).  The UI owns the persisted percent and the
     // high-contrast rule; the host only clamps it to the readability floor.
     private double _windowOpacity = 1;
@@ -127,9 +142,12 @@ public partial class MainWindow : Window
         Width = _dockSize;
         Height = _dockSize;
         LoadDockPosition();
+        LoadFullPlacement();
         ApplyDockPlacement();
         _dockSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         _dockSaveTimer.Tick += (_, _) => { _dockSaveTimer!.Stop(); SaveDockPosition(); };
+        _fullSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _fullSaveTimer.Tick += (_, _) => { _fullSaveTimer!.Stop(); SaveFullPlacement(); };
         LocationChanged += OnLocationChanged;
         Loaded += OnLoaded;
         Deactivated += OnDeactivated;
@@ -137,6 +155,7 @@ public partial class MainWindow : Window
         Closed += OnClosed;
         SourceInitialized += OnSourceInitialized;
         SizeChanged += OnSizeChanged;
+        StateChanged += OnWindowStateChanged;
         DpiChanged += (_, _) => OnDpiChanged();
     }
 
@@ -148,6 +167,9 @@ public partial class MainWindow : Window
             return;
         }
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        // A restored fullscreen window must regain the monitor box instead of
+        // staying at whatever box Windows restored it to.
+        if (_fullscreen) ApplyFullscreenBounds();
         Activate();
     }
 
@@ -157,12 +179,25 @@ public partial class MainWindow : Window
         // exact device-pixel position instead of an approximated DIP one.
         ApplyDockPlacement();
         ApplyWindowRegion();
+        // A borderless WPF window maximizes to the monitor bounds and covers the
+        // taskbar. Constrain the native maximize to the work area so the
+        // maximized full surface stays distinct from genuine fullscreen.
+        HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWindowMessage);
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.TimeChanged += OnSystemTimeChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
         SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
         AttachGlobalHotkey();
+    }
+
+    private IntPtr OnWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == NativeMethods.WmGetMinMaxInfo && _mode == "full" && !_fullscreen)
+        {
+            handled = NativeMethods.TryConstrainMaximizedToWorkArea(hwnd, lParam);
+        }
+        return IntPtr.Zero;
     }
 
     // Registering the documented default here (instead of waiting for the UI)
@@ -447,6 +482,15 @@ public partial class MainWindow : Window
             // The drag loop owns the window box until the button is released;
             // CompleteDockDrag re-clamps against the new monitor map afterwards.
             if (_nativeDragActive) return;
+            if (_fullscreen)
+            {
+                // The monitor the fullscreen window was on may be gone; the
+                // bounds are re-derived from the display that now owns it.
+                ApplyFullscreenBounds();
+                NotifyWindowState();
+                AppLog.Info("Display environment changed while fullscreen; bounds re-applied.");
+                return;
+            }
             ClampDockPosition();
             SetMode(_mode, force: true);
             var dock = _hasDockPosition ? DockPosition.FormatCanonical(_dockLeftPx, _dockTopPx) : "default";
@@ -456,16 +500,54 @@ public partial class MainWindow : Window
 
     private void OnLocationChanged(object? sender, EventArgs e)
     {
-        if (_settingMode || _mode != "dock" || !IsLoaded) return;
-        if (!TryReadDockPixels(out var leftPx, out var topPx)) return;
-        _dockLeftPx = leftPx;
-        _dockTopPx = topPx;
-        _hasDockPosition = true;
-        // A native drag is snapped and saved when it ends; persisting every
-        // intermediate point would restore a place the user never settled on.
-        if (_nativeDragActive) return;
-        _dockSaveTimer?.Stop();
-        _dockSaveTimer?.Start();
+        if (_settingMode || !IsLoaded) return;
+        if (_mode == "dock")
+        {
+            if (!TryReadDockPixels(out var leftPx, out var topPx)) return;
+            _dockLeftPx = leftPx;
+            _dockTopPx = topPx;
+            _hasDockPosition = true;
+            // A native drag is snapped and saved when it ends; persisting every
+            // intermediate point would restore a place the user never settled on.
+            if (_nativeDragActive) return;
+            _dockSaveTimer?.Stop();
+            _dockSaveTimer?.Start();
+            return;
+        }
+
+        // The full window keeps its own geometry. A fullscreen box is not the
+        // user's windowed placement, so it must never overwrite it.
+        if (_mode == "full" && !_fullscreen && WindowState == WindowState.Normal)
+        {
+            CaptureFullPlacement();
+            if (_nativeDragActive) return;
+            _fullSaveTimer?.Stop();
+            _fullSaveTimer?.Start();
+        }
+    }
+
+    // A minimize/maximize/restore from any source (a window control, Windows
+    // itself, Alt+Space) must not leave a fullscreen window at a stale box.
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (_settingWindowState || !IsLoaded) return;
+        if (_fullscreen)
+        {
+            // Windows itself can maximize a fullscreen window (Win+Up). A
+            // maximized state would shrink it to the work area, so the genuine
+            // fullscreen box is re-asserted as the normal state.
+            if (WindowState == WindowState.Maximized)
+            {
+                _settingWindowState = true;
+                try { WindowState = WindowState.Normal; }
+                finally { _settingWindowState = false; }
+            }
+            if (WindowState != WindowState.Minimized)
+            {
+                Dispatcher.BeginInvoke(new Action(ApplyFullscreenBounds), DispatcherPriority.Loaded);
+            }
+        }
+        NotifyWindowState();
     }
 
     private void LoadDockPosition()
@@ -524,14 +606,140 @@ public partial class MainWindow : Window
         SaveDockPosition();
     }
 
+    private void LoadFullPlacement()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\ShavinCalendar", writable: false);
+            if (key?.GetValue("FullWindowPlacement") is string text &&
+                WindowPlacementText.TryParse(text, out var placement))
+            {
+                _fullPlacement = placement;
+                _hasFullPlacement = true;
+            }
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("LoadFullPlacement", error);
+        }
+    }
+
+    private void SaveFullPlacement()
+    {
+        if (!_hasFullPlacement) return;
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(@"Software\ShavinCalendar", writable: true);
+            key?.SetValue("FullWindowPlacement", WindowPlacementText.Format(_fullPlacement), RegistryValueKind.String);
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("SaveFullPlacement", error);
+        }
+    }
+
+    // The normal full-window box is captured before a maximize or a fullscreen
+    // transition. While maximized, RestoreBounds is the windowed box the user
+    // would return to, so it is the value that survives the round-trip.
+    private WindowPlacement CaptureFullPlacement()
+    {
+        WindowPlacement placement;
+        if (WindowState == WindowState.Maximized)
+        {
+            var restore = RestoreBounds;
+            var scale = WindowDpiScale();
+            placement = new WindowPlacement(
+                DockGeometry.ToPhysical(restore.Left, scale),
+                DockGeometry.ToPhysical(restore.Top, scale),
+                Math.Max(1, restore.Width),
+                Math.Max(1, restore.Height));
+        }
+        else if (TryReadWindowPixels(out var rect))
+        {
+            var width = ActualWidth > 0 ? ActualWidth : Width;
+            var height = ActualHeight > 0 ? ActualHeight : Height;
+            placement = new WindowPlacement(rect.Left, rect.Top, Math.Max(1, width), Math.Max(1, height));
+        }
+        else
+        {
+            var scale = WindowDpiScale();
+            placement = new WindowPlacement(
+                DockGeometry.ToPhysical(Left, scale),
+                DockGeometry.ToPhysical(Top, scale),
+                Math.Max(1, Width),
+                Math.Max(1, Height));
+        }
+
+        _fullPlacement = placement;
+        _hasFullPlacement = true;
+        return placement;
+    }
+
+    // The fullscreen box is the monitor bounds, not the work area. The monitor
+    // is the one the full window currently occupies, so a user who moved the
+    // window to another display gets fullscreen there; a display that was
+    // unplugged falls back to the nearest remaining one.
+    private MonitorWorkArea GetFullscreenMonitorBounds()
+    {
+        var workAreas = GetMonitors();
+        var bounds = MonitorMap.Bounds(WindowDpiScale());
+        if (bounds.Count == 0) return GetDockMonitor();
+        if (bounds.Count != workAreas.Count) return bounds[0];
+
+        var index = -1;
+        if (TryReadWindowPixels(out var rect))
+        {
+            index = DockGeometry.FindMonitorIndex(
+                workAreas, rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
+        }
+        if (index < 0)
+        {
+            var placement = _hasFullPlacement
+                ? _fullPlacement
+                : new WindowPlacement(_dockLeftPx, _dockTopPx, _dockSize, _dockSize);
+            index = DockGeometry.FindMonitorIndexForPlacement(workAreas, placement);
+        }
+        return bounds[Math.Max(0, index)];
+    }
+
+    private void ApplyFullscreenBounds()
+    {
+        var monitor = GetFullscreenMonitorBounds();
+        var box = WindowPresentationPlanner.FullscreenBox(monitor);
+        var scale = DockGeometry.SafeScale(monitor.Scale);
+        var widthPx = DockGeometry.ToPhysical(box.WidthDip, scale);
+        var heightPx = DockGeometry.ToPhysical(box.HeightDip, scale);
+
+        var previousSetting = _settingMode;
+        _settingMode = true;
+        try
+        {
+            Width = box.WidthDip;
+            Height = box.HeightDip;
+            var handle = new WindowInteropHelper(this).Handle;
+            if (handle == IntPtr.Zero ||
+                !NativeMethods.TrySetWindowBounds(handle, box.LeftPx, box.TopPx, widthPx, heightPx, topmost: true))
+            {
+                var dipScale = WindowDpiScale();
+                Left = DockGeometry.ToDip(box.LeftPx, dipScale);
+                Top = DockGeometry.ToDip(box.TopPx, dipScale);
+            }
+        }
+        finally
+        {
+            _settingMode = previousSetting;
+        }
+
+        UpdateLayout();
+        ApplyWindowRegion();
+    }
+
     // The window's real device-pixel rectangle is the canonical truth: it stays
     // correct while the pointer drags the dock across monitors with different
     // scales, where WPF's DIP coordinates change meaning mid-gesture.
     private bool TryReadDockPixels(out double leftPx, out double topPx)
     {
-        var handle = new WindowInteropHelper(this).Handle;
-        if (handle != IntPtr.Zero && NativeMethods.TryGetWindowRect(handle, out var rect) &&
-            double.IsFinite(rect.Left) && double.IsFinite(rect.Top))
+        if (TryReadWindowPixels(out var rect))
         {
             leftPx = rect.Left;
             topPx = rect.Top;
@@ -542,6 +750,16 @@ public partial class MainWindow : Window
         leftPx = DockGeometry.ToPhysical(Left, scale);
         topPx = DockGeometry.ToPhysical(Top, scale);
         return double.IsFinite(leftPx) && double.IsFinite(topPx);
+    }
+
+    private bool TryReadWindowPixels(out NativeMethods.WindowRect rect)
+    {
+        rect = default;
+        var handle = new WindowInteropHelper(this).Handle;
+        return handle != IntPtr.Zero &&
+               NativeMethods.TryGetWindowRect(handle, out rect) &&
+               double.IsFinite(rect.Left) && double.IsFinite(rect.Top) &&
+               double.IsFinite(rect.Right) && double.IsFinite(rect.Bottom);
     }
 
     // Places the dock from its canonical position, clamped into the work area of
@@ -591,6 +809,15 @@ public partial class MainWindow : Window
     // gesture is simply over.
     private bool TryNativeDrag()
     {
+        // A fullscreen window owns the monitor box; moving it would leave the
+        // monitor uncovered, so the drag is refused instead of silently
+        // turning into a smaller window.
+        if (_fullscreen)
+        {
+            AppLog.Warning("Native window drag was refused in fullscreen.");
+            return false;
+        }
+
         _nativeDragActive = true;
         try
         {
@@ -623,6 +850,18 @@ public partial class MainWindow : Window
         SnapDockPosition();
         _dockSaveTimer?.Stop();
         SaveDockPosition();
+    }
+
+    // A full-window drag has no edge snapping: the desktop window goes exactly
+    // where the user released it. The box is captured and persisted so the next
+    // open and the next fullscreen round-trip return to the same place.
+    private void CompleteWindowDrag()
+    {
+        if (_mode != "full" || _fullscreen || !IsLoaded) return;
+        if (WindowState != WindowState.Normal) return;
+        CaptureFullPlacement();
+        _fullSaveTimer?.Stop();
+        SaveFullPlacement();
     }
 
     private void SnapDockPosition()
@@ -811,8 +1050,24 @@ public partial class MainWindow : Window
                     // DragMove blocks until the button is released and throws
                     // when it was already released (a fast gesture can beat the
                     // bridge message). A refused drag must not snap or persist
-                    // anything, so CompleteDockDrag only runs for a real drag.
-                    if (TryNativeDrag()) CompleteDockDrag();
+                    // anything, so completion only runs for a real drag.
+                    if (TryNativeDrag())
+                    {
+                        if (_mode == "dock") CompleteDockDrag();
+                        else CompleteWindowDrag();
+                    }
+                    break;
+                case "fullscreen":
+                    // The UI asks for an explicit state so a stale control
+                    // cannot toggle the wrong way.
+                    if (GetBool(message.Root, "enabled", !_fullscreen)) EnterFullscreen();
+                    else ExitFullscreen();
+                    break;
+                case "maximize":
+                    SetMaximized(GetBool(message.Root, "enabled", WindowState != WindowState.Maximized));
+                    break;
+                case "minimize":
+                    MinimizeWindow();
                     break;
                 case "close":
                     SetMode("dock");
@@ -892,6 +1147,7 @@ public partial class MainWindow : Window
                 case "theme":
                     _themeDark = !string.Equals(GetString(message.Root, "theme"), "light", StringComparison.OrdinalIgnoreCase);
                     WindowEffects.Apply(this, _themeDark);
+                    WindowEffects.SetSquareCorners(this, _mode == "full");
                     break;
                 case "dockSize":
                     ApplyDockSize(GetString(message.Root, "size"));
@@ -984,6 +1240,9 @@ public partial class MainWindow : Window
             await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.receiveData({json}, {handshakeLiteral});");
             _initialDataDelivered = true;
             await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostModeChanged('{_mode}');");
+            // A reloaded UI must paint the real fullscreen/maximized state even
+            // when the host never left the full surface.
+            NotifyWindowState();
 
             if (load.LoadedFromBackup || quarantine is not null)
             {
@@ -1530,6 +1789,22 @@ public partial class MainWindow : Window
     {
         var next = mode is "dock" or "popup" or "full" ? mode : "dock";
         if (!force && _mode == next && IsVisible) return;
+
+        // A display change or a tray activation may ask for the full surface
+        // while it is already fullscreen; re-apply the monitor box instead of
+        // dropping back to a windowed full surface.
+        if (next == "full" && _fullscreen)
+        {
+            ApplyFullscreenBounds();
+            NotifyWindowState();
+            return;
+        }
+
+        // Leaving the full surface is an explicit mode change: the fullscreen
+        // state ends without restoring the old full-window box, because the
+        // user asked for the dock or the popup instead.
+        if (next != "full" && _fullscreen) LeaveFullscreenState();
+
         _mode = next;
         if (next == "dock")
         {
@@ -1543,19 +1818,53 @@ public partial class MainWindow : Window
         // the dock, so a popup never spills onto a display with another scale.
         var area = GetDockMonitor();
         var (dockLeftPx, dockTopPx) = DockPointPx(area);
+        var keepMaximized = next == "full" && WindowState == WindowState.Maximized;
+        var monitors = GetMonitors();
+        WindowPlacement fullPlacement = default;
+        MonitorWorkArea fullMonitor = area;
+        if (next == "full")
+        {
+            // The stored full-window box wins over the centred default, and the
+            // restore clamp keeps it visible after a resolution or monitor
+            // change. A first run still gets the documented 1100x780 box.
+            var preferred = _hasFullPlacement
+                ? _fullPlacement
+                : DockGeometry.PlaceFull(FullWidth, FullHeight, FullMinWidth, FullMinHeight, area);
+            var restored = WindowPresentationPlanner.Restore(
+                WindowPresentationPlanner.Capture(WindowPresentation.Normal, preferred), monitors);
+            fullPlacement = restored.Placement;
+            var index = DockGeometry.FindMonitorIndexForPlacement(monitors, fullPlacement);
+            fullMonitor = monitors[Math.Max(0, index)];
+            _fullPlacement = fullPlacement;
+            _hasFullPlacement = true;
+        }
 
         _settingMode = true;
+        _settingWindowState = true;
         var previousTopmost = Topmost;
         Topmost = next != "full";
         ResizeMode = next == "full" ? ResizeMode.CanResize : ResizeMode.NoResize;
-        MinWidth = next == "full" ? FullMinWidth : 0;
-        MinHeight = next == "full" ? FullMinHeight : 0;
+        if (next == "full")
+        {
+            var work = fullMonitor.InDip();
+            var margin = WindowPresentationPlanner.RestoreMarginDip;
+            MinWidth = Math.Min(FullMinWidth, Math.Max(320, work.Width - (2 * margin)));
+            MinHeight = Math.Min(FullMinHeight, Math.Max(240, work.Height - (2 * margin)));
+        }
+        else
+        {
+            MinWidth = 0;
+            MinHeight = 0;
+        }
+        // A full desktop window belongs in the taskbar and Alt+Tab; the dock and
+        // the popup are tray surfaces and must stay out of both.
+        ShowInTaskbar = next == "full";
         WindowState = WindowState.Normal;
 
         var placement = next switch
         {
             "popup" => DockGeometry.PlacePopup(dockLeftPx, dockTopPx, _dockSize, _popupWidth, _popupHeight, area),
-            "full" => DockGeometry.PlaceFull(FullWidth, FullHeight, FullMinWidth, FullMinHeight, area),
+            "full" => fullPlacement,
             _ => DockGeometry.PlaceDock(dockLeftPx, dockTopPx, _dockSize, area, DockSnap.EdgeMargin)
         };
 
@@ -1565,6 +1874,8 @@ public partial class MainWindow : Window
             _dockTopPx = placement.TopPx;
         }
         ApplyPlacement(placement);
+        if (keepMaximized) WindowState = WindowState.Maximized;
+        _settingWindowState = false;
         _settingMode = false;
 
         // Hover-open must not activate: the window is already visible as the
@@ -1596,10 +1907,210 @@ public partial class MainWindow : Window
             _effectsApplied = true;
             WindowEffects.Apply(this, _themeDark);
         }
+        WindowEffects.SetSquareCorners(this, next == "full");
 
         AnimateIn(next);
         _ = ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostModeChanged('{next}');");
+        NotifyWindowState();
         AppLog.Info($"Mode changed. Mode={next}; Size={Width}x{Height}; Activated={activate}");
+    }
+
+    // Genuine fullscreen: the window keeps WindowState.Normal (so this is not a
+    // maximized window), loses its resize frame and is placed over the monitor
+    // bounds, taskbar included. The previous presentation and windowed box are
+    // captured first so leaving fullscreen can restore them exactly.
+    private void EnterFullscreen()
+    {
+        if (_mode != "full" || _fullscreen || !IsLoaded) return;
+
+        _fullscreenRestore = WindowState == WindowState.Maximized
+            ? WindowPresentation.Maximized
+            : WindowPresentation.Normal;
+        _fullscreenRestorePlacement = CaptureFullPlacement();
+        _fullPlacement = _fullscreenRestorePlacement;
+        _hasFullPlacement = true;
+        SaveFullPlacement();
+
+        _fullscreen = true;
+        _settingMode = true;
+        _settingWindowState = true;
+        try
+        {
+            Topmost = true;
+            ResizeMode = ResizeMode.NoResize;
+            MinWidth = 0;
+            MinHeight = 0;
+            ShowInTaskbar = true;
+            WindowState = WindowState.Normal;
+            // A transparent fullscreen surface is unreadable; the stored
+            // opacity returns when the window leaves fullscreen.
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1;
+            ApplyFullscreenBounds();
+            UpdateLayout();
+            ApplyWindowRegion();
+            WindowEffects.SetSquareCorners(this, true);
+        }
+        finally
+        {
+            _settingWindowState = false;
+            _settingMode = false;
+        }
+
+        NotifyWindowState();
+        AppLog.Info($"Fullscreen entered. Previous={_fullscreenRestore}");
+    }
+
+    // Leaving fullscreen restores the exact previous presentation: a maximized
+    // window becomes maximized again, a windowed window returns to its captured
+    // device-pixel position and DIP size, clamped if its monitor is gone.
+    private void ExitFullscreen()
+    {
+        if (!_fullscreen) return;
+
+        var restore = _fullscreenRestore;
+        var placement = _fullscreenRestorePlacement;
+        _fullscreen = false;
+        _settingMode = true;
+        _settingWindowState = true;
+        try
+        {
+            Topmost = false;
+            ResizeMode = ResizeMode.CanResize;
+            ShowInTaskbar = true;
+            BeginAnimation(OpacityProperty, null);
+            Opacity = _windowOpacity;
+
+            var monitors = GetMonitors();
+            var restored = WindowPresentationPlanner.Restore(
+                WindowPresentationPlanner.Capture(WindowPresentation.Normal, placement), monitors);
+            var index = DockGeometry.FindMonitorIndexForPlacement(monitors, restored.Placement);
+            ApplyFullMinimumSize(monitors[Math.Max(0, index)]);
+            _fullPlacement = restored.Placement;
+            _hasFullPlacement = true;
+            SaveFullPlacement();
+
+            // Apply the windowed box first even when the target is maximized:
+            // Windows derives the future restore-down box from this state, so
+            // the user's original size and position survive a fullscreen trip.
+            WindowState = WindowState.Normal;
+            ApplyPlacement(restored.Placement);
+            if (restore == WindowPresentation.Maximized) WindowState = WindowState.Maximized;
+        }
+        finally
+        {
+            _settingWindowState = false;
+            _settingMode = false;
+        }
+
+        UpdateLayout();
+        ApplyWindowRegion();
+        WindowEffects.SetSquareCorners(this, true);
+        NotifyWindowState();
+        AppLog.Info($"Fullscreen exited. Restored={restore}");
+    }
+
+    // A mode change away from the full surface ends fullscreen without
+    // restoring the old full-window box; the caller is placing another surface.
+    private void LeaveFullscreenState()
+    {
+        if (!_fullscreen) return;
+        _fullscreen = false;
+        _fullscreenRestore = WindowPresentation.Normal;
+        _fullscreenRestorePlacement = default;
+        BeginAnimation(OpacityProperty, null);
+        Opacity = _windowOpacity;
+        Topmost = false;
+    }
+
+    private void SetMaximized(bool enabled)
+    {
+        if (_mode != "full" || _fullscreen || !IsLoaded) return;
+        if (enabled == (WindowState == WindowState.Maximized))
+        {
+            NotifyWindowState();
+            return;
+        }
+
+        _settingMode = true;
+        _settingWindowState = true;
+        try
+        {
+            if (enabled)
+            {
+                CaptureFullPlacement();
+                SaveFullPlacement();
+                ApplyFullMinimumSize(GetFullTargetMonitor());
+                WindowState = WindowState.Maximized;
+            }
+            else
+            {
+                WindowState = WindowState.Normal;
+                var monitors = GetMonitors();
+                var preferred = _hasFullPlacement ? _fullPlacement : CaptureFullPlacement();
+                var restored = WindowPresentationPlanner.Restore(
+                    WindowPresentationPlanner.Capture(WindowPresentation.Normal, preferred), monitors);
+                var index = DockGeometry.FindMonitorIndexForPlacement(monitors, restored.Placement);
+                ApplyFullMinimumSize(monitors[Math.Max(0, index)]);
+                ApplyPlacement(restored.Placement);
+                _fullPlacement = restored.Placement;
+                _hasFullPlacement = true;
+                SaveFullPlacement();
+            }
+        }
+        finally
+        {
+            _settingWindowState = false;
+            _settingMode = false;
+        }
+
+        UpdateLayout();
+        ApplyWindowRegion();
+        WindowEffects.SetSquareCorners(this, true);
+        NotifyWindowState();
+        AppLog.Info($"Window maximize changed. Maximized={WindowState == WindowState.Maximized}");
+    }
+
+    private void MinimizeWindow()
+    {
+        if (_mode != "full" || !IsLoaded) return;
+        WindowState = WindowState.Minimized;
+        AppLog.Info("Window minimized.");
+    }
+
+    private MonitorWorkArea GetFullTargetMonitor()
+    {
+        var monitors = GetMonitors();
+        if (_hasFullPlacement)
+        {
+            var index = DockGeometry.FindMonitorIndexForPlacement(monitors, _fullPlacement);
+            return monitors[Math.Max(0, index)];
+        }
+        return GetDockMonitor();
+    }
+
+    private void ApplyFullMinimumSize(MonitorWorkArea monitor)
+    {
+        var work = monitor.InDip();
+        var margin = WindowPresentationPlanner.RestoreMarginDip;
+        MinWidth = Math.Min(FullMinWidth, Math.Max(320, work.Width - (2 * margin)));
+        MinHeight = Math.Min(FullMinHeight, Math.Max(240, work.Height - (2 * margin)));
+    }
+
+    // The UI paints its window controls from this host-owned state. It carries
+    // no user content, only the mode and the three window flags.
+    private void NotifyWindowState()
+    {
+        if (!_uiReady || WebView.CoreWebView2 is null) return;
+        var payload = new
+        {
+            mode = _mode,
+            fullscreen = _fullscreen,
+            maximized = WindowState == WindowState.Maximized,
+            minimized = WindowState == WindowState.Minimized
+        };
+        _ = ExecuteScriptAsync(
+            $"window.ShavinHost && window.ShavinHost.windowStateChanged({JsonSerializer.Serialize(payload)});");
     }
 
     // The UI owns the persisted popup scale; the host only applies the matching
@@ -1628,8 +2139,13 @@ public partial class MainWindow : Window
         var next = Math.Clamp(percent.Value, 60, 100) / 100.0;
         if (Math.Abs(next - _windowOpacity) < 0.001) return;
         _windowOpacity = next;
-        BeginAnimation(OpacityProperty, null);
-        Opacity = _windowOpacity;
+        // A fullscreen surface stays opaque for readability; the stored value
+        // is applied again when fullscreen ends.
+        if (!_fullscreen)
+        {
+            BeginAnimation(OpacityProperty, null);
+            Opacity = _windowOpacity;
+        }
         AppLog.Info($"Window opacity changed. Opacity={_windowOpacity:0.00}");
     }
 
@@ -1723,9 +2239,22 @@ public partial class MainWindow : Window
 
     private void ApplyWindowRegion()
     {
-        if (!IsLoaded || WindowState == WindowState.Maximized) return;
+        if (!IsLoaded) return;
         try
         {
+            var handle = new WindowInteropHelper(this).Handle;
+            if (handle == IntPtr.Zero) return;
+
+            // A full desktop surface is square and owns the monitor edges; the
+            // rounded region is only for the dock orb and the popup card. A
+            // maximized window must also drop the previous region, otherwise the
+            // maximized corners would be clipped.
+            if (_fullscreen || WindowState == WindowState.Maximized || _mode == "full")
+            {
+                NativeMethods.SetWindowRgn(handle, IntPtr.Zero, true);
+                return;
+            }
+
             var dpi = VisualTreeHelper.GetDpi(this);
             var logicalWidth = ActualWidth > 0 ? ActualWidth : Width;
             var logicalHeight = ActualHeight > 0 ? ActualHeight : Height;
@@ -1733,9 +2262,7 @@ public partial class MainWindow : Window
             var height = (int)Math.Max(1, Math.Round(logicalHeight * dpi.DpiScaleY));
             var radius = _mode == "dock"
                 ? (int)Math.Max(1, Math.Round(_dockSize * 0.55 * dpi.DpiScaleX))
-                : _mode == "popup" ? 44 : 36;
-            var handle = new WindowInteropHelper(this).Handle;
-            if (handle == IntPtr.Zero) return;
+                : 44;
             var region = NativeMethods.CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
             NativeMethods.SetWindowRgn(handle, region, true);
         }
@@ -1752,12 +2279,33 @@ public partial class MainWindow : Window
         if (IsLoaded) ApplyWindowRegion();
     }
 
-    // A new scale changes the physical size of the same DIP box, so a dock that
-    // was flush with an edge can hang outside the work area after a DPI change.
+    // A new scale changes the physical size of the same DIP box, so a dock or
+    // full window that was flush with an edge can hang outside the work area
+    // after a DPI change. Fullscreen is re-derived from the monitor bounds.
     private void OnDpiChanged()
     {
         ApplyWindowRegion();
-        if (_mode != "dock" || !IsLoaded || _nativeDragActive) return;
+        if (!IsLoaded || _nativeDragActive) return;
+
+        if (_fullscreen)
+        {
+            Dispatcher.BeginInvoke(new Action(ApplyFullscreenBounds), DispatcherPriority.Loaded);
+            return;
+        }
+
+        if (_mode == "full")
+        {
+            // SetMode re-applies the stored windowed box, the minimum size and
+            // the maximized state against the monitor's new DPI.
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_mode != "full" || _fullscreen || !IsLoaded || _nativeDragActive) return;
+                SetMode("full", force: true);
+            }), DispatcherPriority.Loaded);
+            return;
+        }
+
+        if (_mode != "dock") return;
         Dispatcher.BeginInvoke(new Action(() =>
         {
             if (_mode != "dock" || !IsLoaded || _nativeDragActive) return;
@@ -1969,6 +2517,9 @@ public partial class MainWindow : Window
 
     private static class NativeMethods
     {
+        internal const int WmGetMinMaxInfo = 0x0024;
+        private const uint MonitorDefaultToNearest = 2;
+
         [System.Runtime.InteropServices.DllImport("gdi32.dll")]
         internal static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
 
@@ -2027,5 +2578,96 @@ public partial class MainWindow : Window
                 return false;
             }
         }
+
+        // Fullscreen needs the size as well as the position in device pixels:
+        // the monitor bounds include the taskbar, and a DIP round-trip would
+        // leave a sliver of desktop or taskbar visible at the edges. HWND_TOPMOST
+        // puts the box above the taskbar, which is what makes the mode genuine
+        // fullscreen rather than a maximized work-area window.
+        internal static bool TrySetWindowBounds(
+            IntPtr hWnd, double leftPx, double topPx, double widthPx, double heightPx, bool topmost)
+        {
+            if (hWnd == IntPtr.Zero ||
+                !double.IsFinite(leftPx) || !double.IsFinite(topPx) ||
+                !double.IsFinite(widthPx) || !double.IsFinite(heightPx) ||
+                widthPx <= 0 || heightPx <= 0)
+            {
+                return false;
+            }
+            try
+            {
+                var insertAfter = topmost ? HwndTopmost : IntPtr.Zero;
+                var flags = topmost ? SwpNoActivate : SwpNoZOrder | SwpNoActivate;
+                return SetWindowPos(hWnd, insertAfter,
+                    (int)Math.Round(leftPx), (int)Math.Round(topPx),
+                    (int)Math.Round(widthPx), (int)Math.Round(heightPx), flags);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        internal struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        internal struct MinMaxInfo
+        {
+            public NativePoint Reserved;
+            public NativePoint MaxSize;
+            public NativePoint MaxPosition;
+            public NativePoint MinTrackSize;
+            public NativePoint MaxTrackSize;
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        internal struct MonitorInfo
+        {
+            public int Size;
+            public WindowRect Monitor;
+            public WindowRect Work;
+            public uint Flags;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+        // WM_GETMINMAXINFO is the supported way to keep a borderless WPF window's
+        // native maximize inside the work area instead of over the taskbar.
+        internal static bool TryConstrainMaximizedToWorkArea(IntPtr hWnd, IntPtr lParam)
+        {
+            if (hWnd == IntPtr.Zero || lParam == IntPtr.Zero) return false;
+            try
+            {
+                var monitor = MonitorFromWindow(hWnd, MonitorDefaultToNearest);
+                if (monitor == IntPtr.Zero) return false;
+                var info = new MonitorInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<MonitorInfo>() };
+                if (!GetMonitorInfo(monitor, ref info)) return false;
+
+                var minMax = System.Runtime.InteropServices.Marshal.PtrToStructure<MinMaxInfo>(lParam);
+                // MaxPosition is relative to the monitor's top-left corner.
+                minMax.MaxPosition.X = info.Work.Left - info.Monitor.Left;
+                minMax.MaxPosition.Y = info.Work.Top - info.Monitor.Top;
+                minMax.MaxSize.X = info.Work.Right - info.Work.Left;
+                minMax.MaxSize.Y = info.Work.Bottom - info.Work.Top;
+                System.Runtime.InteropServices.Marshal.StructureToPtr(minMax, lParam, true);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static readonly IntPtr HwndTopmost = new(-1);
     }
 }

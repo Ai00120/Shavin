@@ -151,6 +151,11 @@ if (HOST) {
     hostModeChanged(mode) {
       notifyListeners('mode', mode);
     },
+    // The host owns genuine fullscreen and the native maximize/minimize state;
+    // the page only paints the controls from this snapshot.
+    windowStateChanged(state) {
+      notifyListeners('window-state', state);
+    },
     saveConfirmed(ok, info) {
       notifyListeners('save', { ok, info });
     },
@@ -234,6 +239,19 @@ export const bridge = {
   },
   drag() {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'drag' });
+  },
+  // Genuine desktop fullscreen, not a CSS enlargement. The host applies the
+  // monitor bounds and reports the resulting state back.
+  fullscreen(enabled = true) {
+    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'fullscreen', enabled: Boolean(enabled) });
+  },
+  // Native maximize/restore. Explicit state avoids a stale toggle after the
+  // host (or Windows itself) already changed it.
+  maximize(enabled = true) {
+    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'maximize', enabled: Boolean(enabled) });
+  },
+  minimize() {
+    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'minimize' });
   },
   theme(theme) {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'theme', theme });

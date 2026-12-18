@@ -8,11 +8,18 @@ using Forms = System.Windows.Forms;
 namespace ShavinCalendar;
 
 /// <summary>
+/// One display as both its full monitor bounds and its work area, in device
+/// pixels. Fullscreen uses the bounds; the dock, popup and maximized window use
+/// the work area.
+/// </summary>
+internal readonly record struct MonitorDescriptor(MonitorWorkArea Bounds, MonitorWorkArea WorkArea);
+
+/// <summary>
 /// Turns WinForms/Win32 monitor data into the canonical pixel geometry used by
-/// <see cref="DockGeometry"/>. Work areas are device pixels. The DIP scale of a
-/// monitor only matters when the process is per-monitor DPI aware; otherwise
-/// WPF positions every window in one system-DPI space and the window scale is
-/// the only scale that applies.
+/// <see cref="DockGeometry"/>. Work areas and bounds are device pixels. The DIP
+/// scale of a monitor only matters when the process is per-monitor DPI aware;
+/// otherwise WPF positions every window in one system-DPI space and the window
+/// scale is the only scale that applies.
 /// </summary>
 internal static class MonitorMap
 {
@@ -22,42 +29,66 @@ internal static class MonitorMap
 
     private static readonly Lazy<bool> PerMonitorDpi = new(DetectPerMonitorDpi);
 
-    /// <summary>Monitor work areas in device pixels, primary first.</summary>
-    public static IReadOnlyList<MonitorWorkArea> WorkAreas(double windowScale)
+    /// <summary>Every display, primary first, with bounds and work area.</summary>
+    public static IReadOnlyList<MonitorDescriptor> All(double windowScale)
     {
         var scale = DockGeometry.SafeScale(windowScale);
-        var areas = new List<MonitorWorkArea>(3);
+        var monitors = new List<MonitorDescriptor>(3);
         try
         {
             var primary = Forms.Screen.PrimaryScreen;
-            if (primary is not null) areas.Add(ToWorkArea(primary, scale));
+            if (primary is not null) monitors.Add(ToDescriptor(primary, scale));
             foreach (var screen in Forms.Screen.AllScreens)
             {
                 if (primary is not null && screen.DeviceName == primary.DeviceName) continue;
-                areas.Add(ToWorkArea(screen, scale));
+                monitors.Add(ToDescriptor(screen, scale));
             }
         }
         catch
         {
-            areas.Clear();
+            monitors.Clear();
         }
-        if (areas.Count == 0) areas.Add(Fallback(scale));
+        if (monitors.Count == 0) monitors.Add(Fallback(scale));
+        return monitors;
+    }
+
+    /// <summary>Monitor work areas in device pixels, primary first.</summary>
+    public static IReadOnlyList<MonitorWorkArea> WorkAreas(double windowScale) =>
+        Select(All(windowScale), descriptor => descriptor.WorkArea);
+
+    /// <summary>Full monitor bounds in device pixels, primary first.</summary>
+    public static IReadOnlyList<MonitorWorkArea> Bounds(double windowScale) =>
+        Select(All(windowScale), descriptor => descriptor.Bounds);
+
+    private static IReadOnlyList<MonitorWorkArea> Select(
+        IReadOnlyList<MonitorDescriptor> monitors, Func<MonitorDescriptor, MonitorWorkArea> selector)
+    {
+        var areas = new List<MonitorWorkArea>(monitors.Count);
+        foreach (var monitor in monitors) areas.Add(selector(monitor));
         return areas;
     }
 
-    private static MonitorWorkArea ToWorkArea(Forms.Screen screen, double windowScale)
+    private static MonitorDescriptor ToDescriptor(Forms.Screen screen, double windowScale)
     {
-        var bounds = screen.WorkingArea;
-        return new MonitorWorkArea(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom, ScaleFor(bounds, windowScale));
+        var bounds = screen.Bounds;
+        var work = screen.WorkingArea;
+        var scale = ScaleFor(bounds, windowScale);
+        return new MonitorDescriptor(ToArea(bounds, scale), ToArea(work, scale));
     }
 
+    private static MonitorWorkArea ToArea(System.Drawing.Rectangle rectangle, double scale) =>
+        new(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom, scale);
+
     // Last resort when the screen enumeration fails: SystemParameters.WorkArea
-    // is the primary work area in DIPs of the current window scale.
-    private static MonitorWorkArea Fallback(double scale)
+    // is the primary work area in DIPs of the current window scale. There is no
+    // separate bounds value in that fallback, so fullscreen covers the work
+    // area rather than inventing a monitor that cannot be measured.
+    private static MonitorDescriptor Fallback(double scale)
     {
         var area = SystemParameters.WorkArea;
-        return new MonitorWorkArea(
+        var work = new MonitorWorkArea(
             area.Left * scale, area.Top * scale, area.Right * scale, area.Bottom * scale, scale);
+        return new MonitorDescriptor(work, work);
     }
 
     private static double ScaleFor(System.Drawing.Rectangle bounds, double windowScale)

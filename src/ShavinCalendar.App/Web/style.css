@@ -110,8 +110,11 @@ button:disabled{cursor:not-allowed;opacity:.5}
 :focus-visible{outline:none;box-shadow:var(--focus)}
 .hidden{display:none!important}
 .muted{color:var(--muted);font-size:var(--fs-12)}
-.drag-zone{-webkit-app-region:drag;app-region:drag}
-button,.drag-zone button,.drag-zone input,.drag-zone select{-webkit-app-region:no-drag;app-region:no-drag}
+/* The window move is a real host DragMove posted by js/ui/window-drag.js;
+   WebView2 ignores the Electron-only drag property, so the cursor and the
+   excluded controls are the visible contract instead. */
+.drag-zone{cursor:move;user-select:none;touch-action:none}
+.drag-zone :is(button,input,select,textarea,a,label,summary,details,video,audio,[role="button"],[role="link"],[role="menuitem"],[role="tab"],[role="checkbox"],[role="switch"],[role="radio"],[role="slider"],[role="textbox"],[role="combobox"],[role="option"],[contenteditable="true"],[draggable="true"]){cursor:auto;user-select:auto}
 #app{position:fixed;inset:0}
 .surface{position:absolute;inset:0}
 
@@ -204,6 +207,11 @@ body[data-theme="light"] .quick-note textarea{background:rgba(255,255,255,.7)}
 
 /* ---------- Full ---------- */
 .full{display:flex;flex-direction:column;gap:calc(12px * var(--density));padding:calc(18px * var(--density)) 20px calc(10px * var(--density));border-radius:0;background:var(--glass);backdrop-filter:var(--blur);border:1px solid var(--line-strong);box-shadow:var(--shadow);overflow:hidden}
+/* Genuine fullscreen is a host window over the whole monitor, so the surface
+   must not stay translucent or show a card border. */
+body[data-fullscreen="true"]{background:var(--bg)}
+body[data-fullscreen="true"] .full{background:var(--bg);backdrop-filter:none;border-color:transparent;box-shadow:none}
+body[data-fullscreen="true"] .drag-zone{cursor:default}
 .full-head{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:11px;min-width:0}
 .brand-logo{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;font-size:var(--fs-23);font-weight:800;color:#fff;background:linear-gradient(145deg,var(--accent),var(--accent-2));box-shadow:0 8px 22px rgba(40,90,200,.35)}

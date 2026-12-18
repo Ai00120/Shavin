@@ -27,11 +27,19 @@ const ready = async () => {
   await page.waitForTimeout(400);
 };
 
+// The polling scheduler would deliver a reminder that is already due while the
+// test drives the same policy by hand; disabling it keeps this suite about the
+// manual delivery path and independent of the wall clock it runs at.
+const stopBackgroundReminders = () => page.evaluate(() => {
+  if (window.ShavinApp) window.ShavinApp.runReminderCheck = async () => 0;
+});
+
 await page.goto(BASE, { waitUntil: 'networkidle' });
 await ready();
 await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'networkidle' });
 await ready();
+await stopBackgroundReminders();
 await page.evaluate(() => window.ShavinApp.setLocale('en'));
 await page.waitForTimeout(300);
 
@@ -178,6 +186,7 @@ assert.ok(Math.abs(snoozeAt - Date.now() - 30 * 60000) < 120000, 'the snooze tar
 
 await page.reload({ waitUntil: 'networkidle' });
 await ready();
+await stopBackgroundReminders();
 // The host owns the surface; a reload starts in dock mode again.
 await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForTimeout(500);

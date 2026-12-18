@@ -97,6 +97,43 @@ public static class DockGeometry
     }
 
     /// <summary>
+    /// Index of the monitor that owns a placement whose size is expressed in
+    /// DIPs of the monitor it lands on. The size is converted with each
+    /// candidate monitor's scale before the overlap is measured, so a window
+    /// straddling two displays with different DPI still reports the display
+    /// that holds most of its physical box.
+    /// </summary>
+    public static int FindMonitorIndexForPlacement(
+        IReadOnlyList<MonitorWorkArea> monitors, WindowPlacement placement)
+    {
+        if (monitors is null || monitors.Count == 0) return -1;
+
+        var best = -1;
+        var bestOverlap = 0.0;
+        for (var index = 0; index < monitors.Count; index++)
+        {
+            var area = monitors[index];
+            var scale = SafeScale(area.Scale);
+            var width = Math.Max(1, placement.WidthDip) * scale;
+            var height = Math.Max(1, placement.HeightDip) * scale;
+            var overlap = Overlap(
+                placement.LeftPx, placement.TopPx,
+                placement.LeftPx + width, placement.TopPx + height,
+                area);
+            if (overlap > bestOverlap)
+            {
+                bestOverlap = overlap;
+                best = index;
+            }
+        }
+        if (best >= 0) return best;
+
+        // A placement in a gap between displays (or on a display that was
+        // unplugged) belongs to the nearest one by its top-left corner.
+        return FindMonitorIndex(monitors, placement.LeftPx, placement.TopPx, 0, 0);
+    }
+
+    /// <summary>
     /// Keeps a device-pixel rectangle inside a monitor's work area. The margin
     /// is also in device pixels so it stays a constant DIP gap on every scale.
     /// </summary>
