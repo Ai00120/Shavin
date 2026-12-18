@@ -1553,7 +1553,21 @@ export class ShavinApp {
   // The host owns DragMove; the UI only decides when the gesture is a drag.
   beginDockDrag() {
     this._hoverOpen.cancel();
+    // The orb travels with the pointer, so hover may only arm again after a
+    // fresh approach, and the click the browser may synthesize on release must
+    // never open the popup. Both are set here, before the host blocks, because
+    // the native drag can swallow the pointerup that would otherwise report it.
+    this._hoverReopenBlocked = true;
+    this._suppressDockClickUntil = Date.now() + DOCK_CLICK_SUPPRESS_MS;
     bridge.drag();
+  }
+
+  // The gesture ended: refresh the click window (a native drag can outlast the
+  // one set at drag start) and keep hover blocked until a fresh approach.
+  afterDockGesture({ drag = false } = {}) {
+    if (!drag) return;
+    this._hoverReopenBlocked = true;
+    this._suppressDockClickUntil = Date.now() + DOCK_CLICK_SUPPRESS_MS;
   }
 
   // ---------- popup dismiss (DCK-03/DCK-04) ----------
@@ -4353,64 +4367,76 @@ export class ShavinApp {
     });
     const dockOrb = byId('dockBtn');
     if (dockOrb) {
-      const finishDockGesture = (event) => {
-        const result = this._dockDrag.pointerUp({ pointerId: event.pointerId });
-        if (result.drag) {
-          // The orb moved with the pointer, so hover must not arm again until
-          // the pointer leaves and comes back.
-          this._hoverReopenBlocked = true;
-          this._suppressDockClickUntil = Date.now() + DOCK_CLICK_SUPPRESS_MS;
-        }
+      // A native DragMove owns the mouse until it ends and can swallow the
+      // pointerup, so the gesture is also ended by a boundary event or a move
+      // that arrives with no button pressed.
+      const endDockGesture = (event) => {
+        if (event && (event.buttons & 1) === 1) return false;
+        if (!this._dockDrag.tracking) return false;
+        const result = this._dockDrag.pointerUp({ pointerId: event?.pointerId ?? -1 });
+        // A boundary event can carry no id or another pointer's; the gesture
+        // still ends so the tracker cannot stay armed and block hover forever.
+        if (this._dockDrag.tracking) this._dockDrag.reset();
+        this.afterDockGesture(result);
+        return true;
+      };
+      const cancelDockGesture = () => {
+        if (!this._dockDrag.tracking) return;
+        this.afterDockGesture({ drag: this._dockDrag.pointerCancel(), tap: false });
       };
       dockOrb.addEventListener('pointerdown', (event) => {
         if (this._mode !== 'dock' || event.button !== 0 || event.isPrimary === false) return;
         // A new press is a new gesture; it may legitimately be a click.
         this._suppressDockClickUntil = 0;
         this._hoverOpen.cancel();
+        // Without capture a move that leaves the orb before the threshold is
+        // delivered to whatever is under the cursor, so a fast drag is lost.
+        try { dockOrb.setPointerCapture(event.pointerId); } catch { /* capture is best effort */ }
         this._dockDrag.pointerDown({
           x: event.clientX, y: event.clientY, pointerId: event.pointerId,
           button: event.button, primary: event.isPrimary
         });
       });
       dockOrb.addEventListener('pointermove', (event) => {
+        if (endDockGesture(event)) return;
         this._dockDrag.pointerMove({
           x: event.clientX, y: event.clientY, pointerId: event.pointerId, buttons: event.buttons
         });
       });
-      dockOrb.addEventListener('pointerup', finishDockGesture);
-      dockOrb.addEventListener('pointercancel', () => {
-        const wasDragging = this._dockDrag.pointerCancel();
-        if (wasDragging) {
-          this._hoverReopenBlocked = true;
-          this._suppressDockClickUntil = Date.now() + DOCK_CLICK_SUPPRESS_MS;
-        }
-      });
+      dockOrb.addEventListener('pointerup', endDockGesture);
+      dockOrb.addEventListener('pointercancel', cancelDockGesture);
+      dockOrb.addEventListener('lostpointercapture', cancelDockGesture);
       dockOrb.addEventListener('dragstart', (event) => event.preventDefault());
-      dockOrb.addEventListener('pointerenter', () => {
+      dockOrb.addEventListener('pointerenter', (event) => {
         // After a hover-close the pointer can still be on the orb; a fresh
-        // approach (leave first) is required so the popup cannot flap.
+        // approach (leave first) is required so the popup cannot flap. A
+        // gesture that is still in progress never arms hover.
+        if (endDockGesture(event)) return;
         if (this._hoverReopenBlocked) return;
         this._hoverOpen.enter({ enabled: hoverOpenAllowed(this.hoverGate()) });
       });
-      dockOrb.addEventListener('pointerleave', () => {
+      dockOrb.addEventListener('pointerleave', (event) => {
+        // A drag moves the orb with the pointer; leaving it is not a fresh
+        // approach and must not lift the reopen block.
+        if (endDockGesture(event)) return;
         this._hoverReopenBlocked = false;
         this._hoverOpen.leave();
-      });
-      dockOrb.addEventListener('pointercancel', () => {
-        this._hoverReopenBlocked = false;
-        this._hoverOpen.cancel();
       });
     }
 
     // Crossing the dock -> popup gap: entering the popup cancels the grace
-    // deadline, leaving it re-arms the dismissal. The context-menu flag is not
-    // cleared here: the menu stays open even when the pointer leaves.
+    // deadline, leaving it re-arms the dismissal. The host window moves under
+    // a stationary pointer, so a move or a press inside the panel is also an
+    // arrival; relying on pointerenter alone loses the crossing.
     const popupView = byId('popupView');
     if (popupView) {
-      popupView.addEventListener('pointerenter', () => {
+      const enterPopup = () => {
         if (this._modalClosing) return;
         this._dismiss.enter();
-      });
+      };
+      popupView.addEventListener('pointerenter', enterPopup);
+      popupView.addEventListener('pointermove', enterPopup);
+      popupView.addEventListener('pointerdown', enterPopup);
       popupView.addEventListener('pointerleave', () => this._dismiss.leave());
       popupView.addEventListener('pointercancel', () => this._dismiss.leave());
       // The day cells open the quick menu themselves; a right-click on the

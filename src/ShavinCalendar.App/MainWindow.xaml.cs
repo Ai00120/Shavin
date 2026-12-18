@@ -93,6 +93,9 @@ public partial class MainWindow : Window
     private double _dockTopPx = double.NaN;
     private bool _hasDockPosition;
     private bool _settingMode;
+    // True while a native DragMove owns the mouse; a display change or a
+    // position write must not fight the gesture that is in progress.
+    private bool _nativeDragActive;
     private DispatcherTimer? _dockSaveTimer;
     private int _dockSize = DockSizeMedium;
     // The UI owns the persisted popup scale; the host only applies the matching
@@ -134,7 +137,7 @@ public partial class MainWindow : Window
         Closed += OnClosed;
         SourceInitialized += OnSourceInitialized;
         SizeChanged += OnSizeChanged;
-        DpiChanged += (_, _) => ApplyWindowRegion();
+        DpiChanged += (_, _) => OnDpiChanged();
     }
 
     public void ActivateFromExternalLaunch()
@@ -441,6 +444,9 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(new Action(() =>
         {
             if (!IsLoaded) return;
+            // The drag loop owns the window box until the button is released;
+            // CompleteDockDrag re-clamps against the new monitor map afterwards.
+            if (_nativeDragActive) return;
             ClampDockPosition();
             SetMode(_mode, force: true);
             var dock = _hasDockPosition ? DockPosition.FormatCanonical(_dockLeftPx, _dockTopPx) : "default";
@@ -455,6 +461,9 @@ public partial class MainWindow : Window
         _dockLeftPx = leftPx;
         _dockTopPx = topPx;
         _hasDockPosition = true;
+        // A native drag is snapped and saved when it ends; persisting every
+        // intermediate point would restore a place the user never settled on.
+        if (_nativeDragActive) return;
         _dockSaveTimer?.Stop();
         _dockSaveTimer?.Start();
     }
@@ -574,6 +583,30 @@ public partial class MainWindow : Window
             Top = DockGeometry.ToDip(topPx, scale);
         }
         finally { _settingMode = previousSetting; }
+    }
+
+    // DragMove blocks until the button is released. It throws when the left
+    // button is no longer observed as pressed, which a fast gesture can cause
+    // before the bridge message is handled; the failure is reported and the
+    // gesture is simply over.
+    private bool TryNativeDrag()
+    {
+        _nativeDragActive = true;
+        try
+        {
+            DragMove();
+            return true;
+        }
+        catch (InvalidOperationException error)
+        {
+            // The code is the Win32 message id, never user content.
+            AppLog.Warning($"Native window drag was refused. Code={(error.HResult & 0xFFFF):X4}");
+            return false;
+        }
+        finally
+        {
+            _nativeDragActive = false;
+        }
     }
 
     // A drag ends when DragMove() returns (it blocks until the button is
@@ -775,9 +808,11 @@ public partial class MainWindow : Window
                         _popupPinned = popupPinned.ValueKind == JsonValueKind.True;
                     break;
                 case "drag":
-                    try { DragMove(); }
-                    catch (InvalidOperationException) { }
-                    finally { CompleteDockDrag(); }
+                    // DragMove blocks until the button is released and throws
+                    // when it was already released (a fast gesture can beat the
+                    // bridge message). A refused drag must not snap or persist
+                    // anything, so CompleteDockDrag only runs for a real drag.
+                    if (TryNativeDrag()) CompleteDockDrag();
                     break;
                 case "close":
                     SetMode("dock");
@@ -1551,6 +1586,10 @@ public partial class MainWindow : Window
             Topmost = true;
         }
 
+        // The region is sized from ActualWidth/ActualHeight, which the layout
+        // pass updates, not the Width/Height assignment above; without this the
+        // dock -> popup transition can clip the popup to the dock's box.
+        UpdateLayout();
         ApplyWindowRegion();
         if (!_effectsApplied)
         {
@@ -1708,7 +1747,23 @@ public partial class MainWindow : Window
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (_mode == "full") ApplyWindowRegion();
+        // Every mode owns a rounded region; a size change that only re-applied
+        // it in full mode left the popup clipped after a dock -> popup switch.
+        if (IsLoaded) ApplyWindowRegion();
+    }
+
+    // A new scale changes the physical size of the same DIP box, so a dock that
+    // was flush with an edge can hang outside the work area after a DPI change.
+    private void OnDpiChanged()
+    {
+        ApplyWindowRegion();
+        if (_mode != "dock" || !IsLoaded || _nativeDragActive) return;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (_mode != "dock" || !IsLoaded || _nativeDragActive) return;
+            ApplyDockPlacement();
+            SaveDockPosition();
+        }), DispatcherPriority.Loaded);
     }
 
     private void OnDeactivated(object? sender, EventArgs e)

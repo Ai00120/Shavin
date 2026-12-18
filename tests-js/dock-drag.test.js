@@ -152,19 +152,58 @@ test('the dock gesture starts the host drag and suppresses the synthetic click',
   assert.match(appJs, /dockOrb\.addEventListener\('pointermove'/);
   assert.match(appJs, /dockOrb\.addEventListener\('pointerup'/);
   assert.match(appJs, /dockOrb\.addEventListener\('pointercancel'/);
-  assert.match(appJs, /beginDockDrag\(\)\s*\{\s*this\._hoverOpen\.cancel\(\);\s*bridge\.drag\(\);/);
+  assert.match(appJs, /beginDockDrag\(\)\s*\{[\s\S]*?this\._hoverReopenBlocked = true;[\s\S]*?this\._suppressDockClickUntil = Date\.now\(\) \+ DOCK_CLICK_SUPPRESS_MS;[\s\S]*?bridge\.drag\(\);/);
   assert.match(appJs, /if \(event\.detail !== 0 && Date\.now\(\) < this\._suppressDockClickUntil\)/);
-  assert.match(appJs, /if \(result\.drag\) \{[\s\S]*?this\._suppressDockClickUntil = Date\.now\(\) \+ DOCK_CLICK_SUPPRESS_MS/);
+  assert.match(appJs, /afterDockGesture\(\{ drag = false \} = \{\}\) \{[\s\S]*?this\._suppressDockClickUntil = Date\.now\(\) \+ DOCK_CLICK_SUPPRESS_MS/);
   assert.match(appJs, /if \(this\._mode !== 'dock' \|\| event\.button !== 0/);
 });
 
-test('the host snaps only after a dock drag and persists the result', () => {
+test('the gesture survives the pointer leaving the orb before the threshold', () => {
+  // FI-01: pointer events are not implicitly captured, so a fast gesture that
+  // leaves the 80 px orb before the 5 px threshold is delivered elsewhere.
+  assert.match(appJs, /dockOrb\.setPointerCapture\(event\.pointerId\)/);
+  assert.match(appJs, /dockOrb\.addEventListener\('lostpointercapture'/);
+  // A native DragMove can swallow the pointerup, so a boundary event or a move
+  // with no button pressed also ends the gesture.
+  assert.match(appJs, /if \(event && \(event\.buttons & 1\) === 1\) return false;/);
+  assert.match(appJs, /if \(!this\._dockDrag\.tracking\) return false;/);
+  assert.match(appJs, /if \(endDockGesture\(event\)\) return;/);
+  assert.match(appJs, /if \(this\._dockDrag\.tracking\) this\._dockDrag\.reset\(\);/);
+});
+
+test('the dock has exactly one pointercancel handler with one meaning', () => {
+  // FI-07: two pointercancel listeners contradicted each other, so the reopen
+  // block was cleared by the second one immediately after the first set it.
+  assert.equal((appJs.match(/dockOrb\.addEventListener\('pointercancel'/g) || []).length, 1);
+  assert.equal((appJs.match(/dockOrb\.addEventListener\('pointerenter'/g) || []).length, 1);
+  assert.equal((appJs.match(/dockOrb\.addEventListener\('pointerleave'/g) || []).length, 1);
+});
+
+test('the host snaps only after a real dock drag and persists the result', () => {
   const dragCase = mainWindow.match(/case "drag":([\s\S]*?)break;/)?.[1] ?? '';
-  assert.match(dragCase, /DragMove\(\)/);
-  assert.match(dragCase, /finally \{ CompleteDockDrag\(\); \}/);
+  assert.match(dragCase, /if \(TryNativeDrag\(\)\) CompleteDockDrag\(\);/);
+  assert.doesNotMatch(dragCase, /finally \{ CompleteDockDrag\(\); \}/);
+  assert.match(mainWindow, /private bool TryNativeDrag\(\)[\s\S]*?DragMove\(\);[\s\S]*?catch \(InvalidOperationException error\)/);
+  assert.match(mainWindow, /AppLog\.Warning\(\$"Native window drag was refused\. Code=/);
   assert.match(mainWindow, /private void CompleteDockDrag\(\)[\s\S]*?if \(_mode != "dock" \|\| !IsLoaded\) return;/);
   assert.match(mainWindow, /DockSnap\.Snap\(DockGeometry\.ToDip\(_dockLeftPx, scale\), DockGeometry\.ToDip\(_dockTopPx, scale\),[\s\S]*?_dockSnapDistance\)/);
   assert.match(mainWindow, /SnapDockPosition\(\);\s*_dockSaveTimer\?\.Stop\(\);\s*SaveDockPosition\(\);/);
+});
+
+test('an in-progress drag is not fought by a display change or a position write', () => {
+  assert.match(mainWindow, /private bool _nativeDragActive;/);
+  assert.match(mainWindow, /_nativeDragActive = true;[\s\S]*?DragMove\(\);[\s\S]*?_nativeDragActive = false;/);
+  assert.match(mainWindow, /if \(_nativeDragActive\) return;\s*\n\s*_dockSaveTimer\?\.Stop\(\);/);
+  assert.match(mainWindow, /if \(_nativeDragActive\) return;\s*\n\s*ClampDockPosition\(\);/);
+});
+
+test('the window region follows the mode and the DPI, not a stale layout', () => {
+  // FI-06: the region was sized from ActualWidth/ActualHeight before the layout
+  // pass, so dock -> popup could clip the popup to the dock's 88 px box.
+  assert.match(mainWindow, /UpdateLayout\(\);\s*\n\s*ApplyWindowRegion\(\);/);
+  assert.match(mainWindow, /private void OnSizeChanged\(object sender, SizeChangedEventArgs e\)\s*\{[\s\S]*?if \(IsLoaded\) ApplyWindowRegion\(\);/);
+  assert.match(mainWindow, /DpiChanged \+= \(_, _\) => OnDpiChanged\(\);/);
+  assert.match(mainWindow, /private void OnDpiChanged\(\)[\s\S]*?ApplyDockPlacement\(\);\s*\n\s*SaveDockPosition\(\);/);
 });
 
 test('the persisted position parser rejects non-finite coordinates', () => {

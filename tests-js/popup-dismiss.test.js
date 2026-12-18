@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   createPopupDismissMachine, dismissSuppressed, nextPinState, normalizePin,
-  clampCloseDelay, PIN_STATES
+  clampCloseDelay, PIN_STATES, DOCK_HOVER_CROSSING_MIN_MS
 } from '../src/ShavinCalendar.App/Web/js/ui/popup-dismiss.js';
 import {
   defaultPreferences, normalizePreferences, describePreferenceIssues,
@@ -56,36 +56,69 @@ function machineWith(overrides = {}) {
   return { machine, timers, closed };
 }
 
-test('a hover open arms the crossing grace period with the configured delay', () => {
+test('a hover open arms the crossing budget, not the close delay', () => {
   const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
   assert.equal(machine.opened({ source: 'hover' }), true);
   assert.equal(machine.open, true);
-  assert.deepEqual(timers.delays(), [800], 'the persisted close delay is used');
+  assert.equal(machine.source, 'hover');
+  assert.equal(machine.entered, false);
+  assert.deepEqual(timers.delays(), [DOCK_HOVER_CROSSING_MIN_MS], 'the gap crossing gets its own budget');
+  assert.equal(machine.deadlineMs, DOCK_HOVER_CROSSING_MIN_MS);
   assert.equal(closed.length, 0, 'opening alone must not close the popup');
   timers.runAll();
   assert.equal(closed.length, 1);
   assert.equal(machine.open, false, 'a closed machine is no longer open');
 });
 
-test('entering the popup cancels the grace deadline and leaving re-arms it', () => {
+test('a configured close delay longer than the crossing budget is honoured', () => {
+  const { machine, timers } = machineWith({ closeDelayMs: 2400 });
+  machine.opened({ source: 'hover' });
+  assert.deepEqual(timers.delays(), [2400], 'the user may ask for a longer crossing');
+});
+
+test('the crossing budget is long enough for the documented dock -> popup gap', () => {
+  // The popup edge is 56 DIP from the orb centre (12 DIP gap + half the dock),
+  // and the page receives no pointer event in between, so the first deadline
+  // has to cover a slow walk rather than a fast flick.
+  assert.ok(DOCK_HOVER_CROSSING_MIN_MS >= 1000, 'a crossing needs at least a second');
+  assert.ok(DOCK_HOVER_CROSSING_MIN_MS <= 3000, 'an ignored hover must not stay for long');
+});
+
+test('entering the popup cancels the crossing budget and the final leave uses the close delay', () => {
   const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
   machine.opened({ source: 'hover' });
   assert.equal(machine.enter(), true, 'entering cancels the pending close');
   assert.equal(machine.pointerInside, true);
+  assert.equal(machine.entered, true, 'the pointer has been inside the panel this session');
   assert.equal(timers.pending(), 0);
   assert.equal(machine.leave(), true, 'the final leave arms a new deadline');
-  assert.equal(timers.pending(), 1);
+  assert.deepEqual(timers.delays(), [800], 'the final leave uses the configured delay');
   timers.runAll();
   assert.equal(closed.length, 1);
 });
 
-test('a click open never arms the grace deadline', () => {
+test('a click open arms no deadline, and a later leave still schedules the close', () => {
   const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
   assert.equal(machine.opened({ source: 'click' }), false);
+  assert.equal(machine.source, 'click');
   assert.equal(machine.pending(), false);
   timers.runAll();
   assert.equal(closed.length, 0, 'a deliberate open stays open until it is dismissed');
   assert.equal(machine.leave(), true, 'leaving a click-opened popup still schedules the close');
+  assert.equal(machine.deadlineMs, DOCK_HOVER_CROSSING_MIN_MS, 'the pointer was never inside the panel');
+  timers.runAll();
+  assert.equal(closed.length, 1);
+});
+
+test('lifting a suppression resumes the crossing budget of a popup never entered', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setSuppressed(true);
+  assert.equal(machine.pending(), false, 'suppression cancels the deadline');
+  machine.setSuppressed(false);
+  assert.equal(machine.deadlineMs, DOCK_HOVER_CROSSING_MIN_MS, 'the crossing budget is still the right deadline');
+  timers.runAll();
+  assert.equal(closed.length, 1);
 });
 
 test('a pinned popup ignores the leave deadline until it is unpinned', () => {
@@ -165,7 +198,10 @@ test('the close delay is clamped to the documented bounds', () => {
   machine.setDelay(50);
   assert.equal(machine.delayMs, HOVER_CLOSE_DELAY_MIN_MS);
   machine.opened({ source: 'hover' });
-  assert.deepEqual(timers.delays(), [HOVER_CLOSE_DELAY_MIN_MS]);
+  assert.deepEqual(timers.delays(), [DOCK_HOVER_CROSSING_MIN_MS], 'the crossing budget is independent of the delay');
+  machine.enter();
+  machine.leave();
+  assert.deepEqual(timers.delays(), [HOVER_CLOSE_DELAY_MIN_MS], 'the final leave uses the clamped delay');
 });
 
 test('close delay and sticky pin are validated preferences with stable defaults', () => {
@@ -209,6 +245,22 @@ test('the UI owns the dismiss machine and the crossing pointer events', () => {
   assert.match(appJs, /this\.openPopup\(\{ source: 'hover', activate: false \}\)/);
   assert.match(appJs, /click\('popupPin', \(\) => this\.cyclePin\(\)\)/);
   assert.match(appJs, /this\._dismiss\.setDelay\(this\.prefs\.hoverCloseDelayMs\)/);
+});
+
+test('a move or a press inside the panel counts as arriving in it', () => {
+  // The host moves the window under a stationary pointer, so pointerenter is
+  // not guaranteed; without these the crossing deadline could expire while the
+  // pointer is already on the panel.
+  assert.match(appJs, /const enterPopup = \(\) => \{[\s\S]*?this\._dismiss\.enter\(\);[\s\S]*?\};/);
+  assert.match(appJs, /popupView\.addEventListener\('pointermove', enterPopup\)/);
+  assert.match(appJs, /popupView\.addEventListener\('pointerdown', enterPopup\)/);
+  assert.equal((appJs.match(/this\._dismiss\.enter\(\)/g) || []).length, 2, 'one helper plus the browser fallback');
+});
+
+test('the open source reaches the machine so only a hover open starts with a deadline', () => {
+  assert.match(appJs, /openPopup\(\{ source = 'user', activate = true \} = \{\}\) \{\s*\n\s*this\._lastOpenSource = source;/);
+  assert.match(appJs, /this\.openPopup\(\{ source: 'click' \}\)/);
+  assert.match(appJs, /this\._lastOpenSource = 'user';/);
 });
 
 test('the dismiss gate covers the modal, the context menu and text fields', () => {
