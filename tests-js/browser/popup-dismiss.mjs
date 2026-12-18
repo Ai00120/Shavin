@@ -72,6 +72,21 @@ await page.waitForTimeout(CLOSE_DELAY + 200);
 assert.equal(await mode(), 'popup', 'arriving in the popup cancels the pending close');
 assert.equal((await dismiss()).pointerInside, true);
 
+// The host moves the window under a stationary pointer, so pointerenter is not
+// guaranteed. A move or a press inside the panel is an arrival too.
+await leavePopup();
+await page.waitForTimeout(60);
+assert.equal((await dismiss()).pending, true, 'leaving arms the close deadline');
+await page.evaluate(() => document.getElementById('popupView')
+  .dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 9, isPrimary: true })));
+assert.equal((await dismiss()).pending, false, 'a pointer move inside the panel cancels the deadline');
+await leavePopup();
+await page.waitForTimeout(60);
+await page.evaluate(() => document.getElementById('popupView')
+  .dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9, isPrimary: true, button: 0, buttons: 1 })));
+assert.equal((await dismiss()).pending, false, 'a press inside the panel cancels the deadline');
+await enterPopup();
+
 // AC-2: the final leave closes the popup after the configured delay.
 await leavePopup();
 await page.waitForTimeout(120);
@@ -82,6 +97,10 @@ assert.equal((await dismiss()).open, false);
 
 // R-08: a pointer still resting on the orb must not reopen the popup in a loop.
 assert.equal((await dismiss()).reopenBlocked, true);
+// FI-07: the old duplicate pointercancel listener cleared this block again.
+await page.evaluate(() => document.getElementById('dockBtn')
+  .dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 5, isPrimary: true, buttons: 0 })));
+assert.equal((await dismiss()).reopenBlocked, true, 'pointercancel must not lift the reopen block');
 await page.evaluate(() => document.getElementById('dockBtn').dispatchEvent(new PointerEvent('pointerenter')));
 await page.waitForTimeout(450);
 assert.equal(await mode(), 'dock', 'hover must wait for a fresh approach after an automatic close');

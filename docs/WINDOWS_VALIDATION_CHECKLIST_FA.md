@@ -97,6 +97,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 | ۱۳ | کلیک بیرون از پنجره در حالت Full | رفتار Full حفظ می‌شود (بسته نمی‌شود) | |
 | ۱۴ | کلیک روی Dock در حالی که Popup باز است | Popup فوری باز می‌ماند؛ بدون تأخیر | |
 | ۱۵ | بستن خودکار و ماندن موس روی Orb | Popup بلافاصله دوباره باز نمی‌شود (بدون فلش/حلقه) | |
+| ۱۶ | حرکت آرام (حدود ۲ ثانیه) از Orb تا Popup | Popup در طول عبور بسته نمی‌شود (مهلت عبور حداقل ۱۵۰۰ms) | |
+| ۱۷ | ورود به Popup بدون `pointerenter` طبیعی (مثلاً از لبه) | حرکت/کلیک داخل پنل مهلت بستن را لغو می‌کند | |
 
 ### ۳-ب. Drag و Snap خود Dock (P2-04) — Critical
 
@@ -115,6 +117,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 | ۱۱ | مقدار خراب `DockLeft`/`DockTop` در Registry (`NaN`/متن) | برنامه کرش نمی‌کند؛ مکان پیش‌فرض امن استفاده می‌شود | |
 | ۱۲ | Drag از هدر Popup | رفتار قبلی Popup حفظ می‌شود؛ Snap مخصوص Dock اجرا نمی‌شود | |
 | ۱۳ | Hover پس از Drag بدون خروج موس از Orb | Popup به‌طور ناخواسته باز نمی‌شود؛ پس از خروج و ورود دوباره Hover عادی است | |
+| ۱۴ | ژست بسیار سریع: فشردن Orb و حرکت بیش از ۱۰۰px در یک حرکت | پنجره همراه اشاره‌گر می‌آید؛ Popup باز نمی‌شود (FI-01) | |
+| ۱۵ | Drag با رها کردن خیلی سریع (کمتر از چند فریم) | یا جابه‌جا می‌شود یا در لاگ `Native window drag was refused` ثبت می‌شود؛ هیچ Snap ناخواسته‌ای رخ نمی‌دهد (FI-04) | |
+| ۱۶ | گذار Dock→Popup | Popup کامل دیده می‌شود؛ Region به کادر ۸۸px محدود نمی‌شود (FI-06) | |
+| ۱۷ | تغییر مقیاس نمایشگر در زمان اجرا | Region و موقعیت Dock با مقیاس جدید دوباره Clamp می‌شوند | |
 
 ### ۳-ج. چندمانیتوره، Taskbar و DPI مختلط (P2-06) — Critical
 

@@ -188,22 +188,34 @@ python3 scripts/make_manifest.py --final
   when asked. Guarded by `tests-js/dock-hover.test.js` and
   `tests-js/browser/dock-hover.mjs`.
 - Dock drag is the UI gesture in `ui/dock-drag.js`: a primary press on the orb
-  stays a click until it travels 5 px, then posts one `drag` so the host runs
-  `DragMove`; a 300 ms window swallows the synthetic click and hover stays
-  blocked until a fresh approach. The host owns snapping (`DockSnap.cs`) and
-  applies it only after the drag ends, with an 8 DIP work-area margin. The
-  persisted `dockSnapDistance` preference is 0–64 px (default 24, `0` disables
-  snapping) and is sent with the `dockSnap` action. `DockPosition` validates the
-  registry coordinates (finite numbers, invariant text). Guarded by
-  `tests-js/dock-drag.test.js`, `tests-js/browser/dock-drag.mjs` and the Core
-  `DockSnapTests`.
+  takes pointer capture and stays a click until it travels 5 px, then posts one
+  `drag` so the host runs `DragMove`; the click window and the hover block are
+  set at drag start (a native drag can swallow the `pointerup`) and refreshed
+  when the gesture ends, hover stays blocked until a fresh approach, and a
+  boundary event or a move with no button pressed ends a gesture whose
+  `pointerup` never arrived. The host owns snapping (`DockSnap.cs`) and applies
+  it only after the drag ends, with an 8 DIP work-area margin; a refused
+  `DragMove` is logged as a code and skips snap and save, an in-progress drag
+  neither persists an intermediate position nor gets re-placed by a display
+  change, and the window region is re-applied from a real layout pass for every
+  mode (a dock→popup switch used to keep the dock's region). The persisted
+  `dockSnapDistance` preference is 0–64 px (default 24, `0` disables snapping)
+  and is sent with the `dockSnap` action. `DockPosition` validates the registry
+  coordinates (finite numbers, invariant text) and a DPI change re-clamps them.
+  Guarded by `tests-js/dock-drag.test.js`, `tests-js/browser/dock-drag.mjs` and
+  the Core `DockSnapTests`.
 - Dock→Popup dismiss is a second pure machine (`ui/popup-dismiss.js`): a
-  hover-opened popup arms `hoverCloseDelayMs` (200–3000 ms, default 800) as the
-  crossing grace period, entering the popup cancels it, a final leave re-arms
-  it and closes, and a `temp` pin (this session) or persisted `popupPinSticky`
-  pin suspends it. An open modal, the platform context menu or a focused text
-  field also suspend the close; Escape blurs a text field before it dismisses,
-  outside-click is host `Deactivated` (skipped while pinned, reported through
+  hover-opened popup arms a crossing budget of
+  `max(hoverCloseDelayMs, DOCK_HOVER_CROSSING_MIN_MS)` — a layout constant,
+  because the dock and the popup are two native window boxes and the gap
+  delivers no pointer event to the page — entering the panel
+  (`pointerenter`, `pointermove` or `pointerdown`, since the window can move
+  under a stationary pointer) cancels it, and only a final leave re-arms the
+  user's `hoverCloseDelayMs` (200–3000 ms, default 800) and closes. A `temp`
+  pin (this session) or persisted `popupPinSticky` pin suspends the close. An
+  open modal, the platform context menu or a focused text field also suspend
+  the close; Escape blurs a text field before it dismisses, outside-click is
+  host `Deactivated` (skipped while pinned, reported through
   `uiState.popupPinned`), and a hover close requires a fresh orb approach
   before hover can reopen (R-08). Guarded by `tests-js/popup-dismiss.test.js`,
   `tests-js/browser/popup-dismiss.mjs` and `tests-js/browser/host-bridge.mjs`.

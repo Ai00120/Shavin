@@ -104,6 +104,37 @@ assert.equal((await messages('drag')).length, 1, 'a drag past the threshold post
 assert.equal(await mode(), 'dock', 'the synthetic click after a drag must not open the popup');
 await page.screenshot({ path: path.join(OUT, 'dock-after-drag.png') });
 
+// The pointer is still on the orb (the host moves the window with it), so the
+// drag must not hand the resting pointer straight back to hover: otherwise the
+// popup would open on release and close again on the next leave.
+await page.waitForTimeout(500);
+assert.equal(await mode(), 'dock', 'hover must not reopen while the pointer rests on the orb after a drag');
+await page.mouse.move(2, 2);
+await page.waitForTimeout(80);
+await page.mouse.move(centerX, centerY);
+await page.waitForTimeout(500);
+assert.equal(await mode(), 'popup', 'a fresh approach after a drag opens the popup again');
+await toDock();
+
+// FI-01: a fast gesture that leaves the orb in a single move is still a drag,
+// because the pointer is captured on pointerdown.
+box = await orbBox();
+const fastBefore = (await messages('drag')).length;
+await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+await page.mouse.down();
+await page.mouse.move(box.x + box.width / 2 + 90, box.y + box.height / 2 + 90);
+await page.mouse.up();
+await page.waitForTimeout(120);
+assert.equal(
+  (await messages('drag')).length,
+  fastBefore + 1,
+  'a fast gesture that leaves the orb still starts the drag'
+);
+assert.equal(await mode(), 'dock', 'the fast drag must not open the popup');
+await page.mouse.move(2, 2);
+await page.waitForTimeout(80);
+await toDock();
+
 // Keyboard activation is never suppressed by the drag click window.
 await page.locator('#dockBtn').focus();
 await page.keyboard.press('Enter');
@@ -120,12 +151,13 @@ await toDock();
 
 // A sub-threshold movement stays a click.
 box = await orbBox();
+const beforeTap = (await messages('drag')).length;
 await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 await page.mouse.down();
 await page.mouse.move(box.x + box.width / 2 + 2, box.y + box.height / 2 + 2);
 await page.mouse.up();
 await page.waitForTimeout(120);
-assert.equal((await messages('drag')).length, 1, 'movement under the threshold does not start a drag');
+assert.equal((await messages('drag')).length, beforeTap, 'movement under the threshold does not start a drag');
 assert.equal(await mode(), 'popup', 'a sub-threshold press still opens the popup');
 await toDock();
 
@@ -145,6 +177,30 @@ await page.evaluate(() => {
 await page.waitForTimeout(120);
 assert.equal((await messages('drag')).length, beforeCancel, 'pointercancel must not start a native drag');
 assert.equal(await mode(), 'dock', 'pointercancel must not open the popup');
+
+// FI-04: a native DragMove can swallow the pointerup. A boundary event that
+// carries no button (or another pointer's id) ends the gesture instead of
+// leaving the tracker armed and hover dead for the rest of the session.
+const beforeSwallow = (await messages('drag')).length;
+box = await orbBox();
+await page.evaluate(() => {
+  const orb = document.getElementById('dockBtn');
+  const rect = orb.getBoundingClientRect();
+  const base = {
+    bubbles: true, cancelable: true, pointerType: 'mouse', isPrimary: true,
+    button: 0, clientX: rect.x + rect.width / 2, clientY: rect.y + rect.height / 2
+  };
+  orb.dispatchEvent(new PointerEvent('pointerdown', { ...base, pointerId: 41, buttons: 1 }));
+  orb.dispatchEvent(new PointerEvent('pointermove', {
+    ...base, pointerId: 42, buttons: 0, clientX: base.clientX + 60, clientY: base.clientY + 60
+  }));
+});
+await page.waitForTimeout(150);
+assert.equal((await messages('drag')).length, beforeSwallow, 'a move with no button pressed does not start a drag');
+await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+await page.waitForTimeout(500);
+assert.equal(await mode(), 'popup', 'the tracker is not stuck after a swallowed pointerup');
+await toDock();
 
 // AC-3: changing the setting updates the preference and the host value.
 await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSnapDistance: 8 }));
