@@ -18,8 +18,17 @@ python3 scripts/make_manifest.py --final
 ## CI tiers
 - PR (`.github/workflows/pr-validation.yml`, job `build` is the required check):
   restore solution once, build `--no-restore`, `dotnet test --no-restore`,
-  `node --test tests-js/*.test.js`, `npm run check`. No npm ci, no Chromium,
-  no publish, no NSIS, no artifacts. It runs once per head commit (`opened`,
+  `node --test tests-js/*.test.js`, `npm run check`. The `check` script is
+  `scripts/check-syntax.mjs`, which discovers every `*.js`/`*.mjs` under
+  `src/ShavinCalendar.App/Web/js`, `scripts/` and `tests-js/browser` and runs
+  `node --check` on each, failing with the offending path, so a new module is
+  covered without editing a list. A second job `browser` (ubuntu-24.04,
+  15 min; pinned because Playwright 1.56 does not support the 26.04 image
+  behind `ubuntu-latest`) runs `npm ci`, installs Playwright Chromium and runs
+  `node scripts/run-browser-suites.mjs`; it is a separate check context, so
+  branch protection can require it without touching `build`. The `build` job
+  itself still has no npm ci, no Chromium, no publish, no NSIS, no artifacts.
+  The workflow runs once per head commit (`opened`,
   `synchronize`); `ready_for_review`/`reopened` are not triggers on purpose,
   because a second run for an unchanged commit makes the concurrency group
   cancel one of the two and GitHub keeps the cancelled `build` check on that
@@ -29,9 +38,8 @@ python3 scripts/make_manifest.py --final
   `workflow_call`) adds npm ci, Playwright Chromium and
   `node scripts/run-browser-suites.mjs` (`npm run test:browser:all`). The runner
   starts its own static server on 127.0.0.1:8099, discovers every
-  `tests-js/browser/*.mjs` except the `check.mjs`/`check2.mjs`/`smoke.mjs`
-  debugging probes, keeps going after a failure, prints a pass/fail table and
-  exits non-zero on any failure. It writes
+  `tests-js/browser/*.mjs`, keeps going after a failure, prints a pass/fail
+  table and exits non-zero on any failure. It writes
   `artifacts/browser-suites/summary.json`, uploaded by the job with
   `if: always()`.
 - Packaging tier (`.github/workflows/release-windows.yml`, tags `v*` or manual)
@@ -150,7 +158,11 @@ python3 scripts/make_manifest.py --final
   `prefers-reduced-motion` and the stored `reducedMotion` both cancel
   transitions, animations and hover transforms, and `forced-colors` keeps a
   system-colour focus ring. The dock clock keeps its 15.5/18 px typography and
-  uses a slight horizontal scale so Persian 12-hour text fits the orb. No
+  uses a slight horizontal scale (`scaleX(.88)`) so Persian 12-hour text fits
+  the orb; the scale is sized for the widest reading, because the afternoon
+  suffix `ب.ظ` is wider than the morning `ق.ظ` and medium is the tightest size,
+  and `tests-js/browser/dock-readability.mjs` measures that widest reading at
+  every size so the check does not depend on the hour it runs at. No
   schema change and no locale-driven data write. Guarded by
   `tests-js/a11y.test.js`, `tests-js/browser/accessibility.mjs` and the
   existing browser suite; docs live in `docs/ACCESSIBILITY_FA.md`. NVDA/

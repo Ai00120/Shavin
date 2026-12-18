@@ -61,3 +61,52 @@ jobs:
 
       - name: JavaScript syntax check
         run: npm run check
+
+  browser:
+    name: browser
+    # A separate check on the same head commit, so branch protection can require
+    # it without touching the `build` context.  The Chromium suites used to run
+    # only in the nightly tier, so a browser regression could land on main
+    # before anything noticed.
+    #
+    # Pinned to 24.04 because `ubuntu-latest` now resolves to 26.04 and
+    # Playwright 1.56 refuses to install on it ("does not support chromium on
+    # ubuntu26.04-x64"), which fails the job before any suite runs.  Return to
+    # `ubuntu-latest` with a Playwright version that supports the newer image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install JS test dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser integration tests
+        run: node scripts/run-browser-suites.mjs
+
+      - name: Upload browser suite summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-browser-suite-summary
+          path: artifacts/browser-suites/summary.json
+          if-no-files-found: warn
