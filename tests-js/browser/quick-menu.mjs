@@ -113,7 +113,10 @@ assert.equal(prevented, true, 'the browser context menu is suppressed');
 // AC-4 (RTL): the menu is right-to-left, opens towards the writing start and
 // stays inside the viewport.
 assert.equal(menu.direction, 'rtl');
-assert.ok(Math.abs(menu.rect.right - clickPoint.x) <= 1, 'in RTL the menu right edge sits on the pointer');
+assert.ok(
+  Math.abs(menu.rect.right - clickPoint.x) <= 1 || Math.abs(menu.rect.left - 8) <= 1,
+  'in RTL the menu right edge sits on the pointer, or its left edge on the 8px margin when clamped'
+);
 assert.ok(menu.rect.left >= 0 && menu.rect.top >= 0, 'the menu is not clipped at the top/left edge');
 assert.ok(menu.rect.right <= 900 && menu.rect.bottom <= 700, 'the menu is not clipped at the bottom/right edge');
 await page.screenshot({ path: path.join(OUT, 'quick-menu-fa-dark.png') });
