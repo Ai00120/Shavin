@@ -93,7 +93,7 @@ manifest = {
         "Hijri dates are observational and may differ by 1-2 days",
         "iCalendar support is a documented subset",
         "Reminders use tray balloon notifications while the app is running; OS-level scheduling and snooze actions are not implemented",
-        "Installer repair/rollback is a manual reinstall flow, not an automated transactional repair",
+        "Installer upgrade/repair/rollback is a staged rename transaction, but it has not been executed on Windows yet",
         "Holiday dataset for Iran is an unofficial compilation with no confirmed redistribution licence",
     ],
 }

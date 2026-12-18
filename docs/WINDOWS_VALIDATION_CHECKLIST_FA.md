@@ -28,10 +28,31 @@
 - [ ] Shortcut Start Menu ساخته می‌شود و **هیچ Desktop shortcut ساخته نمی‌شود**.
 - [ ] `Uninstall.exe` ساخته می‌شود.
 - [ ] رجیستری Uninstall entry درست است.
-- [ ] `install.log` در `%LOCALAPPDATA%\ShavinCalendar` کپی می‌شود.
+- [ ] `install.log` در پوشه نصب نوشته می‌شود و نصب‌کننده در `%LOCALAPPDATA%\ShavinCalendar` چیزی نمی‌نویسد.
 - [ ] نصب دوباره (repair/upgrade) داده را حفظ می‌کند.
-- [ ] نصب مجدد Setup روی نسخه موجود به‌عنوان repair دستی کار می‌کند.
-- [ ] نصب بی‌صدا `/S` کار می‌کند.
+- [ ] نصب بی‌صدا `/S` و `/LOG=` کار می‌کند.
+
+### ۱-الف. چرخه نصب/ارتقا/Repair/Rollback (P8-07) — Critical
+
+این بخش با هارنس خودکار اجرا می‌شود:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-InstallerScenarios.ps1 `
+  -SetupPath artifacts\installer\ShavinCalendar-4.0.0-preview.1-Setup.exe `
+  -PreviousSetupPath <setup نسخه قبلی>
+```
+
+- [ ] fresh install در مسیر غیرانگلیسی/فارسی و با کاربر استاندارد موفق است (AC-4).
+- [ ] هیچ Desktop shortcut ساخته نمی‌شود (AC-4).
+- [ ] ارتقا موفق است و hash درخت داده برابر می‌ماند.
+- [ ] ارتقای ناموفق (فایل قفل‌شده) نسخه قبلی را سالم نگه می‌دارد و کد خروج غیرصفر می‌دهد (AC-1).
+- [ ] swap نیمه‌کاره (`<InstallDir>.__previous` بدون پوشه نصب) در اجرای بعدی بازیابی می‌شود.
+- [ ] repair از Apps & features کار می‌کند و shortcut/رجیستری را برمی‌گرداند (AC-2).
+- [ ] `Setup.exe /repair` فایل گم‌شده را برمی‌گرداند (AC-2).
+- [ ] uninstall بی‌صدا داده را حفظ می‌کند و hash برابر است (AC-3).
+- [ ] نصب مجدد، داده حفظ‌شده را می‌بیند (AC-3).
+- [ ] نصب در `%LOCALAPPDATA%\ShavinCalendar` رد می‌شود و داده دست‌نخورده می‌ماند (AC-3).
+- [ ] وضعیت: **NOT RUN** تا اجرای هارنس روی VM تمیز Windows.
 
 ## ۲. اجرای اول — Critical
 

@@ -104,8 +104,8 @@
 | سقف ۵MB | پیاده‌شده | bridge 6MB |
 | Log sanitization | پیاده‌شده و تست‌شده | بدون محتوای تقویم |
 | CSP/allowlist/origin | پیاده‌شده | host-bridge test |
-| Installer per-user/WebView2/Start Menu/Startup/uninstall | ساخته‌شده | اجرا نشده Windows |
-| Repair/Rollback خودکار | **پیاده‌نشده** | نصب مجدد Setup به‌عنوان repair دستی |
+| Installer per-user/WebView2/Start Menu/Startup/uninstall | ساخته‌شده + تراکنشی (P8-07) | اجرا نشده Windows |
+| Repair/Rollback خودکار | پیاده‌شده (P8-07) | اجرای Windows انجام نشده |
 | Authenticode | **انجام نشده** | بدون certificate |
 | Windows CI build | workflow آماده | اجرا نشده در این محیط |
 | Portable ZIP | ساخته‌شده | اجرا نشده Windows |
@@ -114,4 +114,4 @@
 
 **آماده برای Preview:** بله، به‌عنوان `developer-preview-unsigned`.
 **گزارش میدانی:** کاربر نصب و اجرای موفق روی Windows را گزارش کرده؛ اما رفتار Dock/Hover، خوانایی ساعت، عمق تنظیمات، شخصی‌سازی و سرعت را ناکافی می‌داند. جزئیات: `AI_AUDIT_AND_IMPROVEMENT_BRIEF_FA.md`.
-**آماده Stable/Commercial:** خیر. Gates باقی‌مانده: اجرای واقعی Windows، نصب/ارتقا/حذف، DPI/چندمانیتور، Snooze/OS reminder، repair/rollback، code signing.
+**آماده Stable/Commercial:** خیر. Gates باقی‌مانده: اجرای واقعی Windows، تأیید Windows برای نصب/ارتقا/repair/rollback، DPI/چندمانیتور، Snooze/OS reminder، code signing.

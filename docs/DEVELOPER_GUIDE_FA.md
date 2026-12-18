@@ -85,6 +85,10 @@ dotnet publish src/ShavinCalendar.App \
 makensis installer/ShavinCalendar.nsi
 ```
 
+- تست قرارداد نصب‌کننده (Linux): `node --test tests-js/installer-contract.test.js` — اگر `makensis` نصب باشد کامپایل واقعی هم انجام می‌شود.
+- سناریوهای ویندوز (VM تمیز، کاربر استاندارد): `installer/tests/Invoke-InstallerScenarios.ps1`.
+- قرارداد کامل: `docs/INSTALLER_LIFECYCLE_FA.md`.
+
 خروجی: `artifacts/installer/ShavinCalendar-4.0.0-preview.1-Setup.exe`.
 
 ---

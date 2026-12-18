@@ -199,7 +199,11 @@ makensis installer/ShavinCalendar.nsi
 - فایل‌های واردشده: ۳۵۵ فایل (برنامه، Web، Runtime، docs، history، LICENSES، VERSION، bootstrapper).
 - WebView2 detection با رجیستری رسمی.
 - نصب per-user، بدون Admin.
-- Uninstaller با حفظ داده پیش‌فرض.
+- ارتقا تراکنشی: staging (`<InstallDir>.__stage`)، دو rename اتمیک، rollback و بازیابی پس از قطع ناگهانی (P8-07).
+- Repair دو سطح: `Uninstall.exe /repair` (Apps & features) و `Setup.exe /repair`.
+- Uninstaller با حفظ داده پیش‌فرض (hash درخت داده قبل/بعد در هارنس مقایسه می‌شود).
+- تست قرارداد: `node --test tests-js/installer-contract.test.js` — ۱۵ تست، شامل کامپایل واقعی با `makensis`.
+- هارنس سناریوهای ویندوز: `installer/tests/Invoke-InstallerScenarios.ps1` — **NOT RUN**.
 
 ### Portable
 
