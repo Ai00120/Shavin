@@ -6,6 +6,7 @@
 // The tray only renders and reports the gesture; `app.js` owns the state
 // machine, the persistence and the notification.
 import { h, byId } from './dom.js';
+import { canHostOverlay } from './overlay-fit.js';
 import {
   REMINDER_ACTION_LABEL_KEYS, REMINDER_SNOOZE_OPTIONS, REMINDER_SNOOZE_DEFAULT_MINUTES
 } from '../core/reminders.js';
@@ -21,10 +22,19 @@ const ACTION_CLASS = {
 /**
  * Creates the tray controller.  `show` is idempotent per reminder key, so a
  * repeated poll cannot stack two cards for the same delivery.
+ *
+ * A card is a body-level element inside the current native window, so a
+ * reminder that fires while the window is the dock orb waits in `pending` and
+ * `flush` renders it once a surface with room is active (UI-01).
  */
 export function createReminderTray({ t, onAction }) {
   const root = byId('reminderTray');
   const cards = new Map();
+  const pending = [];
+
+  function canShow() {
+    return canHostOverlay({ width: window.innerWidth, height: window.innerHeight });
+  }
 
   function syncVisibility() {
     if (!root) return;
@@ -42,7 +52,11 @@ export function createReminderTray({ t, onAction }) {
   }
 
   function show(item) {
-    if (!root || !item?.key || cards.has(item.key)) return null;
+    if (!root || !item?.key || cards.has(item.key) || pending.some((entry) => entry.key === item.key)) return null;
+    if (!canShow()) {
+      pending.push(item);
+      return null;
+    }
     const snoozeSelect = h('select', {
       class: 'reminder-snooze',
       'data-role': 'snooze-minutes',
@@ -84,6 +98,8 @@ export function createReminderTray({ t, onAction }) {
   }
 
   function remove(key) {
+    const index = pending.findIndex((entry) => entry.key === key);
+    if (index >= 0) pending.splice(index, 1);
     const card = cards.get(key);
     if (!card) return false;
     card.remove();
@@ -93,9 +109,20 @@ export function createReminderTray({ t, onAction }) {
   }
 
   function clear() {
+    pending.length = 0;
     for (const card of cards.values()) card.remove();
     cards.clear();
     syncVisibility();
+  }
+
+  // Renders the deferred cards once the window can hold them; a card that is
+  // still not showable stays queued for the next surface change.
+  function flush() {
+    if (!root || pending.length === 0 || !canShow()) return 0;
+    const items = pending.splice(0, pending.length);
+    let shown = 0;
+    for (const item of items) if (show(item)) shown += 1;
+    return shown;
   }
 
   return {
@@ -103,7 +130,9 @@ export function createReminderTray({ t, onAction }) {
     show,
     remove,
     clear,
-    has: (key) => cards.has(key),
+    flush,
+    has: (key) => cards.has(key) || pending.some((entry) => entry.key === key),
+    pendingCount: () => pending.length,
     keys: () => [...cards.keys()],
     size: () => cards.size
   };
