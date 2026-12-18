@@ -1,0 +1,6 @@
+{
+  "declaredAt": "2026-12-18",
+  "declaredBy": "release owner (P8-08 QA pass)",
+  "note": "Open defects that block a release. Only P0/P1 entries are read; an entry is waived only when acceptedBy names the product owner. Missing evidence is not a defect and lives in the gate matrix (docs/RELEASE_QA_GATES_FA.md), not here.",
+  "blockers": []
+}

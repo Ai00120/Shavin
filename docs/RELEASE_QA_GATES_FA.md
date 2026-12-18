@@ -1,0 +1,213 @@
+# دروازه‌های انتشار، بسته شواهد و وضعیت Preview/RC/Stable — Shavin Calendar 4.0 (P8-08)
+
+> **وضعیت این snapshot:** `developer-preview-unsigned`
+> **Stable: BLOCKED**
+> تاریخ اجرا: ۲۰۲۶-۱۲-۱۸ · commit مبنا: `a561818` · محیط: Linux x86_64 (بدون Windows، بدون .NET SDK، بدون گواهی امضا)
+> گزارش ماشین‌خوان: `docs/evidence/release-gate.json` (تولیدی، gitignore شده، در CI به‌عنوان artifact بارگذاری می‌شود)
+
+این سند «منبع حقیقت» وضعیت انتشار است. هر ادعای وضعیت باید به یک دروازه در
+`src/ShavinCalendar.App/Web/js/core/release-gate.js` و یک شاهد قابل مشاهده نگاشت شود.
+هیچ دروازه‌ای بدون شاهد `pass` نمی‌شود و هیچ برچسبی به‌صورت دستی بالاتر از نتیجه‌ی
+دروازه‌ها نوشته نمی‌شود: `scripts/release-gate.mjs` برچسب `VERSION.txt` و
+`docs/RELEASE_MANIFEST.json` را با نتیجه‌ی محاسبه‌شده مقایسه می‌کند و ناسازگاری را
+خطا می‌داند.
+
+---
+
+## ۱. هدف و دامنه
+
+P8-08 فقط یک کار دارد: اجرای همه‌ی دروازه‌های انتشار و صدور بسته‌ی شواهد و وضعیت
+صادقانه‌ی Preview/RC/Stable. این کار **قابلیت جدید نمی‌سازد**، schema را تغییر
+نمی‌دهد (`schemaVersion` همان ۴ است) و هیچ مسیر داده‌ی کاربر را بازنویسی نمی‌کند.
+
+خروجی‌های قابل مشاهده:
+
+1. ماتریس دروازه‌ها با وضعیت واقعی (همین سند).
+2. جمع‌آور ماشین‌خوان شواهد (`scripts/release-gate.mjs`) و ارزیاب خالص
+   (`js/core/release-gate.js`).
+3. قالب ثبت شواهد ویندوز (`docs/evidence/windows/README_FA.md` و `TEMPLATE.json`).
+4. بررسی checksum از artifact واقعی در workflow بسته‌بندی
+   (`.github/workflows/release-windows.yml`).
+
+---
+
+## ۲. آنچه در این محیط واقعاً اجرا شد
+
+| آزمون | فرمان | نتیجه | شاهد |
+|---|---|---|---|
+| JS unit | `node --test tests-js/*.test.js` | ۸۸۰ تست: ۸۷۹ pass، ۱ skip، ۰ fail (۲۶ تست از همین تغییر) | خروجی همین اجرا؛ لاگ تعهدشده `docs/evidence/js-tests.log` مربوط به اجرای قدیمی‌تر است |
+| .NET Core | `dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj` | **NOT RUN** — .NET SDK در این محیط نصب نیست (`dotnet: command not found`) | — |
+| Browser integration (Chromium) | `node tests-js/browser/*.mjs` (۴۳ سوئیت) | ۴۱ pass، ۲ fail از قبل موجود | بخش ۲-۱ |
+| Host bridge | `node tests-js/browser/host-bridge.mjs` | pass | خروجی همین اجرا |
+| Syntax check | `npm run check` | pass (exit 0) | خروجی ترمینال |
+| Release gate | `node scripts/release-gate.mjs` | `developer-preview-unsigned` | `docs/evidence/release-gate.json` |
+| Windows runtime (WPF/WebView2) | — | **NOT RUN** | `docs/evidence/windows/README_FA.md` |
+| Windows installer | `installer/tests/Invoke-InstallerScenarios.ps1` | **NOT RUN** | `docs/INSTALLER_LIFECYCLE_FA.md` |
+| Authenticode | — | **NOT RUN** — گواهی موجود نیست | `docs/SIGNING_FA.md` |
+
+### ۲-۱. شکست‌های از قبل موجود (نه ناشی از این تغییر)
+
+دو سوئیت مرورگر روی این میزبان Linux/headless شکست می‌خورند و همان شکست روی یک
+worktree تمیز از `HEAD` (`a561818`) بدون هیچ تغییری بازتولید شد:
+
+| سوئیت | خطا | وضعیت |
+|---|---|---|
+| `tests-js/browser/integration.mjs` | `assert.ok(await page.locator('.timed-event').count() >= 1)` در نمای هفته | پیش از این تغییر هم fail |
+| `tests-js/browser/quick-menu.mjs` | «in RTL the menu right edge sits on the pointer» | پیش از این تغییر هم fail |
+
+این دو مورد P0/P1 طبقه‌بندی نشده‌اند چون روی پلتفرم ادعاشده (Windows) بررسی
+نشده‌اند؛ اما پیش از RC باید در nightly ویندوزی دوباره اجرا و نتیجه ثبت شود.
+دلیل ریشه‌ای دقیق (اختلاف رندر headless یا drift تست پس از تغییر day-timeline)
+در این وظیفه بررسی نشد و خارج از دامنه است.
+
+نکته‌ی مهم برای دروازه: در checkout تمیز `automated-suites` = `not-run` است چون
+`docs/evidence/suites.json` تعهد نشده. اگر همان فایل با شواهد واقعی همین اجرا
+تولید شود، وضعیت این دروازه `fail` می‌شود (چون `browserIntegration` شکست خورده
+است) — و همین، تصویر صادقانه‌ی محیط فعلی است.
+
+---
+
+## ۳. ماتریس دروازه‌ها
+
+| # | دروازه (`id`) | نیازمندی | سطح | وضعیت واقعی | چرا |
+|---|---|---|---|---|---|
+| ۱ | `automated-suites` | REL-02 | release | not-run | `docs/evidence/suites.json` در این checkout نیست (شواهد سوئیت باید روی همان commit تولید شود) |
+| ۲ | `windows-runtime` | REL-02 | release | not-run | هیچ رکورد شواهد ویندوزی برای `runtime`/`dpi`/`multi-monitor`/`reminders` وجود ندارد |
+| ۳ | `windows-installer` | REL-01 | release | not-run | چرخه‌ی نصب/ارتقا/repair/rollback روی Windows اجرا نشده |
+| ۴ | `artifacts-checksums` | REL-02 | release | fail | manifest سه artifact را اعلام می‌کند اما هیچ‌کدام در این checkout موجود نیست؛ hash قابل verify نیست |
+| ۵ | `open-blockers` | GOV-02 | release | pass | `docs/RELEASE_BLOCKERS.json` خالی است (هیچ P0/P1 باز اعلام‌نشده) |
+| ۶ | `windows-accessibility` | A11Y-01 | stable | not-run | NVDA/Narrator و high contrast ویندوز اجرا نشده |
+| ۷ | `windows-backup-restore` | DAT-01 | stable | not-run | backup/restore واقعی روی Windows اجرا نشده |
+| ۸ | `windows-performance` | PERF-01 | stable | not-run | پروفایل WPF/WebView2 روی Windows اجرا نشده |
+| ۹ | `signing` | R-18 | stable | not-run | گواهی Code Signing موجود نیست؛ بسته unsigned است |
+| ۱۰ | `holiday-licence` | HOL-01 | stable | partial | `ir-official` و `un-observances` هر دو `licenseStatus: unconfirmed` هستند (R-15) |
+
+قاعده‌ی محاسبه‌ی وضعیت:
+
+- `stable` فقط وقتی که **هر ده** دروازه `pass` باشد.
+- `release-candidate` وقتی که همه‌ی دروازه‌های سطح `release` پاس شوند (یعنی Windows QA،
+  نصب‌کننده، checksum و نبود P0/P1) اما امضا یا مجوز holiday باز باشد — همان چیزی که
+  ADR-012 «unsigned RC» می‌نامد.
+- در غیر این صورت `developer-preview`. برچسب `-unsigned` تا زمانی که امضای
+  **تأییدشده** وجود ندارد به وضعیت می‌چسبد.
+
+---
+
+## ۴. نقشه‌ی معیارهای پذیرش
+
+| معیار | وضعیت | شاهد |
+|---|---|---|
+| AC-1 — هیچ P0/P1 باز نمانده یا با پذیرش مالک محصول ثبت شده | PASS | `docs/RELEASE_BLOCKERS.json` با `blockers: []` و `declaredAt`؛ دروازه‌ی `open-blockers` = pass |
+| AC-2 — WPF/WebView2، DPI/چندمانیتوره، یادآورها و installer روی Windowsهای اعلام‌شده تست و شاهد ضمیمه شده | BLOCKED | هیچ رکورد شواهد ویندوزی موجود نیست؛ `docs/evidence/windows/README_FA.md` صریحاً NOT RUN است |
+| AC-3 — checksumها از artifact واقعی تولید و verify شده‌اند | PARTIAL | سازوکار verify پیاده و تست شده است (و در workflow بسته‌بندی اجرا می‌شود) اما در این checkout artifactی وجود ندارد، پس hash فعلی manifest قابل بازتولید نیست |
+| AC-4 — برچسب امضا و وضعیت انتشار صادقانه است؛ محدودیت‌ها صریح فهرست شده‌اند | PASS | `VERSION.txt` و manifest و نتیجه‌ی دروازه‌ها هر سه `developer-preview-unsigned`؛ محدودیت‌ها در `docs/KNOWN_LIMITATIONS_FA.md` و همین سند |
+
+---
+
+## ۵. بسته‌ی شواهد
+
+### ۵-۱. ساختار
+
+```text
+docs/evidence/
+  windows/                ← شواهد اجرای واقعی Windows (اکنون خالی = NOT RUN)
+    README_FA.md          ← قاعده‌ی پذیرش و قالب
+    TEMPLATE.json         ← قالب رکورد (مقادیر نمونه عمداً نامعتبرند)
+  release-gate.json       ← گزارش تولیدی (gitignore شده؛ CI آپلود می‌کند)
+  suites.json             ← نتیجه‌ی سوئیت‌ها برای همان commit (تولیدی، gitignore شده)
+  *.log                   ← لاگ‌های تاریخی اجراهای قبلی
+```
+
+### ۵-۲. قالب رکورد شاهد
+
+هر رکورد باید `os`، `build`، `architecture`، `webView2`، `dpiScales`، `scenario`،
+`result`، `evidence`، `testedAt` و `commit` را داشته باشد. رکورد ناقص یا رکوردی که
+فایل شاهدش در مخزن نیست دور ریخته می‌شود و هیچ دروازه‌ای را پاس نمی‌کند. جزئیات در
+`docs/evidence/windows/README_FA.md`.
+
+### ۵-۳. اجرا
+
+```bash
+node scripts/release-gate.mjs            # گزارش انسانی + نوشتن docs/evidence/release-gate.json
+node scripts/release-gate.mjs --json     # خروجی ماشین‌خوان
+node scripts/release-gate.mjs --strict   # چک بسته‌بندی: artifact گم‌شده یا hash ناهمخوان = خروج ۱
+```
+
+`--strict` در `.github/workflows/release-windows.yml` بلافاصله پس از ساخت manifest
+اجرا می‌شود، بنابراین یک بسته‌ی ناهمخوان دیگر نمی‌تواند منتشر شود.
+
+---
+
+## ۶. شکاف‌ها و علت ریشه‌ای
+
+| شکاف | علت ریشه‌ای | اثر |
+|---|---|---|
+| هیچ شاهد Windows | محیط ساخت و اجرا Linux است؛ WPF/WebView2 و NSIS فقط روی Windows اجرا می‌شوند | AC-2 و دروازه‌های ۲،۳،۶،۷،۸ باز می‌مانند |
+| hash قابل verify نیست | `artifacts/` و `dist/` در مخزن نیستند و در این محیط قابل ساخت نیستند (بدون .NET SDK و makensis) | AC-3 فقط با اجرای workflow بسته‌بندی کامل می‌شود |
+| امضا ندارد | گواهی Code Signing در دسترس نیست (R-18) | `signing` باز می‌ماند؛ انتشار unsigned می‌ماند |
+| مجوز holiday تأیید نشده | منبع `time.ir` و صفحات UN مجوز بازتوزیع رسمی ندارند (R-15) | `holiday-licence` = partial |
+| شواهد سوئیت به commit گره خورده | نتیجه‌ی تست برای commit دیگر شاهد این build نیست | `automated-suites` تا اجرای مجدد روی همان commit باز می‌ماند |
+
+---
+
+## ۷. تناقض‌های اسنادی مشاهده‌شده
+
+1. **نسخه‌ی schema:** متن پرامپت P8-08 از «schema v3» حرف می‌زند، اما سورس
+   (`storage.js` → `SCHEMA_VERSION = 4`) و `AGENTS.md` و ADR-014 روی v4 هستند.
+   این سند v4 را مبنا گرفته و هیچ مهاجرت یا تغییر schema انجام نداده است.
+2. **hashهای manifest:** `docs/RELEASE_MANIFEST.json` سه artifact با SHA-256 دارد
+   (ساخت ۲۰۲۶-۱۲-۱۳/۱۴) اما خود artifactها در مخزن نیستند. این hashها **تاریخی**
+   هستند و در این checkout قابل verify نیستند؛ دروازه‌ها آن‌ها را تأییدنشده می‌دانند.
+3. **`testSummary` ثابت در manifest:** `scripts/make_manifest.py` اعداد تست را
+   hard-code می‌کند (`69/69`, `23/23`) در حالی که suite فعلی بزرگ‌تر است. این سند
+   عدد واقعی اجرای جاری را گزارش می‌کند و آن فیلد را شاهد نمی‌داند.
+4. **CI بسته‌بندی و شواهد سوئیت:** job `validate` در workflow بسته‌بندی همان سوئیت
+   nightly را اجرا می‌کند اما فایل `suites.json` بین jobها منتقل نمی‌شود، بنابراین
+   دروازه‌ی `automated-suites` در بسته‌بندی `not-run` است. گیت واقعی، موفقیت همان job
+   است؛ این محدودیت صریحاً ثبت می‌شود تا به‌اشتباه «pass» خوانده نشود.
+5. **لاگ‌های تعهدشده‌ی `docs/evidence/*.log`** مربوط به اجرای ۲۰۲۶-۱۲-۱۳ هستند و
+   تعداد تست آن‌ها با suite فعلی نمی‌خواند (مثلاً `js-tests.log` عدد ۵۶۰ را نشان
+   می‌دهد در حالی که suite فعلی ۸۸۰ تست دارد). این سند به آن‌ها به‌عنوان شاهد اجرای
+   جاری استناد نمی‌کند؛ شاهد جاری خروجی همین PR و `docs/evidence/suites.json` است
+   که در هر commit دوباره تولید می‌شود.
+
+---
+
+## ۸. شرط رسیدن به RC و Stable
+
+برای RC (unsigned مجاز، طبق ADR-012):
+
+1. `docs/evidence/windows/` با رکوردهای `runtime`، `dpi`، `multi-monitor`،
+   `reminders` و `installer` برای **هر دو** Windows 10 و Windows 11 پر شود.
+2. `bash scripts/test-all.sh` روی همان commit اجرا و `docs/evidence/suites.json`
+   تولید شود.
+3. `node scripts/release-gate.mjs --strict` روی artifactهای واقعی پاس شود.
+
+برای Stable، علاوه بر موارد بالا:
+
+4. رکوردهای `accessibility`، `backup-restore` و `performance` برای هر دو نسخه.
+5. امضای Authenticode تأییدشده و به‌روزرسانی هم‌زمان `VERSION.txt`،
+   `docs/RELEASE_MANIFEST.json` و `signature` در manifest (دروازه ناسازگاری را می‌گیرد).
+6. تأیید مجوز بازتوزیع datasetهای holiday یا برچسب صریح partial/unofficial برای آن‌ها.
+
+---
+
+## ۹. ریسک‌های باقی‌مانده
+
+- **R-15 (بالا):** مجوز holiday ایران تأیید نشده؛ UI و manifest آن را partial/unofficial
+  نشان می‌دهند و Stable بدون تأیید مجوز اعلام نمی‌شود.
+- **R-18 (بالا برای انتشار عمومی):** بدون گواهی، SmartScreen هشدار می‌دهد؛ بسته
+  unsigned می‌ماند.
+- **R-11 / PERF-01:** بودجه‌ی عملکرد فقط روی Chromium اندازه‌گیری شده؛ پروفایل
+  WPF/WebView2 روی Windows اجرا نشده است.
+- **شکست‌های مرورگر از قبل موجود:** دو سوئیت در بخش ۲-۱ تا اجرای nightly ویندوزی
+  به‌عنوان ریسک باز باقی می‌مانند.
+
+---
+
+## ۱۰. تأییدها
+
+- هیچ قابلیت، تنظیم، فیلد داده یا مسیر شبکه‌ای در این تغییر اضافه نشده است.
+- `schemaVersion` تغییر نکرده و هیچ مهاجرتی اجرا نمی‌شود.
+- `docs/history/` و `handoff/` دست‌نخورده‌اند.
+- هیچ ادعای اجرای Windows، نصب‌کننده یا امضا در این سند ثبت نشده است.

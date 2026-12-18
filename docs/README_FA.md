@@ -162,6 +162,7 @@ Get-FileHash .\Portable\ShavinCalendar-Portable-win-x64.zip -Algorithm SHA256
 - `THREAT_MODEL_FA.md` — مدل تهدید، سطح حمله، کنترل‌ها و ریسک‌های باقی‌مانده
 - `TEST_REPORT_FA.md` — گزارش تست با شواهد
 - `WINDOWS_VALIDATION_CHECKLIST_FA.md` — چک‌لیست اجرای ویندوز
+- `RELEASE_QA_GATES_FA.md` — دروازه‌های انتشار، بسته‌ی شواهد و وضعیت Preview/RC/Stable
 - `AI_AUDIT_AND_IMPROVEMENT_BRIEF_FA.md` — سند انتقال به AI برای ممیزی و بهبود UX/عملکرد
 - `KNOWN_LIMITATIONS_FA.md` — محدودیت‌های شناخته‌شده
 - `RELEASE_NOTES_FA.md` — یادداشت انتشار

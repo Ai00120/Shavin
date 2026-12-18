@@ -74,6 +74,14 @@ jobs:
       - name: Release manifest
         run: python scripts/make_manifest.py
 
+      - name: Release gate (checksums from the built artifacts)
+        # --strict fails the job when a declared artifact is missing or its
+        # SHA-256 disagrees with SHA256SUMS.txt, or when a release label no
+        # longer matches the evaluated status.  The report is uploaded below and
+        # the printed status is the honest one for this commit: packaging alone
+        # never turns a build into Stable (P8-08).
+        run: node scripts/release-gate.mjs --strict
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:

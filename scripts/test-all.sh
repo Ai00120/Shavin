@@ -118,6 +118,63 @@ cp -f evidence/screenshots/*.png docs/screenshots/ 2>/dev/null || true
 
 echo
 echo "JS=$JS DOTNET=$DOTNET BROWSER=$BROWSER EDIT=$EDIT HOST=$HOST HANDSHAKE=$HANDSHAKE SHUTDOWN=$SHUTDOWN PREFERENCES=$PREFERENCES DOCK=$DOCK APPEARANCE=$APPEARANCE SETTINGSPREVIEW=$SETTINGSPREVIEW PROFILES=$PROFILES HOVER=$HOVER DISMISS=$DISMISS DRAG=$DRAG QUICKMENU=$QUICKMENU NOWNEXT=$NOWNEXT DAYTIMELINE=$DAYTIMELINE CAPACITY=$CAPACITY COMPANION=$COMPANION TRADING=$TRADING INBOX=$INBOX INBOXCONVERT=$INBOXCONVERT CAPTURE=$CAPTURE REVIEW=$REVIEW ACTIVITY=$ACTIVITY TASK=$TASK TASKGRAPH=$TASKGRAPH ATTACH=$ATTACH REMINDERS=$REMINDERS REMINDERSCHEDULER=$REMINDERSCHEDULER HOLIDAYS=$HOLIDAYS FOCUS=$FOCUS ACCESSIBILITY=$ACCESSIBILITY DAYREVIEW=$DAYREVIEW TRADES=$TRADES TRADEOUTCOME=$TRADEOUTCOME RULES=$RULES TRADEREPORT=$TRADEREPORT TRADEINTERCHANGE=$TRADEINTERCHANGE SEARCH=$SEARCH REPORTS=$REPORTS ICS=$ICS BACKUPHEALTH=$BACKUPHEALTH PERFPROFILE=$PERFPROFILE"
+echo "== release gate suite evidence =="
+python3 - "$JS" "$DOTNET" "$BROWSER" "$HOST" "$(git rev-parse HEAD 2>/dev/null || true)" <<'PY'
+import json, os, re, sys
+from datetime import datetime, timezone
+
+js, dotnet, browser, host, commit = sys.argv[1:6]
+
+def read(name):
+    try:
+        with open(os.path.join('docs', 'evidence', name), encoding='utf-8', errors='replace') as handle:
+            return handle.read()
+    except OSError:
+        return ''
+
+def node_counts(text):
+    def value(key):
+        match = re.search(r'^\u2139 ' + key + r' (\d+)$', text, re.M)
+        return int(match.group(1)) if match else None
+    return {'passed': value('pass'), 'failed': value('fail'), 'skipped': value('skipped')}
+
+def dotnet_counts(text):
+    match = re.search(r'Failed:\s*(\d+),\s*Passed:\s*(\d+),\s*Skipped:\s*(\d+)', text)
+    if not match:
+        return {}
+    return {'failed': int(match.group(1)), 'passed': int(match.group(2)), 'skipped': int(match.group(3))}
+
+def entry(code, counts, command):
+    # A missing tool (127) or an unknown exit leaves the suite not-run; its log
+    # is stale from an earlier run, so no counts are attached to it.
+    if not code.isdigit() or int(code) == 127:
+        return {'status': 'not-run', 'exitCode': int(code) if code.isdigit() else None, 'command': command}
+    data = {'status': 'pass' if int(code) == 0 else 'fail', 'exitCode': int(code), 'command': command}
+    data.update({key: value for key, value in counts.items() if value is not None})
+    return data
+
+report = {
+    'generatedAt': datetime.now(timezone.utc).isoformat(),
+    'commit': commit or None,
+    'environment': {
+        'os': ' '.join(part for part in (os.uname().sysname, os.uname().machine) if part),
+        'node': os.popen('node --version').read().strip() or None,
+        'dotnet': os.popen('dotnet --version 2>/dev/null').read().strip() or None,
+        'windowsRuntime': False,
+    },
+    'suites': {
+        'javascriptUnit': entry(js, node_counts(read('js-tests.log')), 'node --test tests-js/*.test.js'),
+        'dotnetCore': entry(dotnet, dotnet_counts(read('dotnet-tests.log')), 'dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj'),
+        'browserIntegration': entry(browser, {}, 'node tests-js/browser/integration.mjs'),
+        'hostBridge': entry(host, {}, 'node tests-js/browser/host-bridge.mjs'),
+    },
+}
+os.makedirs(os.path.join('docs', 'evidence'), exist_ok=True)
+with open(os.path.join('docs', 'evidence', 'suites.json'), 'w', encoding='utf-8') as handle:
+    json.dump(report, handle, ensure_ascii=False, indent=2)
+    handle.write('\n')
+print(json.dumps({key: value['status'] for key, value in report['suites'].items()}))
+PY
 if [ "$JS" -ne 0 ] || [ "$DOTNET" -ne 0 ] || [ "$BROWSER" -ne 0 ] || [ "$EDIT" -ne 0 ] || [ "$HOST" -ne 0 ] || [ "$HANDSHAKE" -ne 0 ] || [ "$SHUTDOWN" -ne 0 ] || [ "$PREFERENCES" -ne 0 ] || [ "$DOCK" -ne 0 ] || [ "$APPEARANCE" -ne 0 ] || [ "$SETTINGSPREVIEW" -ne 0 ] || [ "$PROFILES" -ne 0 ] || [ "$HOVER" -ne 0 ] || [ "$DISMISS" -ne 0 ] || [ "$DRAG" -ne 0 ] || [ "$QUICKMENU" -ne 0 ] || [ "$NOWNEXT" -ne 0 ] || [ "$DAYTIMELINE" -ne 0 ] || [ "$CAPACITY" -ne 0 ] || [ "$COMPANION" -ne 0 ] || [ "$TRADING" -ne 0 ] || [ "$INBOX" -ne 0 ] || [ "$INBOXCONVERT" -ne 0 ] || [ "$CAPTURE" -ne 0 ] || [ "$REVIEW" -ne 0 ] || [ "$ACTIVITY" -ne 0 ] || [ "$TASK" -ne 0 ] || [ "$TASKGRAPH" -ne 0 ] || [ "$ATTACH" -ne 0 ] || [ "$REMINDERS" -ne 0 ] || [ "$REMINDERSCHEDULER" -ne 0 ] || [ "$HOLIDAYS" -ne 0 ] || [ "$FOCUS" -ne 0 ] || [ "$ACCESSIBILITY" -ne 0 ] || [ "$DAYREVIEW" -ne 0 ] || [ "$TRADES" -ne 0 ] || [ "$TRADEOUTCOME" -ne 0 ] || [ "$RULES" -ne 0 ] || [ "$TRADEREPORT" -ne 0 ] || [ "$TRADEINTERCHANGE" -ne 0 ] || [ "$SEARCH" -ne 0 ] || [ "$REPORTS" -ne 0 ] || [ "$ICS" -ne 0 ] || [ "$BACKUPHEALTH" -ne 0 ] || [ "$PERFPROFILE" -ne 0 ]; then
   echo "One or more automated suites failed."
   exit 1
