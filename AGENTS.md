@@ -16,35 +16,49 @@ python3 scripts/make_manifest.py --final
 ```
 
 ## CI tiers
-- PR (`.github/workflows/pr-validation.yml`, job `build` is the required check):
-  restore solution once, build `--no-restore`, `dotnet test --no-restore`,
-  `node --test tests-js/*.test.js`, `npm run check`. The `check` script is
-  `scripts/check-syntax.mjs`, which discovers every `*.js`/`*.mjs` under
-  `src/ShavinCalendar.App/Web/js`, `scripts/` and `tests-js/browser` and runs
-  `node --check` on each, failing with the offending path, so a new module is
-  covered without editing a list. A second job `browser` (ubuntu-24.04,
-  15 min; pinned because Playwright 1.56 does not support the 26.04 image
-  behind `ubuntu-latest`) runs `npm ci`, installs Playwright Chromium and runs
-  `node scripts/run-browser-suites.mjs`; it is a separate check context, so
-  branch protection can require it without touching `build`. The `build` job
-  itself still has no npm ci, no Chromium, no publish, no NSIS, no artifacts.
-  The workflow runs once per head commit (`opened`,
-  `synchronize`); `ready_for_review`/`reopened` are not triggers on purpose,
-  because a second run for an unchanged commit makes the concurrency group
-  cancel one of the two and GitHub keeps the cancelled `build` check on that
-  commit. Re-run the current run of a commit, never a superseded one.
+- PR (`.github/workflows/pr-validation.yml`) runs once per head commit
+  (`opened`, `synchronize`), one concurrency group per PR number with
+  `cancel-in-progress: true`. `ready_for_review`/`reopened` are not triggers on
+  purpose, because a second run for an unchanged commit makes the group cancel
+  one of the two and GitHub keeps the cancelled `build` check on that commit.
+  Re-run the current run of a commit, never a superseded one. Two jobs:
+  - `build` (`windows-latest`, 15 min) is the required status check and keeps
+    that name for branch protection: restore the solution once, build the app
+    `-c Release --no-restore`, `dotnet test` the Core test project
+    `--no-restore`, `node --test tests-js/*.test.js`, then `npm run check`.
+    `check` is `scripts/check-syntax.mjs`, which discovers every `*.js`/`*.mjs`
+    under `src/ShavinCalendar.App/Web/js`, `scripts/` and `tests-js/browser` and
+    runs `node --check` on each, failing with the offending path, so a new
+    module is covered without editing a list. This job has no npm ci, no
+    Chromium, no publish, no NSIS and no artifacts.
+  - `browser` (`ubuntu-24.04`, 15 min; pinned because Playwright 1.56 does not
+    support the 26.04 image behind `ubuntu-latest`) runs `npm ci`,
+    `npx playwright install --with-deps chromium` and
+    `node scripts/run-browser-suites.mjs`, then uploads
+    `artifacts/browser-suites/summary.json` as `pr-browser-suite-summary` with
+    `if: always()`. It is a separate check context, so branch protection can
+    require it without touching `build`.
 - `push` to main runs nothing; nightly covers main.
-- Heavy tier (`.github/workflows/nightly-validation.yml`, cron + manual +
-  `workflow_call`) adds npm ci, Playwright Chromium and
+- Heavy tier (`.github/workflows/nightly-validation.yml`, cron `0 2 * * *` +
+  `workflow_dispatch` + `workflow_call`): one `full-validation` job on
+  `windows-latest` (60 min) re-runs the whole PR set (restore, build, .NET
+  tests, `npm ci`, Playwright Chromium, `node --test tests-js/*.test.js`,
+  `npm run check`) and then the browser suites through
   `node scripts/run-browser-suites.mjs` (`npm run test:browser:all`). The runner
   starts its own static server on 127.0.0.1:8099, discovers every
   `tests-js/browser/*.mjs`, keeps going after a failure, prints a pass/fail
   table and exits non-zero on any failure. It writes
-  `artifacts/browser-suites/summary.json`, uploaded by the job with
-  `if: always()`.
-- Packaging tier (`.github/workflows/release-windows.yml`, tags `v*` or manual)
-  calls the heavy tier, then publishes, builds the NSIS installer, portable
-  ZIP, manifest, and uploads artifacts.
+  `artifacts/browser-suites/summary.json`, uploaded by the job as
+  `browser-suite-summary` with `if: always()`.
+- Packaging tier (`.github/workflows/release-windows.yml`, tags `v*` or manual,
+  concurrency group per ref without cancel) has a `validate` job that calls the
+  heavy tier (`uses: ./.github/workflows/nightly-validation.yml`) and a
+  `package` job (`windows-latest`, 60 min, `needs: validate`) that restores the
+  win-x64 graph, publishes self-contained, installs NSIS with Chocolatey, builds
+  the installer, writes the portable ZIP and the manifest, runs
+  `node scripts/release-gate.mjs --strict` and uploads the installer, portable
+  ZIP, publish tree, `docs/evidence/`, `docs/screenshots/`, `SHA256SUMS.txt` and
+  `docs/RELEASE_MANIFEST.json`.
 
 - Schema v4 (P8-02 / DAT-02, DAT-04, DAT-09, ADR-014) is the current document
   contract: `SCHEMA_VERSION` is 4, `inbox`/`trades`/`focus` are explicit sections
@@ -107,9 +121,9 @@ python3 scripts/make_manifest.py --final
   Guarded by `tests-js/appearance.test.js` and `tests-js/browser/appearance.mjs`;
   docs live in `docs/APPEARANCE_FA.md`.
 - Profiles and presets (P7-02) are additive preference keys: `preferences.profiles`
-  (saved looks, max 20) and `preferences.activeProfileId`, so `schemaVersion`
-  stays 3 and no migration runs. `js/core/profiles.js` is pure, imports only
-  `appearance.js` (never `storage.js`) and owns the allow-list
+  (saved looks, max 20) and `preferences.activeProfileId`, so the change is
+  additive within schema v4 (no migration). `js/core/profiles.js` is pure,
+  imports only `appearance.js` (never `storage.js`) and owns the allow-list
   (`theme`, `accent`, `fontFamily`, `textSize`, `density`, `popupSize`,
   `windowOpacity`, `dockSize`, `weekNumbers`): language, time zone,
   accessibility (`reducedMotion`), pointer/timing (`hover*`, `dockSnapDistance`)
@@ -136,8 +150,8 @@ python3 scripts/make_manifest.py --final
   `APPEARANCE_RESET_KEYS` in `appearance.js` is the confirmed scoped reset
   (`accent`, `fontFamily`, `textSize`, `density`, `dockSize`, `popupSize`,
   `windowOpacity`) and never reaches language, time zone, theme, week numbers,
-  pointer timing or a user list; reset all keeps its own confirmation. No
-  schema change (`schemaVersion` stays 3) and no migration. Guarded by
+  pointer timing or a user list; reset all keeps its own confirmation.
+  Additive within schema v4 (no migration). Guarded by
   `tests-js/settings-preview.test.js` and
   `tests-js/browser/settings-preview.mjs`; docs live in
   `docs/SETTINGS_PREVIEW_FA.md`.
@@ -225,7 +239,7 @@ python3 scripts/make_manifest.py --final
   `continuesAfter` bands; `buildDayTimeline` accepts the optional `sessions`
   input and returns `sessionBands`, while `views.js` draws them as a
   non-interactive overlay under the events plus one "sessions today" chip per
-  session. DST keeps the wall clock, so a 09:30–16:00 window stays 390 real
+  session. DST keeps the wall clock, so a 09:30–16:00 window keeps its 390 real
   minutes and an overnight window is 7/9 hours on a transition night. No price,
   signal or recommendation field exists anywhere (ADR-010), and the page never
   writes. Guarded by `tests-js/trading-sessions.test.js`,
@@ -303,8 +317,8 @@ python3 scripts/make_manifest.py --final
   `bufferMinutes`, default 08:00–18:00, 0, 0), normalised per key with no schema
   change. Guarded by `tests-js/day-capacity.test.js` and
   `tests-js/browser/day-capacity.mjs`; docs live in `docs/DAY_CAPACITY_FA.md`.
-- The task lifecycle is additive inside schema v3 (ADR-006): `status`
-  (`todo`/`in_progress`/`done`/`cancelled`) with the explicit
+- The task lifecycle is additive within schema v4 (no migration, ADR-006):
+  `status` (`todo`/`in_progress`/`done`/`cancelled`) with the explicit
   `TASK_STATUS_TRANSITIONS` table in `model.js`, `estimateMinutes`, `nextAction`
   and `links` (`event`/`note` references, never copies) live on the existing
   task, while `done` is only a derived mirror of `status === 'done'` for older
@@ -317,10 +331,11 @@ python3 scripts/make_manifest.py --final
   day timeline or reminders. Guarded by `tests-js/task-lifecycle.test.js`,
   `tests-js/browser/task-lifecycle.mjs` and the Core validator/store tests; docs
   live in `docs/TASK_LIFECYCLE_FA.md`.
-- Task dependencies, waiting and the postpone counter are additive inside
-  schema v3: `dependsOn` (task id references, max 12, never self), `waitingReason`
-  (≤300 chars) and `dueHistory` (`{from,to,at}`, max 50, the real due-date moves)
-  live on the existing task with no schema bump. `js/core/task-graph.js` owns the
+- Task dependencies, waiting and the postpone counter are additive within
+  schema v4 (no migration): `dependsOn` (task id references, max 12, never
+  self), `waitingReason` (≤300 chars) and `dueHistory` (`{from,to,at}`, max 50,
+  the real due-date moves) live on the existing task with no schema bump.
+  `js/core/task-graph.js` owns the
   derived queries: `wouldCreateTaskDependencyCycle` refuses a cycle before the
   write, `findTaskDependencyCycles`/`validateTaskDependencyGraph` report a stored
   cycle, a dangling reference or a self edge (warnings in `validateData`, never a
@@ -333,9 +348,9 @@ python3 scripts/make_manifest.py --final
   automatically. Guarded by `tests-js/task-graph.test.js` and
   `tests-js/browser/task-graph.mjs`; docs live in `docs/TASK_DEPENDENCIES_FA.md`.
 - The inbox (`viewMode = 'inbox'`, tab `data-view="inbox"`) keeps raw captures
-  in the shared document as an additive, optional `inbox` array:
-  `schemaVersion` stays 3 and no migration runs, and a document without the key
-  loads with `[]`. Each item keeps a stable `inbox_<uuid>` id, `rawText`
+  in the shared document as an additive, optional `inbox` array: additive
+  within schema v4 (no migration), and a document without the key loads with
+  `[]`. Each item keeps a stable `inbox_<uuid>` id, `rawText`
   (1–2000 chars, never rewritten), `suggestedKind`, `kind` (`null` until the
   user confirms it, ADR-007), `state` (`draft → open → converted|deleted`),
   `createdAt`/`updatedAt`, `convertedTo` (a reference to the created record,
@@ -362,8 +377,8 @@ python3 scripts/make_manifest.py --final
   record field. Guarded by `tests-js/inbox-convert.test.js` and
   `tests-js/browser/inbox-convert.mjs`; docs live in `docs/INBOX_CONVERT_FA.md`.
 - Attachments (P4-06 / CAP-06 / DAT-09, ADR-009) are an additive, optional
-  `attachments` array on events, tasks and inbox items: `schemaVersion` stays 3,
-  no migration runs, and a document without the key loads with `[]`. The document
+  `attachments` array on events, tasks and inbox items: additive within schema
+  v4 (no migration), and a document without the key loads with `[]`. The document
   keeps metadata only (`id`, `type`, `name`, `storedId`, `extension`, `mime`,
   `sizeBytes`, `sha256`, `url`, `addedAt`); a path is never stored, and the UI
   never sees or sends one. `AttachmentPolicy`/`AttachmentStore` in Core own the
@@ -441,7 +456,7 @@ python3 scripts/make_manifest.py --final
   `occurrence-edited`, `occurrence-removed` (an `exdates` tombstone),
   `done`/`completed-late`, `deleted`/`converted`/`draft` and multi-day
   `continues`/`started-before` are markers, while a hard-deleted event/task/note
-  leaves no tombstone in schema v3 and a note has no edit timestamp — both
+  leaves no tombstone in schema v4 and a note has no edit timestamp — both
   limitations are rendered on the page. `updatedAt` is not used as an edit
   signal because `normalizeEvent`/`normalizeTask` rewrite it on load. The
   diagnostic log is never history (SEC-02). Guarded by `tests-js/activity.test.js`
@@ -457,13 +472,13 @@ python3 scripts/make_manifest.py --final
   task editors, and `js/ui/reminder-actions.js` is the tray card that carries
   Done/Later/Snooze/Reschedule/Cancel. An action never rewrites the record: the
   runtime state lives in the additive `meta.reminderActions` map keyed by the
-  same reminder instance key `meta.firedReminders` already uses, so
-  `schemaVersion` stays 3 and a fired history written by an older build still
-  suppresses what it already showed. A token derived from delivery + action
-  makes every action idempotent, `done`/`cancel`/`reschedule` close the
-  instance for good, `repeats` is stored so a restart cannot reset the cap, and
-  `snoozeUntil`/`nextFireAt` are stored so a restart in the middle of a snooze
-  resumes it. `preferences.reminderRepeatPolicy` (`mode` `none|interval`,
+  same reminder instance key `meta.firedReminders` already uses, so the change
+  is additive within schema v4 (no migration) and a fired history written by an
+  older build still suppresses what it already showed. A token derived from
+  delivery + action makes every action idempotent, `done`/`cancel`/`reschedule`
+  close the instance for good, `repeats` is stored so a restart cannot reset the
+  cap, and `snoozeUntil`/`nextFireAt` are stored so a restart in the middle of
+  a snooze resumes it. `preferences.reminderRepeatPolicy` (`mode` `none|interval`,
   `intervalMinutes` 5–1440, `maxRepeats` 0–10, default single delivery) and
   `preferences.reminderQuietHours` (`enabled`, `start`, `end`, default
   22:00–07:00 off) are additive keys normalised per key; a reminder that lands
@@ -477,9 +492,9 @@ python3 scripts/make_manifest.py --final
   `Local\ShavinCalendar.ReminderTick.<SID>`), and delivery stays in the UI so
   `meta.firedReminders`/`meta.reminderActions` remain the one dedupe ledger. The
   UI publishes its plan to `ReminderPlanStore` (`reminders.plan.json`, outside the
-  document, `schemaVersion` stays 3) and `ReminderTick.Decide` wakes the app only
-  when an instant is due; `js/core/reminder-plan.js` is pure and mirrors the host
-  caps, so change both together. Resume, `SystemEvents.TimeChanged` and
+  document, so schema v4 is untouched) and `ReminderTick.Decide` wakes the app
+  only when an instant is due; `js/core/reminder-plan.js` is pure and mirrors the
+  host caps, so change both together. Resume, `SystemEvents.TimeChanged` and
   `SessionSwitch(SessionUnlock/SessionLogon)` all call `RunReminderTick`, the
   notification payload carries `kind`/`recordId` so a click opens the exact
   record, and `NotificationProbe` reports a disabled system notification state
@@ -511,9 +526,9 @@ python3 scripts/make_manifest.py --final
   `tests-js/digest.test.js`, `tests-js/fixtures/holidays/` and
   `tests-js/browser/holidays.mjs`; docs live in `docs/HOLIDAY_DATA_SOURCES_FA.md`.
 - The focus session (P5-05 / FOC-01, FOC-02) is the additive `focus` section of
-  the shared document (`schemaVersion` stays 3, no migration, a document without
-  the key loads with `{ targetMinutes: 120, sessions: [], active: null }`) and
-  the page `viewMode = 'focus'` (tab `data-view="focus"`, popup `#popupFocus`,
+  the shared document (additive within schema v4, no migration, a document
+  without the key loads with `{ targetMinutes: 120, sessions: [], active: null }`)
+  and the page `viewMode = 'focus'` (tab `data-view="focus"`, popup `#popupFocus`,
   digit shortcut `9`). `js/core/focus.js` is pure and takes `now` as a
   parameter: `elapsed = accumulatedMs + max(0, now − lastResumedAt)`, a pause
   never counts, pause/pause and resume/resume are idempotent, and a clock that
@@ -541,9 +556,9 @@ python3 scripts/make_manifest.py --final
   Guarded by `tests-js/focus.test.js`, `tests-js/browser/focus.mjs` and the
   Core `DataShapeValidator` tests; docs live in `docs/FOCUS_MODE_FA.md`.
 - The pre-trade plan (P6-02 / TRD-02) is the additive `trades` section of the
-  shared document plus the additive `preferences.tradeTemplate` key
-  (`schemaVersion` stays 3, no migration, a document without the key loads with
-  `[]` and the default template). `js/core/trade-journal.js` is pure: an entry
+  shared document plus the additive `preferences.tradeTemplate` key, all of it
+  additive within schema v4 (no migration); a document without the key loads
+  with `[]` and the default template. `js/core/trade-journal.js` is pure: an entry
   holds the user's setup, entry rationale, invalidation, planned risk, a
   checklist snapshot and the plan decision, and `normalizeTradeEntry` rebuilds
   it from its declared keys only, so no `signal`/`recommendation`/`side` field
@@ -560,8 +575,8 @@ python3 scripts/make_manifest.py --final
   `tests-js/trade-journal.test.js`, `tests-js/browser/trades.mjs` and the Core
   `DataShapeValidator` tests; docs live in `docs/TRADE_JOURNAL_FA.md`.
 - The post-trade record (P6-03 / TRD-03) is the additive, optional `postTrade`
-  object on the same approved entry (no new section, `schemaVersion` stays 3, no
-  migration, and an untouched outcome is omitted so an older record keeps its
+  object on the same approved entry (no new section, additive within schema v4,
+  no migration, and an untouched outcome is omitted so an older record keeps its
   exact shape). `recordTradeOutcome` in `js/core/trade-journal.js` is the only
   writer: it refuses anything but `state: 'approved'` (`trade-not-approved`),
   accepts only `TRADE_POST_TRADE_KEYS`, and proves every pre-trade key
@@ -601,8 +616,8 @@ python3 scripts/make_manifest.py --final
   docs live in `docs/STRATEGY_RULES_FA.md`.
 - The behaviour and adherence report (P6-05 / TRD-05) is a derived query over
   the trade records, never a store: `js/core/trade-report.js` is pure (no DOM,
-  network, storage or logging), writes nothing, adds no document key
-  (`schemaVersion` stays 3) and lives as the `#tradeReport` section at the top
+  network, storage or logging), writes nothing, adds no document key (schema v4
+  is unchanged, no migration) and lives as the `#tradeReport` section at the top
   of the trades page. Every rate is
   `{ numerator, denominator, sampleSize, value, percent, state, unknown }`:
   adherence = full / approved trades with a recorded adherence, off-plan =
@@ -623,8 +638,8 @@ python3 scripts/make_manifest.py --final
 - The personal period report (P7-05 / RPT-01, CAL-08, TRD-05) is a derived
   query over the shared document, never a store: `js/core/reports.js` is pure
   (no DOM, network, storage or logging), writes nothing and adds no document key
-  (`schemaVersion` stays 3). `buildPersonalReport({ period, anchorISO, now,
-  timeZoneId, weekStartsOn, calendar, events, tasks, focus, trades })` returns
+  (schema v4 is unchanged, no migration). `buildPersonalReport({ period, anchorISO,
+  now, timeZoneId, weekStartsOn, calendar, events, tasks, focus, trades })` returns
   one model with `range`, `groups`, `definitions`, `limitations` and 12 metrics
   (`events`, `eventMinutes`, `busyDays`, `tasksCompleted`, `taskCompletionRate`,
   `tasksOpen`, `tasksOverdue`, `focusSessions`, `focusMinutes`, `tradePlans`,
@@ -662,9 +677,9 @@ python3 scripts/make_manifest.py --final
   button appears only on open tasks, `planTaskMove` returns the same task with a
   new `dueDate` and a `dueHistory` entry, and `moveReviewTask` re-reads the task
   and asks `openConfirm` first, so cancel/Escape writes nothing. The period and
-  anchor are session view state, never preferences, and `schemaVersion` stays 3.
-  Guarded by `tests-js/review.test.js` and `tests-js/browser/review.mjs`; docs
-  live in `docs/REVIEW_FA.md`.
+  anchor are session view state, never preferences, and schema v4 is unchanged
+  (no migration). Guarded by `tests-js/review.test.js` and
+  `tests-js/browser/review.mjs`; docs live in `docs/REVIEW_FA.md`.
 - Unified exact local search (P4-07 / CAP-07) is a derived index, not a store:
   `viewMode = 'search'` (tab `data-view="search"`, digit shortcut `0`) and the
   pure `js/core/search.js` cover events, tasks, daily notes, inbox captures and
@@ -678,7 +693,7 @@ python3 scripts/make_manifest.py --final
   `upsertSearchRecord` replaces a record and drops its entry when the record
   loses its last text, `removeSearchRecord` deletes it, and `buildSearchIndex`/
   `rebuildSearchIndex` reproduce it from the document after a restore, so no
-  index data and no new field ever reaches the file and `schemaVersion` stays 3.
+  index data and no new field ever reaches the file (schema v4, no migration).
   Filters are the five kinds, a `from`/`to` date range and
   `relevance|date-desc|date-asc|title`; a record without a date is excluded from
   a date filter and counted (`excludedUndated`) instead of being given a date,
@@ -712,9 +727,10 @@ python3 scripts/make_manifest.py --final
   additive: a trade entry may carry an optional `links` list of
   `{ kind: 'event'|'task'|'note', id }` references (max 8, 200-character ids,
   `updateTradeLinks` is the only writer and works on a decided record because a
-  link is a reference, not plan content), `schemaVersion` stays 3 and a document
-  without the key loads unchanged. A link whose target is gone is a
-  `validateData` warning (`trade-link-missing:…`), never a blocked startup.
+  link is a reference, not plan content), the change is additive within schema v4
+  (no migration) and a document without the key loads unchanged. A link whose
+  target is gone is a `validateData` warning (`trade-link-missing:…`), never a
+  blocked startup.
   `js/core/trade-interchange.js` is pure and owns the portable copy:
   `serializeTradeJournal` writes `{ format: 'shavin-trade-journal', version: 1,
   schemaVersion, appVersion, exportedAt, timeZone, count, trades }`,
