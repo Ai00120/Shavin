@@ -80,6 +80,25 @@ const assertHierarchy = (result, label) => {
   assert.ok(day.font > month.font, `${label}: day (${day.font}) must be larger than month (${month.font})`);
 };
 
+// The 12-hour suffix is the widest part of the clock and it changes with the
+// half of the day, so a fit measured on the current reading would pass before
+// noon and fail after it.  Measure the widest reading of the locale instead.
+const WIDEST_CLOCK = { fa: '۱۲:۵۹ ب.ظ', en: '11:59 PM' };
+
+const withClockText = async (text, run) => {
+  const previous = await page.evaluate((next) => {
+    const element = document.getElementById('dockClock');
+    const before = element.textContent;
+    element.textContent = next;
+    return before;
+  }, text);
+  try {
+    await run();
+  } finally {
+    await page.evaluate((next) => { document.getElementById('dockClock').textContent = next; }, previous);
+  }
+};
+
 for (const locale of ['fa', 'en']) {
   await page.evaluate((next) => window.ShavinApp.setLocale(next), locale);
   for (const cycle of ['h23', 'h12']) {
@@ -95,6 +114,9 @@ for (const locale of ['fa', 'en']) {
       assert.equal(Math.round(result.orb.height), ORB[size], `${label}: orb height`);
       assertHierarchy(result, label);
       assertFits(result, label);
+      await withClockText(WIDEST_CLOCK[locale], async () => {
+        assertFits(await measure(), `${label}/widest-clock`);
+      });
       if (cycle === 'h12') {
         const expected = locale === 'fa' ? /(ق\.ظ|ب\.ظ)/ : /(AM|PM)/;
         assert.match(result.spans.clock.text, expected, `${label}: 12-hour suffix follows the locale`);

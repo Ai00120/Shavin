@@ -127,7 +127,10 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:
 .dock-orb:active{transform:scale(.97)}
 .dock-day{font-size:var(--dock-day);font-weight:600;line-height:1.1;white-space:nowrap}
 .dock-month{font-size:var(--dock-month);font-weight:500;opacity:.92;line-height:1.1;white-space:nowrap}
-.dock-clock{font-size:var(--dock-clock);font-weight:700;opacity:.82;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap;letter-spacing:-.02em;transform:scaleX(.93)}
+/* The scale fits the widest reading, not the current one: the Persian
+   afternoon suffix (ب.ظ) is wider than the morning one (ق.ظ) and medium is the
+   tightest size, so a scale tuned in the morning clips the orb after noon. */
+.dock-clock{font-size:var(--dock-clock);font-weight:700;opacity:.82;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap;letter-spacing:-.02em;transform:scaleX(.88)}
 .dock-badge{position:absolute;top:2px;inset-inline-end:2px;min-width:var(--dock-badge);height:var(--dock-badge);padding:0 5px;border-radius:calc(var(--dock-badge)/2);background:var(--red);color:#fff;font-size:calc(var(--dock-badge)*.58);display:grid;place-items:center;border:2px solid rgba(10,20,40,.7)}
 
 /* ---------- Shared controls ---------- */
