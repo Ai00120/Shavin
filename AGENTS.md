@@ -18,8 +18,16 @@ python3 scripts/make_manifest.py --final
 ## CI tiers
 - PR (`.github/workflows/pr-validation.yml`, job `build` is the required check):
   restore solution once, build `--no-restore`, `dotnet test --no-restore`,
-  `node --test tests-js/*.test.js`, `npm run check`. No npm ci, no Chromium,
-  no publish, no NSIS, no artifacts. It runs once per head commit (`opened`,
+  `node --test tests-js/*.test.js`, `npm run check`. The `check` script is
+  `scripts/check-syntax.mjs`, which discovers every `*.js`/`*.mjs` under
+  `src/ShavinCalendar.App/Web/js`, `scripts/` and `tests-js/browser` and runs
+  `node --check` on each, failing with the offending path, so a new module is
+  covered without editing a list. A second job `browser` (ubuntu-latest,
+  15 min) runs `npm ci`, installs Playwright Chromium and runs
+  `node scripts/run-browser-suites.mjs`; it is a separate check context, so
+  branch protection can require it without touching `build`. The `build` job
+  itself still has no npm ci, no Chromium, no publish, no NSIS, no artifacts.
+  The workflow runs once per head commit (`opened`,
   `synchronize`); `ready_for_review`/`reopened` are not triggers on purpose,
   because a second run for an unchanged commit makes the concurrency group
   cancel one of the two and GitHub keeps the cancelled `build` check on that
@@ -29,9 +37,8 @@ python3 scripts/make_manifest.py --final
   `workflow_call`) adds npm ci, Playwright Chromium and
   `node scripts/run-browser-suites.mjs` (`npm run test:browser:all`). The runner
   starts its own static server on 127.0.0.1:8099, discovers every
-  `tests-js/browser/*.mjs` except the `check.mjs`/`check2.mjs`/`smoke.mjs`
-  debugging probes, keeps going after a failure, prints a pass/fail table and
-  exits non-zero on any failure. It writes
+  `tests-js/browser/*.mjs`, keeps going after a failure, prints a pass/fail
+  table and exits non-zero on any failure. It writes
   `artifacts/browser-suites/summary.json`, uploaded by the job with
   `if: always()`.
 - Packaging tier (`.github/workflows/release-windows.yml`, tags `v*` or manual)

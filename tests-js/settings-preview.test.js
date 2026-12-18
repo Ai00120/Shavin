@@ -14,6 +14,7 @@ import {
 import { defaultPreferences, normalizePreferences } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
 import { APPEARANCE_RESET_KEYS } from '../src/ShavinCalendar.App/Web/js/core/appearance.js';
 import { STRINGS } from '../src/ShavinCalendar.App/Web/js/core/i18n.js';
+import { discoverSyntaxFiles } from '../scripts/check-syntax.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 // Source assertions must behave the same on a Windows checkout (CRLF) and on
@@ -222,7 +223,9 @@ test('the preview strings exist in both locales', () => {
 });
 
 test('the new check and browser suite are wired into the repository commands', () => {
-  assert.match(packageJson.scripts.check, /node --check src\/ShavinCalendar\.App\/Web\/js\/core\/preview\.js/);
+  assert.equal(packageJson.scripts.check, 'node scripts/check-syntax.mjs');
+  assert.ok(discoverSyntaxFiles().includes('src/ShavinCalendar.App/Web/js/core/preview.js'),
+    'the discovered syntax check covers the preview core');
   assert.equal(packageJson.scripts['test:browser:settingspreview'],
     'node tests-js/browser/settings-preview.mjs');
   assert.match(testAll, /node tests-js\/browser\/settings-preview\.mjs/);

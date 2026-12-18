@@ -4,8 +4,8 @@
 //
 // The runner owns the static server on 127.0.0.1:8099, discovers the suites
 // instead of keeping a hand-written list, keeps going after a failure and exits
-// non-zero when any suite failed.  A suite is any *.mjs file in tests-js/browser
-// except the three debugging probes in IGNORED_SUITES.
+// non-zero when any suite failed.  A suite is any *.mjs file in tests-js/browser,
+// so a debugging probe does not belong in that directory.
 //
 // Usage:
 //   node scripts/run-browser-suites.mjs [--json <path>] [--timeout <ms>]
@@ -23,9 +23,6 @@ const PORT = 8099;
 const BASE_URL = `http://${HOST}:${PORT}/index.html`;
 const DEFAULT_SUMMARY = path.join(ROOT, 'artifacts', 'browser-suites', 'summary.json');
 const DEFAULT_TIMEOUT_MS = 300_000;
-
-// Debugging probes, not assertions: they print state and open their own pages.
-const IGNORED_SUITES = new Set(['check.mjs', 'check2.mjs', 'smoke.mjs']);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -199,7 +196,7 @@ function writeSummary(file, payload) {
 
 function discoverSuites() {
   return fs.readdirSync(SUITE_DIR)
-    .filter((entry) => entry.endsWith('.mjs') && !IGNORED_SUITES.has(entry))
+    .filter((entry) => entry.endsWith('.mjs'))
     .sort();
 }
 

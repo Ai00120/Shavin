@@ -61,3 +61,47 @@ jobs:
 
       - name: JavaScript syntax check
         run: npm run check
+
+  browser:
+    # The Chromium suites used to run only in the nightly tier, so a browser
+    # regression could land on main before anything noticed.  This job is a
+    # separate check on the same head commit; branch protection can require it
+    # on its own without touching the `build` context.
+    name: browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install JS test dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser integration tests
+        run: node scripts/run-browser-suites.mjs
+
+      - name: Upload browser suite summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-browser-suite-summary
+          path: artifacts/browser-suites/summary.json
+          if-no-files-found: warn

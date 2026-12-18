@@ -112,7 +112,9 @@ test('AC-3: the index is derived, deterministic, rebuildable and outside the shi
   }
 
   const pkg = JSON.parse(read('package.json'));
-  assert.deepEqual(Object.keys(pkg.dependencies ?? {}), ['playwright'], 'the spike adds no runtime dependency');
+  assert.deepEqual(Object.keys(pkg.dependencies ?? {}), [], 'the spike adds no runtime dependency');
+  assert.deepEqual(Object.keys(pkg.devDependencies ?? {}), ['playwright'],
+    'Playwright is a dev-only test dependency');
 });
 
 test('recall@k and MRR are computed from the ranks, not from a guess', () => {
