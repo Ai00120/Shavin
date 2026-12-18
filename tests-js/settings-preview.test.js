@@ -227,6 +227,7 @@ test('the new check and browser suite are wired into the repository commands', (
     'node tests-js/browser/settings-preview.mjs');
   assert.match(testAll, /node tests-js\/browser\/settings-preview\.mjs/);
   assert.match(testAll, /SETTINGSPREVIEW/);
-  assert.match(nightly, /node tests-js\/browser\/settings-preview\.mjs/,
-    'the heavy tier runs the preview suite too');
+  assert.equal(packageJson.scripts['test:browser:all'], 'node scripts/run-browser-suites.mjs');
+  assert.match(nightly, /node scripts\/run-browser-suites\.mjs/,
+    'the heavy tier runs the suite runner instead of a hand-written list');
 });

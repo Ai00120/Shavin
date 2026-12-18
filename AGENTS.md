@@ -26,8 +26,14 @@ python3 scripts/make_manifest.py --final
   commit. Re-run the current run of a commit, never a superseded one.
 - `push` to main runs nothing; nightly covers main.
 - Heavy tier (`.github/workflows/nightly-validation.yml`, cron + manual +
-  `workflow_call`) adds npm ci, Playwright Chromium, browser/edit-preservation/
-  host-bridge/handshake tests.
+  `workflow_call`) adds npm ci, Playwright Chromium and
+  `node scripts/run-browser-suites.mjs` (`npm run test:browser:all`). The runner
+  starts its own static server on 127.0.0.1:8099, discovers every
+  `tests-js/browser/*.mjs` except the `check.mjs`/`check2.mjs`/`smoke.mjs`
+  debugging probes, keeps going after a failure, prints a pass/fail table and
+  exits non-zero on any failure. It writes
+  `artifacts/browser-suites/summary.json`, uploaded by the job with
+  `if: always()`.
 - Packaging tier (`.github/workflows/release-windows.yml`, tags `v*` or manual)
   calls the heavy tier, then publishes, builds the NSIS installer, portable
   ZIP, manifest, and uploads artifacts.
