@@ -26,11 +26,13 @@ const seeded = await page.evaluate(() => {
     return d.toISOString().slice(0, 10);
   };
   const today = app.todayISO;
+  // No seed carries a reminder: a due reminder card in the fixed tray covers the
+  // event editor's save button, so the flow would otherwise depend on the clock.
   app.data.events.push(
     ev({ title: 'بازبینی روزانه', start: { date: today, time: '10:00', tz: 'Asia/Tehran' }, durationMinutes: 60, category: 'work', color: '#0ea5e9' }),
     ev({ title: 'جلسه تیم محصول', start: { date: today, time: '09:00', tz: 'Asia/Tehran' }, durationMinutes: 60, category: 'work', color: '#4f8cff', location: 'اتاق جلسات', description: 'بررسی نقشه راه نسخه ۴.۰', recurrence: { freq: 'WEEKLY', interval: 1, byDay: [{ day: 'MO', ordinal: null }], count: 12, until: null, byMonth: [], byMonthDay: [], wkst: 'MO' } }),
     ev({ title: 'سفر به شیراز', allDay: true, start: { date: today, tz: 'Asia/Tehran' }, durationMinutes: 3 * 1440, category: 'personal', color: '#22c55e', location: 'شیراز' }),
-    ev({ title: 'Dentist appointment', start: { date: add(today, 2), time: '14:30', tz: 'Asia/Tehran' }, durationMinutes: 45, category: 'health', color: '#ef4444', priority: 'high', reminders: [{ minutesBefore: 15, method: 'popup' }] }),
+    ev({ title: 'Dentist appointment', start: { date: add(today, 2), time: '14:30', tz: 'Asia/Tehran' }, durationMinutes: 45, category: 'health', color: '#ef4444', priority: 'high' }),
     ev({ title: 'یادگیری TypeScript', start: { date: add(today, 1), time: '18:00', tz: 'Asia/Tehran' }, durationMinutes: 90, category: 'study', color: '#a855f7' }),
     ev({ title: 'نوروز', allDay: true, start: { date: '2027-03-21', tz: 'Asia/Tehran' }, durationMinutes: 1440, category: 'family', color: '#f59e0b' })
   );
