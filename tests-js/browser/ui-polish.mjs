@@ -355,7 +355,7 @@ try {
     await assertFocus(page, '.month-view .day:not(.outside)', 'light full day cell');
     await assertFocus(page, '#eventList .event-main', 'light event row');
     await assertFocus(page, '#fullNote', 'light full note');
-    await assertScrollbars(page, '.day-panel', {
+    await assertScrollbars(page, '.day-panel-body', {
       thumb: 'rgba(90, 50, 35, 0.3)',
       hover: 'rgba(90, 50, 35, 0.48)',
       track: 'rgba(90, 50, 35, 0.08)'

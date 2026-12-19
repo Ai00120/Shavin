@@ -1,7 +1,7 @@
 // Application controller: state, persistence, navigation, reminders and the
 // orchestration of the three surfaces (dock, popup, full).
 import { bridge } from './bridge.js';
-import { h, byId, replace, showToast, flushPendingToasts, debounce, openModal } from './dom.js';
+import { h, byId, replace, showToast, flushPendingToasts, debounce, openModal, fitTextarea } from './dom.js';
 import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
 import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPRESS_MS } from './dock-drag.js';
 import { createPanelDrag, clampPanelBox } from './panel-drag.js';
@@ -168,6 +168,7 @@ export class ShavinApp {
     this._hoverReopenBlocked = false;
     this._contextMenuOpen = false;
     this._modalClosing = false;
+    this._modalClosedAt = 0;
     // A pointer press on the dock orb only becomes a native window drag after
     // the threshold is crossed; a short press stays a click.
     this._dockDrag = createDockDragTracker({
@@ -1538,10 +1539,29 @@ export class ShavinApp {
     this.applyMode(document.body.dataset.mode || 'dock');
     this.paintActiveSurface();
     this.updateNotes();
+    this.updatePanelScrollAffordance();
     this.syncStaticLabels();
     this.syncCaptureLabels();
     this.applyCaptureVisibility();
     this.renderHotkeyState();
+  }
+
+  // Both note fields start compact and grow to their CSS max-height. A hidden
+  // field is skipped and fitted when its surface becomes active.
+  fitNoteFields() {
+    fitTextarea(byId('popupNote'));
+    fitTextarea(byId('fullNote'));
+  }
+
+  // The day panel body stays scrollable, but the bottom fade only appears
+  // while there is more content below the fold.
+  updatePanelScrollAffordance() {
+    const panel = byId('dayPanel');
+    const body = byId('dayPanelBody');
+    if (!panel || !body) return;
+    const scrollable = body.scrollHeight > body.clientHeight + 1;
+    panel.classList.toggle('is-scrollable', scrollable);
+    panel.classList.toggle('at-end', body.scrollTop + body.clientHeight >= body.scrollHeight - 1);
   }
 
   applyMode(mode) {
@@ -1990,6 +2010,10 @@ export class ShavinApp {
   render(mode) {
     this.applyMode(mode ?? document.body.dataset.mode ?? 'dock');
     this.paintActiveSurface();
+    // A mode change is also a resize of the one native window, so the note
+    // fields and the panel fade follow the new box.
+    this.fitNoteFields();
+    this.updatePanelScrollAffordance();
   }
 
   // Body-level state every mode depends on: the focus ring is a body attribute
@@ -4018,6 +4042,7 @@ export class ShavinApp {
     ])));
     const note = byId('popupNote');
     if (note && document.activeElement !== note) note.value = this.getNote(this.selectedISO);
+    fitTextarea(note);
   }
 
   monthGridFor(iso, weeks) {
@@ -4188,6 +4213,7 @@ export class ShavinApp {
       : [h('div', { class: 'muted' }, info.tasks.length ? this.t('taskFilterEmpty') : this.t('noTasks'))]);
     const note = byId('fullNote');
     if (note && document.activeElement !== note) note.value = this.getNote(this.selectedISO);
+    fitTextarea(note);
   }
 
   updateNotes() {
@@ -4203,6 +4229,7 @@ export class ShavinApp {
       const el = byId(id);
       if (el) el.textContent = this.t('autoSave');
     }
+    this.fitNoteFields();
   }
 
   // ---------- clocks and reminders ----------
@@ -4688,7 +4715,10 @@ export class ShavinApp {
     const popupView = byId('popupView');
     if (popupView) {
       const enterPopup = () => {
-        if (this._modalClosing) return;
+        // Detaching a dialog can deliver a late boundary event for the surface
+        // underneath even after the frame that removed it, so a modal close
+        // keeps the guard for a short settle window.
+        if (this._modalClosing || performance.now() - this._modalClosedAt < 250) return;
         this._dismiss.enter();
       };
       popupView.addEventListener('pointerenter', enterPopup);
@@ -4751,6 +4781,7 @@ export class ShavinApp {
     // for the surface underneath; ignore them until the frame settles.
     document.addEventListener('shavin:modal-closing', () => { this._modalClosing = true; });
     document.addEventListener('shavin:modal-closed', () => {
+      this._modalClosedAt = performance.now();
       requestAnimationFrame(() => {
         this._modalClosing = false;
         this.syncDismissSuppression();
@@ -4789,7 +4820,7 @@ export class ShavinApp {
         }
       });
     }
-    click('popupClearNote', () => { byId('popupNote').value = ''; this.setNote(this.selectedISO, ''); this.renderPopupSummaryOnly(); });
+    click('popupClearNote', () => { byId('popupNote').value = ''; fitTextarea(byId('popupNote')); this.setNote(this.selectedISO, ''); this.renderPopupSummaryOnly(); });
     click('fullClose', () => bridge.close());
     click('fullPopup', () => this.openPopup());
     click('fullFullscreen', () => bridge.fullscreen(!this._fullscreen));
@@ -4833,9 +4864,11 @@ export class ShavinApp {
       });
     }
     const popupNote = byId('popupNote');
-    if (popupNote) popupNote.addEventListener('input', () => this._noteDebounced(this.selectedISO, popupNote.value));
+    if (popupNote) popupNote.addEventListener('input', () => { fitTextarea(popupNote); this._noteDebounced(this.selectedISO, popupNote.value); });
     const fullNote = byId('fullNote');
-    if (fullNote) fullNote.addEventListener('input', () => this._noteDebounced(this.selectedISO, fullNote.value));
+    if (fullNote) fullNote.addEventListener('input', () => { fitTextarea(fullNote); this._noteDebounced(this.selectedISO, fullNote.value); });
+    const dayPanelBody = byId('dayPanelBody');
+    if (dayPanelBody) dayPanelBody.addEventListener('scroll', () => this.updatePanelScrollAffordance(), { passive: true });
     // The task filters only change what the day list shows; they never touch
     // the document, so no save is scheduled.
     for (const [id, key] of [['taskStatusFilter', 'status'], ['taskPriorityFilter', 'priority']]) {
@@ -4915,6 +4948,11 @@ export class ShavinApp {
     window.addEventListener('online', () => {});
     // The host resizes the one native window between the dock, popup and full
     // boxes, so a resize is also the moment a queued notice becomes readable.
-    window.addEventListener('resize', () => this.flushDeferredOverlays());
+    // The note fields and the panel fade follow the new box.
+    window.addEventListener('resize', () => {
+      this.flushDeferredOverlays();
+      this.fitNoteFields();
+      this.updatePanelScrollAffordance();
+    });
   }
 }

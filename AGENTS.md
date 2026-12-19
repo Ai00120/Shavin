@@ -971,6 +971,25 @@ python3 scripts/make_manifest.py --final
   125 %, 895×469 at 150 %, maximized 1366×768, fullscreen 1920×1080); real
   WPF/WebView2 window states and system DPI are NOT RUN.
 
+- Layout polish (popup and full) keeps the content above the fold without
+  changing data or preferences: the popup day note is a compact two-line field
+  (`44px`, grows with content to `132px`, then scrolls) whose header carries the
+  label, the autosave state and the clear action on one row, so the month grid
+  and event list take the leftover height at 360×600/400×650/460×720. The full
+  toolbar is three flex groups (date navigation, create actions, calendar
+  interchange) and `.view-tabs` holds only the 13 view tabs, so no spacer pushes
+  the create group and nothing overflows at 960/1366/1920 widths; below 720px
+  the tabs and the toolbar wrap or scroll internally. The day panel body
+  (`#dayPanelBody`) is the scroll container, ordered events → tasks → status and
+  priority filters → note → companion clocks → trading sessions, with 70px
+  minimum list heights and a bottom fade (`.day-panel-fade`, cleared at
+  `at-end`) that only appears while more content remains. At 1366×768 the task
+  filters and the note are inside the panel without scrolling. Guarded by
+  `tests-js/browser/layout-polish.mjs`, `tests-js/responsive-layout.test.js` and
+  `tests-js/browser/ui-polish.mjs`; screenshots live in
+  `docs/screenshots/ui-polish/`; docs live in `docs/RESPONSIVE_LAYOUT_FA.md`.
+  Real WPF/WebView2 window states and system DPI are still NOT RUN.
+
 - Header and toolbar icons are one inline SVG set, not font glyphs or colour
   emoji: `index.html` declares every `#icon-<name>` symbol once in a 24×24
   sprite, `js/ui/icons.js` builds the `<svg><use>` pair (and lists the names),

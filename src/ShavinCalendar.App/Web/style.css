@@ -301,10 +301,10 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:
 *{scrollbar-width:thin;scrollbar-color:var(--scrollbar-thumb) var(--scrollbar-track)}
 /* The standard property has no thumb-hover pseudo, so a scroll container
    lifts its thumb token while the pointer is inside it. */
-.day-panel:hover,.modal-card:hover,.quick-list:hover,.event-list:hover,.task-list:hover,.time-grid:hover,.activity-view:hover,.inbox-view:hover,.focus-view:hover,.review-view:hover,.search-view:hover,.report-view:hover,.report-drill-list:hover,.reminder-tray:hover,.year-view:hover,.settings-section:hover,.zone-list:hover,.settings-sessions:hover{--scrollbar-thumb:var(--scrollbar-thumb-hover)}
+.day-panel:hover,.day-panel-body:hover,.modal-card:hover,.quick-list:hover,.event-list:hover,.task-list:hover,.time-grid:hover,.activity-view:hover,.inbox-view:hover,.focus-view:hover,.review-view:hover,.search-view:hover,.report-view:hover,.report-drill-list:hover,.reminder-tray:hover,.year-view:hover,.settings-section:hover,.zone-list:hover,.settings-sessions:hover{--scrollbar-thumb:var(--scrollbar-thumb-hover)}
 
 /* ---------- Popup ---------- */
-.popup{display:flex;flex-direction:column;gap:calc(8px * var(--density));padding:calc(12px * var(--density));border-radius:24px;background:linear-gradient(160deg,var(--surface),transparent 46%),var(--glass);backdrop-filter:var(--blur);border:1px solid var(--line-strong);box-shadow:var(--shadow);overflow:hidden}
+.popup{display:flex;flex-direction:column;gap:calc(7px * var(--density));padding:calc(12px * var(--density));border-radius:24px;background:linear-gradient(160deg,var(--surface),transparent 46%),var(--glass);backdrop-filter:var(--blur);border:1px solid var(--line-strong);box-shadow:var(--shadow);overflow:hidden}
 /* The action track is sized by its five 31px buttons, not by a fixed 104px
    column: at the 360 DIP popup the old track forced the buttons to shrink to
    ~19px and overlap the centred date. */
@@ -366,6 +366,9 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:
 .day .dot.task{background:var(--green)}
 .day .event-chip{display:none}
 .popup .day{min-height:34px}
+/* The month grid and the event list share the height the compact day note
+   does not use: cells stretch and the list scrolls its own rows. */
+.popup .days-grid{flex:1 1 auto;grid-auto-rows:minmax(34px,1fr)}
 /* A 34px day cell keeps its painted size but reaches 36px for the pointer, so
    the 4px grid gap still leaves room between two rows. */
 .popup .day::after{content:'';position:absolute;inset:-2px 0;border-radius:0}
@@ -375,23 +378,30 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:
 .selected-summary strong{font-size:var(--fs-11);white-space:nowrap}
 .selected-summary span{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .selected-summary span.is-holiday{color:var(--gold)}
-.quick-list{display:flex;flex-direction:column;gap:calc(4px * var(--density));max-height:86px;overflow:auto;min-height:22px}
+.quick-list{display:flex;flex-direction:column;gap:calc(4px * var(--density));max-height:140px;overflow:auto;min-height:22px;flex:1 1 auto}
 .quick-item{display:flex;align-items:center;gap:6px;width:100%;padding:4px 7px;border-radius:8px;background:var(--surface);border:1px solid var(--line);font-size:var(--fs-10-5);cursor:pointer;text-align:start;color:inherit}
 .quick-item:hover{background:var(--surface-hover)}
 .quick-item .swatch{width:6px;height:6px;border-radius:50%;flex:none}
 .quick-item .time{color:var(--muted);font-size:var(--fs-9-5);flex:none}
 .quick-item .label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.quick-note{display:flex;flex-direction:column;gap:4px;flex:1;min-height:0}
+.quick-note{display:flex;flex-direction:column;gap:3px;flex:0 1 auto;min-height:80px}
 .quick-note label,.note-editor label{font-size:var(--fs-10);color:var(--muted)}
-.quick-note textarea{flex:1;min-height:42px;resize:none;border-radius:10px;background:var(--field);border:1px solid var(--line);padding:7px 9px;line-height:1.7;user-select:text}
-.note-foot{display:flex;justify-content:space-between;align-items:center;font-size:var(--fs-9);color:var(--muted)}
+.quick-note textarea{flex:1 1 auto;height:44px;min-height:44px;max-height:132px;overflow-y:hidden;resize:none;border-radius:10px;background:var(--field);border:1px solid var(--line);padding:7px 9px;line-height:1.7;user-select:text}
+.note-foot{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:var(--fs-9);color:var(--muted)}
+.note-foot label{flex:none}
+.note-foot #popupSaveState{flex:1;text-align:end;padding-inline-end:4px}
 /* The clear action is a text button, but it is still a pointer target. */
 .note-foot .text-btn{min-height:36px;display:inline-flex;align-items:center;padding-inline:8px}
-/* Four controls in a 360 DIP window: the row wraps at large text instead of
-   squeezing the primary button below its label. */
+/* Four controls in a 360 DIP window: the row wraps rather than squeezing the
+   primary button below its label; the large-text rule below keeps it on one
+   line at the default popup size. */
 .popup-foot{display:flex;gap:6px;flex:none;flex-wrap:wrap}
 .popup-foot .primary-btn{flex:1 1 110px;padding:8px 10px;font-size:var(--fs-11-5)}
 .popup-foot .subtle-btn{padding:8px 10px;font-size:var(--fs-11-5)}
+/* At 360 DIP the four footer labels are the tightest row in the popup.  Large
+   text keeps them at the medium step (never smaller) so the row stays one line
+   instead of wrapping under the note and pushing the footer out of the window. */
+html[data-text-size="large"] .popup-foot :is(.primary-btn,.subtle-btn){font-size:var(--fs-10);padding:6px 7px}
 
 /* ---------- Full ---------- */
 .full{display:flex;flex-direction:column;gap:calc(12px * var(--density));padding:calc(18px * var(--density)) 20px calc(10px * var(--density));border-radius:0;background:radial-gradient(900px 420px at 84% -12%,var(--accent-soft),transparent 62%),linear-gradient(170deg,var(--surface),transparent 32%),var(--glass);backdrop-filter:var(--blur);border:1px solid var(--line-strong);box-shadow:var(--shadow);overflow:hidden}
@@ -412,21 +422,25 @@ body[data-fullscreen="true"] .drag-zone{cursor:default}
 .tab{padding:6px 11px;border-radius:10px;font-size:var(--fs-12);color:var(--muted);border:1px solid transparent;transition:background .15s,color .15s,border-color .15s}
 .tab:hover{background:var(--surface-hover);color:var(--text)}
 .tab.active{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line);font-weight:600;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
-.tabs-spacer{flex:1}
-.full-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+/* The tab strip carries only views; the create and settings actions sit in the
+   toolbar below, so neither row is a dense one next to a mostly empty one. */
+.full-toolbar{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap}
+.toolbar-nav{display:flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0}
+.toolbar-actions{display:flex;align-items:center;justify-content:center;gap:6px;flex:1 1 auto;flex-wrap:wrap;min-width:0}
 .month-nav{display:flex;align-items:center;gap:6px}
 .month-label{min-height:36px;display:inline-flex;align-items:center;background:none;font-size:var(--fs-16);font-weight:700;padding:5px 12px;border-radius:10px}
 .month-label:hover{background:var(--surface-hover)}
-.toolbar-right{display:flex;gap:6px;flex-wrap:wrap}
+.toolbar-right{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex:0 1 auto;min-width:0}
 .full-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:calc(14px * var(--density));flex:1;min-height:0}
 .calendar-stage{display:flex;flex-direction:column;min-height:0;overflow:hidden}
-.day-panel{border:1px solid var(--line);background:linear-gradient(170deg,var(--surface),transparent 55%),var(--card);border-radius:20px;padding:calc(14px * var(--density));display:flex;flex-direction:column;gap:calc(6px * var(--density));min-height:0;overflow:auto;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.day-panel{position:relative;border:1px solid var(--line);background:linear-gradient(170deg,var(--surface),transparent 55%),var(--card);border-radius:20px;display:flex;flex-direction:column;min-height:0;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.day-panel-body{display:flex;flex-direction:column;gap:calc(4px * var(--density));padding:calc(12px * var(--density));min-height:0;overflow:auto;flex:1}
 .panel-kicker{font-size:var(--fs-10);color:var(--accent);font-weight:600}
 .day-panel h2{font-size:var(--fs-20);margin:2px 0 0;line-height:1.25}
-.holiday-list{display:flex;flex-direction:column;gap:3px;margin:4px 0}
+.holiday-list{display:flex;flex-direction:column;gap:3px;margin:2px 0}
 .holiday-item{font-size:var(--fs-10-5);color:var(--gold);display:flex;align-items:center;gap:5px}
-.panel-section-title{display:flex;justify-content:space-between;align-items:center;font-size:var(--fs-11);color:var(--muted);margin-top:8px;padding-bottom:3px;border-bottom:1px solid var(--line)}
-.event-list,.task-list{display:flex;flex-direction:column;gap:calc(5px * var(--density));max-height:132px;overflow:auto;padding-top:calc(4px * var(--density));flex:none}
+.panel-section-title{display:flex;justify-content:space-between;align-items:center;font-size:var(--fs-11);color:var(--muted);margin-top:6px;padding-bottom:3px;border-bottom:1px solid var(--line)}
+.event-list,.task-list{display:flex;flex-direction:column;gap:calc(5px * var(--density));max-height:132px;overflow:auto;padding-top:calc(4px * var(--density));flex:1 1 0;min-height:70px}
 .event-item,.task-item{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:9px;background:var(--surface);border:1px solid var(--line);font-size:var(--fs-11)}
 .event-item:hover,.task-item:hover{background:var(--surface-hover)}
 .event-main{display:flex;align-items:center;gap:6px;min-width:0;cursor:pointer;flex:1;border:0;background:none;padding:0;text-align:start;font:inherit;color:inherit}
@@ -461,10 +475,15 @@ body[data-fullscreen="true"] .drag-zone{cursor:default}
 .task-item.cancelled .task-title{text-decoration:line-through;color:var(--faint)}
 .task-item.cancelled .check{color:var(--red);border-color:var(--line-strong)}
 .task-list{max-height:200px}
-.task-filters{display:flex;gap:4px;padding-top:2px}
+.task-filters{display:flex;gap:4px;padding-top:2px;flex:none}
 .task-filter{flex:1;min-width:0;font-size:var(--fs-10);padding:2px 4px;border-radius:7px;background:var(--surface);border:1px solid var(--line);color:var(--text)}
-.note-editor{display:flex;flex-direction:column;gap:5px;flex:1;min-height:90px;margin-top:4px}
-.note-editor textarea{flex:1;min-height:70px;resize:none;border-radius:11px;background:var(--field);border:1px solid var(--line);padding:9px;line-height:1.8;user-select:text}
+.note-editor{display:flex;flex-direction:column;gap:5px;flex:none;min-height:0}
+.note-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.note-editor textarea{flex:none;height:64px;min-height:64px;max-height:168px;overflow-y:hidden;resize:none;border-radius:11px;background:var(--field);border:1px solid var(--line);padding:9px;line-height:1.8;user-select:text}
+/* A bottom fade marks that the panel continues below the fold; it is only
+   painted while the body can still scroll down. */
+.day-panel-fade{position:absolute;inset-inline:1px;bottom:1px;height:24px;border-radius:0 0 19px 19px;pointer-events:none;background:linear-gradient(to top,var(--card) 12%,transparent);opacity:0;transition:opacity .15s;z-index:1}
+.day-panel.is-scrollable:not(.at-end) .day-panel-fade{opacity:1}
 .status-bar{display:flex;justify-content:space-between;gap:10px;font-size:var(--fs-9-5);color:var(--faint);border-top:1px solid var(--line);padding-top:6px;flex-wrap:wrap}
 
 /* ---------- Month view ---------- */
@@ -807,6 +826,9 @@ body[data-capture-open="true"] .reminder-tray{visibility:hidden}
 .settings-preview-banner{margin:8px 0 0;padding:7px 9px;border:1px solid var(--orange-line);border-radius:10px;background:var(--orange-soft);color:var(--orange);font-size:var(--fs-11)}
 .settings-preview-actions{align-items:center}
 .companion-clocks,.session-list{display:flex;flex-direction:column;gap:calc(4px * var(--density));padding-top:calc(4px * var(--density))}
+/* The day panel is narrow, so companion zones sit two per row instead of one
+   card per row and leave room for the events, tasks and note above them. */
+.day-panel .companion-clocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}
 .companion-clock{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:5px 7px;border-radius:8px;background:var(--surface);border:1px solid var(--line)}
 .companion-label{font-size:var(--fs-11);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .companion-time{font-size:var(--fs-13);font-variant-numeric:tabular-nums;justify-self:end}
@@ -904,7 +926,25 @@ input[type="radio"]{width:var(--check-size);height:var(--check-size);flex:0 0 va
 @media (max-width:900px){.full-layout{grid-template-columns:minmax(0,1fr) 260px}.year-view{grid-template-columns:repeat(3,minmax(0,1fr))}}
 /* The popup is a 360–460 DIP window, so settings opened from it is narrower
    than the 720px breakpoint and must use one column instead of two 143px ones. */
-@media (max-width:720px){.full{padding:12px}.full-layout{grid-template-columns:1fr}.day-panel{max-height:42vh}.year-view{grid-template-columns:repeat(2,minmax(0,1fr))}.form-grid{grid-template-columns:1fr}.settings-grid{grid-template-columns:1fr}.session-editor-grid{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}}
+@media (max-width:720px){
+  .full{padding:12px}
+  .full-layout{grid-template-columns:1fr}
+  .day-panel{max-height:42vh}
+  /* Stacking the panel under the calendar leaves a short stage; let the month
+     grid scroll instead of clipping its last rows. */
+  .calendar-stage{overflow-y:auto;overflow-x:hidden}
+  .month-view{flex:none}
+  .year-view{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .form-grid{grid-template-columns:1fr}
+  .settings-grid{grid-template-columns:1fr}
+  .session-editor-grid{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
+  /* A narrow full window keeps the view strip on one scrollable row instead of
+     spending three rows on tabs before the calendar starts. */
+  .view-tabs{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+  .view-tabs::-webkit-scrollbar{display:none}
+  .tab{flex:0 0 auto;padding:5px 9px}
+  .full-toolbar{gap:8px}
+}
 @media (max-height:680px){.full{gap:8px;padding:12px 14px 8px}.month-view .day{min-height:44px}.time-axis span,.hour-line{height:38px}}
 /* Short work areas (720p at 125–150 %, a 720 DIP popup on a small desktop):
    the month grid and the popup content scroll instead of being clipped by a
@@ -914,9 +954,10 @@ input[type="radio"]{width:var(--check-size);height:var(--check-size);flex:0 0 va
   .month-view{flex:none}
   .popup{gap:6px;padding:10px;overflow-y:auto;overflow-x:hidden}
   .popup .day{min-height:30px}
-  .popup .quick-note{min-height:96px}
+  .popup .days-grid{flex:none}
+  .popup .quick-note textarea{max-height:96px}
   .popup-foot{position:sticky;bottom:0;background:var(--glass-strong);padding-block:4px;z-index:2}
-  .quick-list{max-height:60px}
+  .quick-list{flex:none;max-height:60px}
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important;scroll-behavior:auto!important}

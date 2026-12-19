@@ -74,6 +74,18 @@ export function debounce(fn, delay = 300) {
   return wrapped;
 }
 
+// A note field starts at its compact CSS height and grows with its content up
+// to the max-height declared for it, so it never reserves a large empty box.
+// Hidden fields are skipped; the caller fits them again when they become active.
+export function fitTextarea(textarea) {
+  if (!textarea || textarea.getClientRects().length === 0) return;
+  const max = Number.parseFloat(getComputedStyle(textarea).maxHeight);
+  textarea.style.height = 'auto';
+  const next = Number.isFinite(max) ? Math.min(textarea.scrollHeight, max) : textarea.scrollHeight;
+  textarea.style.height = `${next}px`;
+  textarea.style.overflowY = textarea.scrollHeight > next + 1 ? 'auto' : 'hidden';
+}
+
 // A toast is fixed inside the current native window, so in dock mode it would
 // be clipped to the orb. The message is queued instead and `flushPendingToasts`
 // shows it as soon as a surface with room is active (UI-01).

@@ -77,9 +77,12 @@
     <section class="selected-summary" id="popupSummary" aria-live="polite"></section>
     <section class="quick-list" id="popupEvents" data-wheel-scroll aria-label="رویدادهای روز"></section>
     <section class="quick-note">
-      <label for="popupNote">یادداشت روز انتخاب‌شده</label>
+      <div class="note-foot">
+        <label for="popupNote">یادداشت روز انتخاب‌شده</label>
+        <span id="popupSaveState">ذخیره خودکار</span>
+        <button class="text-btn" id="popupClearNote" type="button">پاک کردن</button>
+      </div>
       <textarea id="popupNote" rows="2" placeholder="یادداشتی برای این روز بنویسید..."></textarea>
-      <div class="note-foot"><span id="popupSaveState">ذخیره خودکار</span><button class="text-btn" id="popupClearNote" type="button">پاک کردن</button></div>
     </section>
     <footer class="popup-foot">
       <button class="primary-btn" id="popupFull" type="button">نمای کامل</button>
@@ -126,18 +129,21 @@
       <button class="tab" data-view="reports" role="tab" type="button">گزارش‌ها</button>
       <button class="tab" data-view="trades" role="tab" type="button">معاملات</button>
       <button class="tab" data-view="search" role="tab" type="button">جست‌وجو</button>
-      <div class="tabs-spacer"></div>
-      <button class="subtle-btn" id="fullAddEvent" type="button">+ رویداد</button>
-      <button class="subtle-btn" id="fullAddTask" type="button">+ وظیفه</button>
-      <button class="subtle-btn" id="fullSettings" type="button">تنظیمات</button>
     </nav>
 
     <div class="full-toolbar">
-      <button class="primary-btn" id="todayBtn" type="button">امروز</button>
-      <div class="month-nav">
-        <button class="icon-btn" id="fullPrev" type="button" title="قبلی" aria-label="قبلی"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-left"></use></svg></button>
-        <button class="month-label" id="periodLabel" type="button" title="انتخاب تاریخ">--</button>
-        <button class="icon-btn" id="fullNext" type="button" title="بعدی" aria-label="بعدی"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-right"></use></svg></button>
+      <div class="toolbar-nav">
+        <button class="primary-btn" id="todayBtn" type="button">امروز</button>
+        <div class="month-nav">
+          <button class="icon-btn" id="fullPrev" type="button" title="قبلی" aria-label="قبلی"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-left"></use></svg></button>
+          <button class="month-label" id="periodLabel" type="button" title="انتخاب تاریخ">--</button>
+          <button class="icon-btn" id="fullNext" type="button" title="بعدی" aria-label="بعدی"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-right"></use></svg></button>
+        </div>
+      </div>
+      <div class="toolbar-actions">
+        <button class="subtle-btn" id="fullAddEvent" type="button">+ رویداد</button>
+        <button class="subtle-btn" id="fullAddTask" type="button">+ وظیفه</button>
+        <button class="subtle-btn" id="fullSettings" type="button">تنظیمات</button>
       </div>
       <div class="toolbar-right">
         <button class="subtle-btn" id="fullImport" type="button">ورود .ics</button>
@@ -148,27 +154,32 @@
     <div class="full-layout">
       <main class="calendar-stage" id="calendarStage" aria-live="polite"></main>
       <aside class="day-panel" id="dayPanel">
-        <div class="panel-kicker" id="panelKicker">روز انتخاب‌شده</div>
-        <h2 id="dayPanelTitle">--</h2>
-        <p class="muted" id="dayPanelSub">--</p>
-        <div class="holiday-list" id="holidayList"></div>
-        <div class="panel-section-title"><span id="companionClocksTitle">ساعت‌های همراه</span></div>
-        <div class="companion-clocks" id="companionClocks"></div>
-        <div class="panel-section-title"><span id="tradingSessionsTitle">جلسات معاملاتی</span></div>
-        <div class="session-list" id="sessionList"></div>
-        <div class="panel-section-title"><span id="eventsSectionTitle">رویدادها</span><button class="text-btn" id="panelAddEvent" type="button">+ افزودن</button></div>
-        <div class="event-list" id="eventList"></div>
-        <div class="panel-section-title"><span id="tasksSectionTitle">وظایف</span><button class="text-btn" id="panelAddTask" type="button">+ افزودن</button></div>
-        <div class="task-filters" id="taskFilters">
-          <select id="taskStatusFilter" class="task-filter" aria-label="فیلتر وضعیت"></select>
-          <select id="taskPriorityFilter" class="task-filter" aria-label="فیلتر اولویت"></select>
+        <div class="day-panel-body" id="dayPanelBody">
+          <div class="panel-kicker" id="panelKicker">روز انتخاب‌شده</div>
+          <h2 id="dayPanelTitle">--</h2>
+          <p class="muted" id="dayPanelSub">--</p>
+          <div class="holiday-list" id="holidayList"></div>
+          <div class="panel-section-title"><span id="eventsSectionTitle">رویدادها</span><button class="text-btn" id="panelAddEvent" type="button">+ افزودن</button></div>
+          <div class="event-list" id="eventList"></div>
+          <div class="panel-section-title"><span id="tasksSectionTitle">وظایف</span><button class="text-btn" id="panelAddTask" type="button">+ افزودن</button></div>
+          <div class="task-filters" id="taskFilters">
+            <select id="taskStatusFilter" class="task-filter" aria-label="فیلتر وضعیت"></select>
+            <select id="taskPriorityFilter" class="task-filter" aria-label="فیلتر اولویت"></select>
+          </div>
+          <div class="task-list" id="taskList"></div>
+          <div class="note-editor">
+            <div class="note-head">
+              <label for="fullNote">یادداشت روز</label>
+              <span id="fullSaveState" class="muted">ذخیره خودکار</span>
+            </div>
+            <textarea id="fullNote" placeholder="یادداشت‌ها به‌صورت خودکار ذخیره می‌شوند..."></textarea>
+          </div>
+          <div class="panel-section-title"><span id="companionClocksTitle">ساعت‌های همراه</span></div>
+          <div class="companion-clocks" id="companionClocks"></div>
+          <div class="panel-section-title"><span id="tradingSessionsTitle">جلسات معاملاتی</span></div>
+          <div class="session-list" id="sessionList"></div>
         </div>
-        <div class="task-list" id="taskList"></div>
-        <div class="note-editor">
-          <label for="fullNote">یادداشت روز</label>
-          <textarea id="fullNote" placeholder="یادداشت‌ها به‌صورت خودکار ذخیره می‌شوند..."></textarea>
-          <span id="fullSaveState" class="muted">ذخیره خودکار</span>
-        </div>
+        <div class="day-panel-fade" aria-hidden="true"></div>
       </aside>
     </div>
     <footer class="status-bar">
