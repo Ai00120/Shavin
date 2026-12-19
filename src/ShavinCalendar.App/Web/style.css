@@ -38,7 +38,11 @@
   --glass:rgba(34,26,23,.78);
   --glass-strong:rgba(42,33,29,.94);
   --surface:rgba(255,236,224,.06);
-  --surface-hover:rgba(255,236,224,.11);
+  --surface-hover:rgba(255,236,224,.16);
+  --surface-pressed:rgba(255,236,224,.26);
+  --scrollbar-track:rgba(255,236,224,.06);
+  --scrollbar-thumb:rgba(255,214,192,.3);
+  --scrollbar-thumb-hover:rgba(255,214,192,.5);
   --line:rgba(255,214,192,.13);
   --line-strong:rgba(255,214,192,.24);
   --text:#f8efe9;
@@ -92,6 +96,7 @@
   --focus:0 0 0 3px var(--accent);
   --blur:blur(24px) saturate(150%);
   --density:1;
+  color-scheme:dark;
 }
 /* Appearance switches (P7-01): set on <html> so the :root tokens above
    resolve against them.  medium/comfortable are the shipped defaults. */
@@ -106,7 +111,11 @@ body[data-theme="light"]{
   --glass:rgba(255,252,247,.84);
   --glass-strong:rgba(255,253,249,.96);
   --surface:rgba(74,42,30,.06);
-  --surface-hover:rgba(74,42,30,.11);
+  --surface-hover:rgba(74,42,30,.15);
+  --surface-pressed:rgba(74,42,30,.24);
+  --scrollbar-track:rgba(90,50,35,.08);
+  --scrollbar-thumb:rgba(90,50,35,.3);
+  --scrollbar-thumb-hover:rgba(90,50,35,.48);
   --line:rgba(90,50,35,.16);
   --line-strong:rgba(90,50,35,.24);
   --text:#2b201b;
@@ -145,7 +154,9 @@ body[data-theme="light"]{
   --orange-line:rgba(138,68,6,.36);
   --orange-soft:rgba(138,68,6,.1);
   --shadow:0 26px 60px rgba(74,42,30,.16),0 4px 14px rgba(74,42,30,.1),inset 0 1px 0 rgba(255,255,255,.65);
+  --focus:0 0 0 3px var(--accent);
   --blur:blur(22px) saturate(140%);
+  color-scheme:light;
 }
 body.web{background:radial-gradient(1200px 720px at 80% 8%,rgba(255,146,102,.22),transparent 62%),radial-gradient(900px 620px at 8% 94%,rgba(126,92,255,.16),transparent 62%),linear-gradient(165deg,#1d1512,#14100f 52%,#0b0807)}
 body.web[data-theme="light"]{background:radial-gradient(1200px 720px at 80% 8%,rgba(255,178,132,.5),transparent 64%),radial-gradient(900px 620px at 6% 94%,rgba(196,166,255,.3),transparent 64%),linear-gradient(165deg,#fdf8f1,#f7f1e8 55%,#f0e5d9)}
@@ -194,7 +205,13 @@ body[data-theme="high-contrast"]{
   --orange-line:#ffc46b;
   --orange-soft:rgba(255,196,107,.14);
   --surface:rgba(255,255,255,.08);
-  --surface-hover:rgba(255,255,255,.16);
+  --surface-hover:rgba(255,255,255,.2);
+  --surface-pressed:rgba(255,255,255,.3);
+  --scrollbar-track:#000;
+  --scrollbar-thumb:#ffd400;
+  --scrollbar-thumb-hover:#ffffff;
+  --focus:0 0 0 3px var(--accent);
+  color-scheme:dark;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:transparent;color:var(--text);font-family:var(--font);font-size:var(--fs-14);line-height:1.6;overflow:hidden;-webkit-font-smoothing:antialiased}
@@ -203,9 +220,14 @@ body[data-font="vazirmatn"]{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif}
 body[data-font="segoe"]{--font:'Segoe UI','Vazirmatn',Tahoma,sans-serif}
 body[data-font="tahoma"]{--font:Tahoma,'Segoe UI','Vazirmatn',sans-serif}
 button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer;border:0;background:none}
+/* Native button chrome, including the platform focus ring, is replaced by the
+   shared accent ring below; the emoji pin button was the visible leak. */
+button{-webkit-appearance:none;appearance:none;cursor:pointer;border:0;background:none}
 button:disabled{cursor:not-allowed;opacity:.5}
-:focus-visible{outline:none;box-shadow:var(--focus)}
+:focus{outline:none}
+/* The ring must win over a component's own resting shadow (the primary button
+   had one), so every focusable control paints the same accent ring. */
+:focus-visible{outline:none;box-shadow:var(--focus)!important}
 .hidden{display:none!important}
 .muted{color:var(--muted);font-size:var(--fs-12)}
 /* The window move is a real host DragMove posted by js/ui/window-drag.js;
@@ -244,12 +266,29 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:
 .danger-btn{border-radius:12px;padding:8px 12px;background:var(--red-soft);border:1px solid var(--red-line);color:var(--red)}
 .text-btn{background:none;color:var(--accent);font-size:var(--fs-12);padding:2px 4px;border-radius:7px}
 .text-btn:hover{text-decoration:underline}
+/* Pressed feedback: one vocabulary for every clickable row, chip, tab and day
+   cell.  A slight scale plus a darker tint reads on a light and a dark
+   surface; the colour comes from the theme's pressed token, never a white
+   alpha, so the light theme does not get a washed-out press. */
+.quick-item,.event-item,.event-main,.task-item,.task-open,.agenda-item,.nn-item,.activity-row,.inbox-kind-chip,.quick-menu-item,.trade-report-period-btn,.search-kind-chip,.search-row-open,.report-drill-open,.review-row-open,.review-period-btn,.event-actions button,.icon-btn,.subtle-btn,.tab,.day,.mini-day,.col-head,.weekday-toggle,.weekday-picker button,.segmented button,.month-label,.text-btn{transition:background-color .15s,color .15s,border-color .15s,transform .12s,filter .12s,box-shadow .15s}
+.quick-item:active:not(:disabled),.event-item:active:not(:disabled),.event-main:active:not(:disabled),.task-item:active:not(:disabled),.task-open:active:not(:disabled),.agenda-item:active:not(:disabled),.nn-item:active:not(:disabled),.activity-row:active:not(:disabled),.inbox-kind-chip:active:not(:disabled),.quick-menu-item:active:not(:disabled),.trade-report-period-btn:active:not(:disabled),.search-kind-chip:active:not(:disabled),.search-row-open:active:not(:disabled),.report-drill-open:active:not(:disabled),.review-row-open:active:not(:disabled),.review-period-btn:active:not(:disabled),.event-actions button:active:not(:disabled),.icon-btn:active:not(:disabled),.subtle-btn:active:not(:disabled),.tab:active:not(:disabled),.day:active:not(:disabled),.mini-day:active:not(:disabled),.col-head:active:not(:disabled),.weekday-toggle:active:not(:disabled),.weekday-picker button:active:not(:disabled),.segmented button:active:not(:disabled),.month-label:active:not(:disabled),.text-btn:active:not(:disabled){background-color:var(--surface-pressed);transform:scale(.97);filter:brightness(.98)}
+.primary-btn:active:not(:disabled),.danger-btn:active:not(:disabled){transform:scale(.97);filter:brightness(.9);box-shadow:0 6px 16px var(--accent-glow)}
 .time,.num,.clock{font-variant-numeric:tabular-nums}
 ::selection{background:var(--accent-soft);color:var(--text)}
+/* One scrollbar treatment for every theme.  The pseudo-elements add the
+   rounded thumb and its own hover state; the standard thin properties keep
+   every engine (and the fallback path) slim and theme-matched, so the
+   platform's black light-theme track never appears. */
 *::-webkit-scrollbar{width:10px;height:10px}
-*::-webkit-scrollbar-track{background:transparent}
-*::-webkit-scrollbar-thumb{background:var(--line-strong);border:2px solid transparent;border-radius:999px;background-clip:content-box}
-*::-webkit-scrollbar-thumb:hover{background:var(--accent-line);background-clip:content-box}
+*::-webkit-scrollbar-track{background:var(--scrollbar-track);border-radius:999px}
+*::-webkit-scrollbar-thumb{background:var(--scrollbar-thumb);border:2px solid transparent;border-radius:999px;background-clip:padding-box;min-height:32px}
+*::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-thumb-hover);background-clip:padding-box}
+*::-webkit-scrollbar-corner{background:transparent}
+*::-webkit-scrollbar-button{display:none;width:0;height:0}
+*{scrollbar-width:thin;scrollbar-color:var(--scrollbar-thumb) var(--scrollbar-track)}
+/* The standard property has no thumb-hover pseudo, so a scroll container
+   lifts its thumb token while the pointer is inside it. */
+.day-panel:hover,.modal-card:hover,.quick-list:hover,.event-list:hover,.task-list:hover,.time-grid:hover,.activity-view:hover,.inbox-view:hover,.focus-view:hover,.review-view:hover,.search-view:hover,.report-view:hover,.report-drill-list:hover,.reminder-tray:hover,.year-view:hover,.settings-section:hover,.zone-list:hover,.settings-sessions:hover{--scrollbar-thumb:var(--scrollbar-thumb-hover)}
 
 /* ---------- Popup ---------- */
 .popup{display:flex;flex-direction:column;gap:calc(8px * var(--density));padding:calc(12px * var(--density));border-radius:24px;background:linear-gradient(160deg,var(--surface),transparent 46%),var(--glass);backdrop-filter:var(--blur);border:1px solid var(--line-strong);box-shadow:var(--shadow);overflow:hidden}
@@ -266,7 +305,7 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:
 /* Pin states: none (dim), temp (accent), sticky (gold). The button is a
    tri-state cycle; aria-pressed plus the label announce the current state. */
 .pin-btn{font-size:var(--fs-13);line-height:1;opacity:.62}
-.pin-btn:hover{opacity:1}
+.pin-btn:hover,.pin-btn:focus-visible{opacity:1}
 .pin-btn.pinned{opacity:1;border-color:var(--accent);background:var(--accent-soft)}
 .pin-btn.sticky{border-color:var(--gold);background:var(--gold-soft)}
 .popup .weekdays,.popup .days-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
@@ -348,13 +387,13 @@ body[data-fullscreen="true"] .drag-zone{cursor:default}
 .full-date .time{font-size:var(--fs-19);color:var(--text);font-weight:700}
 .view-tabs{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .tab{padding:6px 11px;border-radius:10px;font-size:var(--fs-12);color:var(--muted);border:1px solid transparent;transition:background .15s,color .15s,border-color .15s}
-.tab:hover{background:var(--surface);color:var(--text)}
+.tab:hover{background:var(--surface-hover);color:var(--text)}
 .tab.active{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line);font-weight:600;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
 .tabs-spacer{flex:1}
 .full-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .month-nav{display:flex;align-items:center;gap:6px}
 .month-label{background:none;font-size:var(--fs-16);font-weight:700;padding:5px 12px;border-radius:10px}
-.month-label:hover{background:var(--surface)}
+.month-label:hover{background:var(--surface-hover)}
 .toolbar-right{display:flex;gap:6px;flex-wrap:wrap}
 .full-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:calc(14px * var(--density));flex:1;min-height:0}
 .calendar-stage{display:flex;flex-direction:column;min-height:0;overflow:hidden}
@@ -521,7 +560,8 @@ body.show-week-numbers .popup .weekdays,body.show-week-numbers .popup .days-grid
 .mini-month h4{margin:0 0 4px;font-size:var(--fs-11);text-align:center;color:var(--accent)}
 .mini-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:1px}
 .mini-grid span{font-size:var(--fs-7-5);text-align:center;color:var(--faint)}
-.mini-day{font-size:var(--fs-8-5);text-align:center;border-radius:4px;padding:1px 0;color:var(--text)}
+.mini-day{font-size:var(--fs-8-5);text-align:center;border-radius:4px;padding:1px 0;color:var(--text);transition:background .12s,transform .12s,filter .12s}
+.mini-day:hover{background:var(--surface-hover)}
 .mini-day.outside{color:var(--outside)}
 .mini-day.outside.weekend{color:var(--outside-red)}
 .mini-day.outside.holiday{color:var(--outside-gold)}
@@ -688,7 +728,8 @@ body.show-week-numbers .popup .weekdays,body.show-week-numbers .popup .days-grid
 .modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 .modal-actions .left{margin-inline-end:auto}
 .weekday-picker{display:flex;gap:4px;flex-wrap:wrap}
-.weekday-picker button{width:34px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-size:var(--fs-10)}
+.weekday-picker button{width:34px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-size:var(--fs-10);transition:background .15s,border-color .15s,transform .12s,filter .12s}
+.weekday-picker button:hover{background:var(--surface-hover);border-color:var(--line-strong)}
 .weekday-picker button.on{background:var(--accent);color:var(--on-accent);border-color:transparent}
 .reminder-list{display:flex;flex-direction:column;gap:5px}
 .reminder-row{display:flex;gap:6px;align-items:center}
@@ -714,8 +755,10 @@ body[data-capture-open="true"] .reminder-tray{visibility:hidden}
 .reminder-card-meta{font-size:var(--fs-10);color:var(--muted)}
 .reminder-card-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .reminder-card-actions button{font-size:var(--fs-11);padding:5px 9px;border-radius:9px}
+.reminder-card-actions button:hover{background:var(--surface-hover)}
 .reminder-snooze-row{display:flex;gap:4px;align-items:center}
 .reminder-snooze{font-size:var(--fs-11);padding:4px 6px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--text);min-width:0}
+.reminder-snooze:hover{background:var(--surface-hover);border-color:var(--line-strong)}
 .hint{font-size:var(--fs-10);color:var(--muted);margin-top:4px}
 .warning-box{border:1px solid var(--orange-line);background:var(--orange-soft);color:var(--orange);border-radius:10px;padding:8px 10px;font-size:var(--fs-11);margin-top:8px}
 .report-box{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--surface);font-size:var(--fs-11);max-height:180px;overflow:auto;white-space:pre-wrap}
@@ -776,7 +819,8 @@ body[data-capture-open="true"] .reminder-tray{visibility:hidden}
 .session-editor-head .session-label{flex:1}
 .session-editor-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
 .weekday-toggles{display:flex;gap:4px;flex-wrap:wrap}
-.weekday-toggle{width:26px;height:24px;border-radius:7px;border:1px solid var(--line);background:var(--surface);font-size:var(--fs-10)}
+.weekday-toggle{width:26px;height:24px;border-radius:7px;border:1px solid var(--line);background:var(--surface);font-size:var(--fs-10);transition:background .15s,border-color .15s,transform .12s,filter .12s}
+.weekday-toggle:hover{background:var(--surface-hover);border-color:var(--line-strong)}
 .weekday-toggle.on{background:var(--accent);color:var(--on-accent);border-color:transparent}
 .segmented{display:flex;gap:4px;flex-wrap:wrap}
 /* Appearance controls (P7-01): the control and its own reset button share a
@@ -802,7 +846,8 @@ body[data-capture-open="true"] .reminder-tray{visibility:hidden}
 .profile-name-input{flex:1 1 160px;min-width:0;border-radius:8px;border:1px solid var(--line);background:var(--field);padding:5px 7px}
 .profile-save-row select{flex:0 0 auto;min-width:96px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:var(--text);padding:5px 7px}
 .profile-state{margin:2px 0 6px}
-.segmented button{padding:5px 9px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-size:var(--fs-11)}
+.segmented button{padding:5px 9px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-size:var(--fs-11);transition:background .15s,border-color .15s,transform .12s,filter .12s}
+.segmented button:hover{background:var(--surface-hover);border-color:var(--line-strong)}
 .segmented button.on{background:var(--accent);color:var(--on-accent);border-color:transparent}
 /* ---------- Checkboxes and radios ---------- */
 /* One box for every checkbox, everywhere.  The checked state is a solid accent
@@ -817,7 +862,7 @@ input[type="checkbox"]:checked:hover:not(:disabled),input[type="checkbox"]:indet
 input[type="checkbox"]::after{content:none}
 input[type="checkbox"]:checked::after{content:'';width:4px;height:8px;border:solid var(--check);border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
 input[type="checkbox"]:indeterminate::after{content:'';width:10px;height:2px;border:0;border-radius:1px;background-color:var(--check);transform:none}
-input[type="checkbox"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px;box-shadow:none}
+input[type="checkbox"]:focus-visible{outline:none;box-shadow:var(--focus)}
 input[type="checkbox"]:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}
 input[type="checkbox"]:disabled:hover{border-color:var(--line-strong);background-color:var(--surface)}
 input[type="checkbox"]:checked:disabled:hover,input[type="checkbox"]:indeterminate:disabled:hover{border-color:var(--check);background-color:var(--accent)}
@@ -847,13 +892,19 @@ input[type="radio"]{width:var(--check-size);height:var(--check-size);flex:0 0 va
   .popup-foot{position:sticky;bottom:0;background:var(--glass-strong);padding-block:4px;z-index:2}
   .quick-list{max-height:60px}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}.dock-orb:hover,.primary-btn:hover{transform:none!important}}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+  :is(.dock-orb,.icon-btn,.primary-btn,.subtle-btn,.day,.mini-month):hover{transform:none!important}
+  *:active{transform:none!important}
+}
 body.reduced-motion *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
-body.reduced-motion .dock-orb:hover,body.reduced-motion .primary-btn:hover{transform:none!important}
+body.reduced-motion :is(.dock-orb,.icon-btn,.primary-btn,.subtle-btn,.day,.mini-month):hover{transform:none!important}
+body.reduced-motion *:active{transform:none!important}
 /* Windows forced-colors mode owns the palette; keep the focus ring and the
    selected states visible with system colours instead of the app accent. */
 @media (forced-colors:active){
-  :focus-visible{outline:3px solid Highlight;outline-offset:2px;box-shadow:none}
+  :focus-visible{outline:3px solid Highlight;outline-offset:2px;box-shadow:none!important}
+  input[type="checkbox"]:focus-visible{outline:2px solid Highlight;outline-offset:2px;box-shadow:none!important}
   button,input,select,textarea{border-color:ButtonText}
   .day.selected,.tab.active,.mini-day.selected,.week-head .col-head.selected,.day-head .col-head.selected{outline:2px solid Highlight;outline-offset:2px}
   .day.today .num,.week-head .col-head.today .dnum,.day-head .col-head.today .dnum,.mini-day.today{background:Highlight;color:HighlightText}
@@ -968,7 +1019,8 @@ body[data-focus="paused"] .dock-orb{box-shadow:0 0 0 3px var(--orange),0 12px 30
 .review-intro{margin:0;font-size:var(--fs-10-5);line-height:1.8;color:var(--muted)}
 .review-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .review-period{display:inline-flex;border:1px solid var(--line);border-radius:11px;overflow:hidden}
-.review-period-btn{padding:6px 14px;font-size:var(--fs-11-5);color:var(--muted);background:var(--surface)}
+.review-period-btn{padding:6px 14px;font-size:var(--fs-11-5);color:var(--muted);background:var(--surface);transition:background .15s,color .15s,transform .12s,filter .12s}
+.review-period-btn:hover{background:var(--surface-hover);color:var(--text)}
 .review-period-btn.active{background:var(--accent-soft);color:var(--text);font-weight:600}
 .review-range{font-size:var(--fs-11);font-variant-numeric:tabular-nums}
 .review-summary{font-size:var(--fs-10-5);color:var(--muted);font-variant-numeric:tabular-nums}

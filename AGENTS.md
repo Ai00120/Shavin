@@ -1028,6 +1028,21 @@ python3 scripts/make_manifest.py --final
   `tests-js/checkbox-visibility.test.js` and
   `tests-js/browser/checkbox-visibility.mjs`; before/after reference images
   live in `docs/screenshots/ui-polish/checkbox-*.png`.
+- Interaction states are shared tokens, not per-surface patches (UI-07):
+  `--surface-hover`/`--surface-pressed` carry the perceivable hover and press
+  tint in every theme, `--scrollbar-track`/`--scrollbar-thumb`/
+  `--scrollbar-thumb-hover` drive slim rounded scrollbars
+  (`scrollbar-width:thin`/`scrollbar-color` plus `::-webkit-scrollbar`, with a
+  scroll container lifting its thumb on hover), and `--focus` is re-declared
+  in the light and high-contrast blocks so the ring follows the theme accent
+  instead of the dark `:root` value. `:focus-visible` paints the accent ring
+  with `!important` over a control's resting shadow, `button` chrome is reset
+  so the emoji pin cannot leak a UA ring, and buttons, tabs, day cells and list
+  rows share one `:active` scale/tint. `prefers-reduced-motion` and
+  `body.reduced-motion` cancel both the hover lift and the pressed scale;
+  forced colours keep the system ring. No data, schema or preference change.
+  Guarded by `tests-js/browser/ui-polish.mjs`; screenshots live in
+  `docs/screenshots/ui-polish/`. Real WPF/WebView2 rendering is NOT RUN.
 - The recurrence set opens with DTSTART: `expandOccurrences` in
   `js/core/recurrence.js` emits the DTSTART date as occurrence #1 even when a
   BYDAY/BYMONTHDAY/BYMONTH filter does not match it (RFC 5545 3.8.5.3), so it

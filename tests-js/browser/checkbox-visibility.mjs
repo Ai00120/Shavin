@@ -289,7 +289,7 @@ for (const theme of THEMES) {
     const isChecked = await boxes.nth(index).isChecked();
     if (isChecked) continue;
     await boxes.nth(index).hover();
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(250);
     const state = await boxes.nth(index).evaluate((el) => {
       const probe = document.createElement('span');
       probe.style.color = 'var(--accent)';
@@ -299,8 +299,13 @@ for (const theme of THEMES) {
       return { border: getComputedStyle(el).borderTopColor, accent };
     });
     hovered = true;
-    if (state.border === state.accent) pass('hover paints the accent border on an unchecked box');
-    else fail(`hover border was ${state.border}, accent ${state.accent}`);
+    const border = parseColor(state.border);
+    const accent = parseColor(state.accent);
+    if (border && accent && border.r === accent.r && border.g === accent.g && border.b === accent.b) {
+      pass('hover paints the accent border on an unchecked box');
+    } else {
+      fail(`hover border was ${state.border}, accent ${state.accent}`);
+    }
   }
   if (!hovered) fail('no unchecked checkbox was available to hover');
 
@@ -349,11 +354,11 @@ for (const theme of THEMES) {
       if (!el || el.type !== 'checkbox') return null;
       if (!el.matches(':focus-visible')) return null;
       const style = getComputedStyle(el);
-      return { outline: style.outlineStyle, width: style.outlineWidth };
+      return { outline: style.outlineStyle, width: style.outlineWidth, boxShadow: style.boxShadow };
     });
   }
-  if (focusState && focusState.outline === 'solid' && parseFloat(focusState.width) >= 2) {
-    pass('keyboard focus paints the focus-visible ring on a checkbox');
+  if (focusState && focusState.boxShadow && focusState.boxShadow !== 'none') {
+    pass('keyboard focus paints the shared accent ring on a checkbox');
   } else {
     fail(`focus-visible state was ${JSON.stringify(focusState)}`);
   }

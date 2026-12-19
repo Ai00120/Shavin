@@ -81,7 +81,7 @@ test('each theme keeps the tick at 3:1 against its accent', () => {
 
 test('hover, focus-visible, disabled and indeterminate states exist', () => {
   assert.match(CSS, /input\[type="checkbox"\]:not\(:checked\):not\(:indeterminate\):hover:not\(:disabled\)\{[^}]*border-color:var\(--accent\)/);
-  assert.match(CSS, /input\[type="checkbox"\]:focus-visible\{[^}]*outline:2px solid var\(--accent\)/);
+  assert.match(CSS, /input\[type="checkbox"\]:focus-visible\{[^}]*box-shadow:var\(--focus\)/);
   assert.match(CSS, /input\[type="checkbox"\]:disabled\{[^}]*cursor:not-allowed/);
   assert.match(CSS, /input\[type="checkbox"\]:indeterminate::after\{[^}]*background-color:var\(--check\)/);
 });

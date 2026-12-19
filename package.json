@@ -59,6 +59,7 @@
     "test:browser:backup": "node tests-js/browser/backup-health.mjs",
     "test:browser:perf": "node tests-js/browser/perf-profile.mjs",
     "test:browser:dayreadability": "node tests-js/browser/day-readability.mjs",
+    "test:browser:uipolish": "node tests-js/browser/ui-polish.mjs",
     "release:gate": "node scripts/release-gate.mjs"
   },
   "engines": {
