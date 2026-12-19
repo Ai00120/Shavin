@@ -145,7 +145,9 @@ await page.waitForTimeout(300);
 assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 1, 'the event editor owns the record');
 assert.equal(await page.locator('#modalRoot input[type="text"]').first().inputValue(), 'جلسه‌ی معاملاتی لندن',
   'the editor shows the linked event, not a copy of it');
-await page.locator('#modalRoot .modal-backdrop').click({ position: { x: 4, y: 4 } });
+// The scrim is pointer-transparent so the surface exit controls stay hittable;
+// openModal owns the outside press, so the corner click still closes the dialog.
+await page.mouse.click(4, 4);
 await page.waitForTimeout(300);
 assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 0);
 

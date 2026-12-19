@@ -183,6 +183,26 @@ python3 scripts/make_manifest.py --final
   `tests-js/settings-preview.test.js` and
   `tests-js/browser/settings-preview.mjs`; docs live in
   `docs/SETTINGS_PREVIEW_FA.md`.
+- Settings labels are one visible name per control, not two: the `checkRow`
+  helper in `settings.js` wraps the input in the only label and passes an
+  optional short hint, and `formRow` skips its row label when the wrapper
+  already carries text (a bare checkbox wrapper still gets the row label). The
+  hint is linked through `aria-describedby`, every new hint exists in `fa` and
+  `en`, and the control ids and live-value handlers are unchanged. Guarded by
+  `tests-js/settings-cleanup.test.js` and
+  `tests-js/browser/settings-labels.mjs`.
+- Overlay exits work on the first click: `.modal-backdrop` is
+  `pointer-events:none` and `.modal-card` restores `pointer-events:auto`, so
+  the full "back to dock" and the popup close controls (`[data-overlay-exit]`)
+  stay hittable while a dialog is open. `openModal` owns every outside press:
+  a press on an exit control closes the dialog and lets that control's click
+  run (one click leaves the surface), any other outside press closes the dialog
+  and the following click is swallowed so a covered control never runs, and the
+  one-click guard is installed before the dialog handler and cleared by the
+  next press or key. A replaced dialog removes its old listeners. Escape and
+  the dialog's × close only the dialog. Guarded by
+  `tests-js/settings-cleanup.test.js` and
+  `tests-js/browser/settings-close.mjs` (including repeated cycles).
 - Accessibility and RTL/LTR (P7-04, A11Y-01, LOC-01) are a shared pattern,
   not per-screen patches: `js/core/a11y.js` is pure and owns the accname
   fallback order, WCAG thresholds and contrast maths; `formRow` in

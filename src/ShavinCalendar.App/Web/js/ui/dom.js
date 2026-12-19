@@ -113,7 +113,29 @@ export function flushPendingToasts() {
 // nested one (a confirm opened from settings) keeps no key handler, so Escape
 // can never close a dialog the user is no longer looking at.
 let activeModalKeyHandler = null;
+let activeModalTeardown = null;
 let modalSequence = 0;
+
+// An outside press closes the dialog, but the click that follows must not run
+// the control under the scrim. The guard is installed before a dialog adds its
+// own pointer handler, so it clears a stale flag first and swallows exactly one
+// click; a dialog that is closed on pointerdown cannot remove it mid-gesture.
+let pendingClickSwallow = false;
+let clickGuardInstalled = false;
+const clearPendingClickSwallow = () => { pendingClickSwallow = false; };
+const swallowPendingClick = (event) => {
+  if (!pendingClickSwallow) return;
+  pendingClickSwallow = false;
+  event.preventDefault();
+  event.stopPropagation();
+};
+function installClickGuard() {
+  if (clickGuardInstalled || typeof document === 'undefined') return;
+  clickGuardInstalled = true;
+  document.addEventListener('pointerdown', clearPendingClickSwallow, true);
+  document.addEventListener('keydown', clearPendingClickSwallow, true);
+  document.addEventListener('click', swallowPendingClick, true);
+}
 
 const MODAL_FOCUSABLE = [
   'a[href]', 'button:not([disabled])', 'input:not([disabled]):not([type="hidden"])',
@@ -129,8 +151,11 @@ function focusableIn(card) {
 // takes focus on open, keeps Tab inside itself and returns focus to the opener
 // on close.  Without the trap, Tab reaches the calendar behind the modal.
 export function openModal(content, { wide = false, onClose } = {}) {
+  // A dialog replaced by a nested one leaves no listener behind: the old
+  // backdrop is removed, so its keyboard and pointer handlers must go too.
+  activeModalTeardown?.();
+  installClickGuard();
   const root = byId('modalRoot');
-  if (activeModalKeyHandler) document.removeEventListener('keydown', activeModalKeyHandler);
   const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let closed = false;
   const card = h('div', {
@@ -143,13 +168,14 @@ export function openModal(content, { wide = false, onClose } = {}) {
   const close = () => {
     if (closed) return;
     closed = true;
+    teardown();
+    // A stale dialog that was already replaced must not clear the live one.
+    if (!backdrop.isConnected) return;
     // Blur before removal: detaching the focused node makes Chromium fire
     // pointer boundary events for the surface revealed underneath.
     if (card.contains(document.activeElement)) document.activeElement.blur();
     document.dispatchEvent(new CustomEvent('shavin:modal-closing'));
     root.replaceChildren();
-    document.removeEventListener('keydown', onKey);
-    if (activeModalKeyHandler === onKey) activeModalKeyHandler = null;
     bridge.overlay(false);
     if (previousFocus?.isConnected && previousFocus !== document.body) previousFocus.focus();
     onClose?.();
@@ -181,11 +207,35 @@ export function openModal(content, { wide = false, onClose } = {}) {
       first.focus();
     }
   };
+  // The scrim itself is pointer-transparent so a global surface exit (the
+  // full "back to dock" and the popup close controls) can still be hit. Every
+  // other outside press closes the dialog and is swallowed, so a control that
+  // is visually covered by the scrim never runs.
+  const onPointerDown = (event) => {
+    if (closed || !backdrop.isConnected) return;
+    if (event.button !== 0) return;
+    if (card.contains(event.target)) return;
+    if (event.target.closest?.('[data-overlay-exit]')) {
+      // Close this dialog, then let the exit control's own click handler run:
+      // one press on "back to dock" must close the dialog and leave the mode.
+      close();
+      return;
+    }
+    pendingClickSwallow = true;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  };
+  const teardown = () => {
+    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('pointerdown', onPointerDown, true);
+    if (activeModalKeyHandler === onKey) activeModalKeyHandler = null;
+    if (activeModalTeardown === teardown) activeModalTeardown = null;
+  };
   activeModalKeyHandler = onKey;
-  backdrop.addEventListener('mousedown', (event) => {
-    if (event.target === backdrop) close();
-  });
+  activeModalTeardown = teardown;
   document.addEventListener('keydown', onKey);
+  document.addEventListener('pointerdown', onPointerDown, true);
   bridge.overlay(true);
   root.replaceChildren(backdrop);
   const heading = card.querySelector('h1,h2,h3,h4');
@@ -218,15 +268,35 @@ export function formRow(label, control, { full = false, hint } = {}) {
     if (!control.id) control.id = `shavin-field-${++formFieldSequence}`;
     row.append(h('label', { for: control.id }, labelText), control);
   } else if (control.tagName === 'LABEL') {
-    // The control already wraps its own input and carries its own label.
-    row.append(h('span', { class: 'form-label' }, labelText), control);
+    // A wrapper that already carries visible text (a check row) is the label;
+    // adding the row label again would announce the same name twice. A bare
+    // wrapper (a checkbox with no text) gets the row label as its own text, so
+    // the input still has exactly one name.
+    if (control.textContent.trim()) row.append(control);
+    else {
+      control.append(h('span', {}, labelText));
+      row.append(control);
+    }
   } else {
     const labelId = `shavin-field-label-${++formFieldSequence}`;
     if (!control.getAttribute('role')) control.setAttribute('role', 'group');
     control.setAttribute('aria-labelledby', labelId);
     row.append(h('label', { class: 'form-label', id: labelId }, labelText), control);
   }
-  if (hint) row.append(h('span', { class: 'hint' }, hint));
+  if (hint) {
+    const hintEl = hint instanceof Node ? hint : h('span', { class: 'hint' }, hint);
+    if (!hintEl.id) hintEl.id = `shavin-field-hint-${++formFieldSequence}`;
+    // Helper text is part of the control's accessible description, so a screen
+    // reader reads it with the label instead of as unrelated text.
+    const described = control.matches?.('input,select,textarea')
+      ? control
+      : control.querySelector?.('input,select,textarea');
+    if (described) {
+      const current = described.getAttribute('aria-describedby');
+      described.setAttribute('aria-describedby', current ? `${current} ${hintEl.id}` : hintEl.id);
+    }
+    row.append(hintEl);
+  }
   return row;
 }
 
