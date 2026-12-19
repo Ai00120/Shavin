@@ -1,7 +1,7 @@
 // Small safe DOM helpers.  User content is only ever assigned through
 // textContent / setAttribute; innerHTML is not used anywhere in the UI.
 import { bridge } from './bridge.js';
-
+import { canHostOverlay, nextPendingOverlay, pushPendingOverlay } from './overlay-fit.js';
 
 export function h(tag, attrs = {}, children = []) {
   const el = document.createElement(tag);
@@ -74,13 +74,39 @@ export function debounce(fn, delay = 300) {
   return wrapped;
 }
 
-export function showToast(message, kind = '') {
-  const toast = byId('toast');
-  if (!toast) return;
+// A toast is fixed inside the current native window, so in dock mode it would
+// be clipped to the orb. The message is queued instead and `flushPendingToasts`
+// shows it as soon as a surface with room is active (UI-01).
+let pendingToasts = [];
+
+function paintToast(toast, message, kind) {
   toast.textContent = message;
   toast.className = `toast ${kind}`.trim();
   clearTimeout(showToast._timer);
   showToast._timer = setTimeout(() => toast.classList.add('hidden'), 2600);
+}
+
+export function showToast(message, kind = '') {
+  const toast = byId('toast');
+  if (!toast) return;
+  if (!canHostOverlay({ width: window.innerWidth, height: window.innerHeight })) {
+    pendingToasts = pushPendingOverlay(pendingToasts, { message, kind });
+    return;
+  }
+  paintToast(toast, message, kind);
+}
+
+// The queued message with the highest priority is shown first; the rest are
+// dropped because a single toast element shows one state at a time.
+export function flushPendingToasts() {
+  const toast = byId('toast');
+  if (!toast || pendingToasts.length === 0) return false;
+  if (!canHostOverlay({ width: window.innerWidth, height: window.innerHeight })) return false;
+  const next = nextPendingOverlay(pendingToasts);
+  pendingToasts = [];
+  if (!next) return false;
+  paintToast(toast, next.message, next.kind);
+  return true;
 }
 
 // Only the topmost dialog answers Escape.  A dialog that is replaced by a

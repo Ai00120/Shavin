@@ -1,7 +1,7 @@
 // Application controller: state, persistence, navigation, reminders and the
 // orchestration of the three surfaces (dock, popup, full).
 import { bridge } from './bridge.js';
-import { h, byId, replace, showToast, debounce, openModal } from './dom.js';
+import { h, byId, replace, showToast, flushPendingToasts, debounce, openModal } from './dom.js';
 import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
 import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPRESS_MS } from './dock-drag.js';
 import { canStartWindowDrag } from './window-drag.js';
@@ -1545,6 +1545,17 @@ export class ShavinApp {
     if (next === 'popup' && previous !== 'popup') this.openPopupSession();
     else if (next !== 'popup' && previous === 'popup') this.closePopupSession();
     byId('dockBtn')?.setAttribute('aria-expanded', String(next !== 'dock'));
+    // A notice or reminder card raised while the window was the dock orb waits
+    // for a surface that can show it (UI-01).
+    if (next !== 'dock') this.flushDeferredOverlays();
+  }
+
+  // Body-level overlays are clipped by the dock-sized window, so the toast and
+  // the reminder tray queue their content and both are flushed here: on a mode
+  // change and on the window resize the host performs for that change.
+  flushDeferredOverlays() {
+    flushPendingToasts();
+    this._reminderTray.flush();
   }
 
   // The host owns the real window flags. The page only paints the controls and
@@ -1902,7 +1913,14 @@ export class ShavinApp {
 
     const start = { saturday: 6, sunday: 0, monday: 1 }[this.prefs.firstDayOfWeek] ?? 6;
     const ordered = Array.from({ length: 7 }, (_, i) => (start + i) % 7);
-    replace(byId('popupWeekdays'), ordered.map((index) => h('span', { class: this.isWeekendWeekday(index) ? 'weekend' : '' }, weekdayName(index, this.locale, true))));
+    // The grid below is the month grid, which gains one week-number cell per
+    // row when the preference is on, so the weekday header needs the matching
+    // leading column; otherwise the header and the dates disagree.
+    const weekdayCells = this.prefs.weekNumbers ? [h('span', { class: 'weeknum-col', 'aria-hidden': 'true' }, '#')] : [];
+    for (const index of ordered) {
+      weekdayCells.push(h('span', { class: this.isWeekendWeekday(index) ? 'weekend' : '' }, weekdayName(index, this.locale, true)));
+    }
+    replace(byId('popupWeekdays'), weekdayCells);
 
     // The popup reuses the month grid markup via renderMonth for consistency.
     const monthEl = renderMonth(this);
@@ -4715,5 +4733,8 @@ export class ShavinApp {
     });
 
     window.addEventListener('online', () => {});
+    // The host resizes the one native window between the dock, popup and full
+    // boxes, so a resize is also the moment a queued notice becomes readable.
+    window.addEventListener('resize', () => this.flushDeferredOverlays());
   }
 }

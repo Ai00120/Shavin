@@ -888,6 +888,36 @@ python3 scripts/make_manifest.py --final
   5 MB through the real `DataFileStore`, 1 s ceiling).
   Windows WPF/WebView2 profiling is NOT RUN.
 
+- Responsive layout and overlay stacking (Phase 4 / UI-01…UI-04, SET-06) is the
+  visual contract for the three window boxes: `.popup-head` sizes its action
+  track from its five 31 DIP buttons (`32px minmax(0,1fr) auto`, never a fixed
+  `104px` column that squeezed them to ~19px at 360 DIP), `.popup-foot` wraps
+  instead of squeezing its primary button, `body.show-week-numbers .popup`
+  repeats the eight-column month grid (48 cells) and `renderPopup()` emits the
+  matching `#` weekday header, `.settings-grid` collapses to one column below
+  720px (the popup is 360–460 DIP) and `.session-editor-grid` uses
+  `auto-fit minmax(96px,1fr)`. Below 560px of height `.calendar-stage` and the
+  popup scroll (`overflow-y:auto`, `.month-view{flex:none}`, popup day 28px,
+  sticky `.popup-foot`) instead of being clipped by a parent that hides its
+  overflow. The stack is `.quick-menu` 60 < `.reminder-tray` 110 <
+  `.modal-backdrop` 120 < `.toast` 130: a dialog covers the interactive
+  reminder card (its focus trap cannot reach it) and the toast stays readable
+  but is `pointer-events:none` so it never swallows a dialog click; in the popup
+  the tray sits 64px from the bottom so the footer and the capture footer stay
+  free, and it hides while the capture panel is open. `js/ui/overlay-fit.js` is
+  pure and decides whether a body-level notice fits (`OVERLAY_MIN_WIDTH` 240,
+  `OVERLAY_MIN_HEIGHT` 160): in dock mode (76–100 DIP) a toast or reminder card
+  is queued (max 3, error > warning > success, newer wins at equal rank) and
+  `flushDeferredOverlays()` shows it on the next non-dock mode or `resize`, so a
+  reminder is still delivered (`meta.firedReminders`) and only its card waits.
+  No data, schema or preference change. Guarded by
+  `tests-js/overlay-fit.test.js`, `tests-js/responsive-layout.test.js` and
+  `tests-js/browser/responsive-layout.mjs`; docs live in
+  `docs/RESPONSIVE_LAYOUT_FA.md`. Chromium viewports mirror the DIP boxes
+  (popup 360×600/400×650/460×720, full 1100×664/1100×712/1100×780, 984×528 at
+  125 %, 895×469 at 150 %, maximized 1366×768, fullscreen 1920×1080); real
+  WPF/WebView2 window states and system DPI are NOT RUN.
+
 - Installer upgrade/repair/rollback (P8-07 / REL-01, R-17) is one staged file
   transaction in `installer/ShavinCalendar.nsi`: the new build is extracted to
   `<InstallDir>.__stage`, verified, the installed tree is renamed to
