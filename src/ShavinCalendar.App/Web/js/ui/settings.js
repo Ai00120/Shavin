@@ -20,6 +20,10 @@ import {
   REMINDER_REPEAT_MAX_REPEATS_MIN, REMINDER_REPEAT_MAX_REPEATS_MAX
 } from '../core/reminders.js';
 
+// A row toggle has no visible text label, so wrapping it keeps the same
+// comfortable click target as a check row without changing the box size.
+const toggleHit = (input) => h('label', { class: 'check-hit' }, [input]);
+
 export function openSettings(state) {
   const t = state.t;
   const prefs = state.prefs;
@@ -440,7 +444,7 @@ export function openSettings(state) {
         }
       }, '×');
       return h('div', { class: `zone-row${zone.enabled === false ? ' off' : ''}`, dataset: { zone: zone.id } }, [
-        toggle, label, h('span', { class: 'zone-id' }, zone.id), remove
+        toggleHit(toggle), label, h('span', { class: 'zone-id' }, zone.id), remove
       ]);
     }));
   };
@@ -596,7 +600,7 @@ export function openSettings(state) {
         }
       }, '×');
       return h('div', { class: `session-editor${session.enabled === false ? ' off' : ''}`, dataset: { session: session.id } }, [
-        h('div', { class: 'session-editor-head' }, [enabled, label, remove]),
+        h('div', { class: 'session-editor-head' }, [toggleHit(enabled), label, remove]),
         h('div', { class: 'session-editor-grid' }, [
           formRow(t('sessionZone'), zone),
           formRow(t('sessionStart'), start),

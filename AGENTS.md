@@ -992,6 +992,20 @@ python3 scripts/make_manifest.py --final
   are `unconfirmed`, there is no certificate, and the manifest's artifact hashes
   are historical (not re-verifiable in a source checkout). Guarded by
   `tests-js/release-gate.test.js`; docs live in `docs/RELEASE_QA_GATES_FA.md`.
+- Checkbox visibility (UI-05) is one contract across settings, editors, focus
+  and trades: `--check-size` (20px) is the only size, so no surface keeps a
+  15/16px override (the time-zone and session toggles used to). The checked
+  state is a solid `background-color:var(--accent)` with a visible
+  `border-color:var(--check)`, never a gradient, and `--check` is a literal per
+  theme (dark `#2a1108`, light `#fff8f4`, high contrast `#000000`) that keeps at
+  least 3:1 against that fill. The tick is a 4×8px border rotated inside the
+  box; unchecked stays translucent and quiet. Hover, `:focus-visible`, disabled
+  and `:indeterminate` states exist, `.form-row` excludes checkbox/radio from
+  its text-field padding, and the label-less row toggles are wrapped in a
+  `.check-hit` label for a comfortable target. Guarded by
+  `tests-js/checkbox-visibility.test.js` and
+  `tests-js/browser/checkbox-visibility.mjs`; before/after reference images
+  live in `docs/screenshots/ui-polish/checkbox-*.png`.
 - The recurrence set opens with DTSTART: `expandOccurrences` in
   `js/core/recurrence.js` emits the DTSTART date as occurrence #1 even when a
   BYDAY/BYMONTHDAY/BYMONTH filter does not match it (RFC 5545 3.8.5.3), so it
