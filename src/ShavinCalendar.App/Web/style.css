@@ -52,6 +52,14 @@
   --on-accent:#2a1108;
   --today-a:rgba(255,158,120,.28);
   --today-b:rgba(239,117,102,.14);
+  /* Out-of-month day text.  Separate from --faint because the cell keeps a
+     surface background: these values hold 3:1 against it, so an outside day is
+     de-emphasised without becoming invisible.  The weekend/holiday hues keep
+     their own de-emphasised values so the meaning survives. */
+  --outside:#8f7d74;
+  --outside-faint:#8a7971;
+  --outside-red:#b96a76;
+  --outside-gold:#b39a6c;
   --field:rgba(12,8,7,.42);
   --card:rgba(42,33,29,.92);
   --scrim:rgba(8,4,3,.6);
@@ -112,6 +120,10 @@ body[data-theme="light"]{
   --on-accent:#fff8f4;
   --today-a:rgba(171,63,36,.2);
   --today-b:rgba(171,63,36,.09);
+  --outside:#8a7264;
+  --outside-faint:#8b7669;
+  --outside-red:#a85450;
+  --outside-gold:#8a6a2a;
   --field:rgba(255,255,255,.78);
   --card:rgba(255,253,249,.9);
   --scrim:rgba(60,35,25,.32);
@@ -157,6 +169,10 @@ body[data-theme="high-contrast"]{
   --on-accent:#000000;
   --today-a:rgba(255,212,0,.28);
   --today-b:rgba(255,212,0,.12);
+  --outside:#c9c9c9;
+  --outside-faint:#bdbdbd;
+  --outside-red:#d08f98;
+  --outside-gold:#cdae55;
   --field:#000;
   --card:#000;
   --scrim:rgba(0,0,0,.85);
@@ -259,27 +275,42 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:
 .days-grid{direction:inherit}
 .day{position:relative;min-width:0;border-radius:11px;background:linear-gradient(160deg,var(--surface),transparent 78%),var(--surface);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:2px 1px;transition:background .14s,border-color .14s,transform .14s,box-shadow .14s}
 .day:hover{background:var(--surface-hover);border-color:var(--accent-line);transform:translateY(-1px);box-shadow:0 6px 14px rgba(0,0,0,.14)}
-.day .num{font-size:var(--fs-14);font-weight:600;line-height:1.3}
-.day .greg{font-size:var(--fs-7);color:var(--faint);line-height:1}
-.day.outside{opacity:.38}
+.day .num{font-size:var(--fs-14);font-weight:600;line-height:1.3;min-inline-size:1.6em;padding:0 .28em;border-radius:999px;text-align:center}
+/* The Gregorian date under the Jalali number is a real second line: 9px at
+   500 weight in the popup, 10px in the full month (see .month-view), so it is
+   readable instead of a 7px caption. */
+.day .greg{font-size:var(--fs-9);font-weight:500;color:var(--muted);line-height:1.05;letter-spacing:.01em}
+/* An out-of-month day is de-emphasised by its text colour, not by fading the
+   whole cell: an opacity on the cell took the number under 3:1 in the light
+   theme.  Weekend and holiday keep their hue through de-emphasised tokens. */
+.day.outside{background:var(--surface);color:var(--outside)}
+.day.outside:hover{background:var(--surface-hover)}
+.day.outside .num{color:var(--outside)}
+.day.outside .greg{color:var(--outside-faint)}
+.day.outside.weekend .num{color:var(--outside-red)}
+.day.outside.holiday .num{color:var(--outside-gold)}
+.day.outside .day-mark{color:var(--outside-gold)}
+/* A chip paints its own surface, so its text keeps the readable muted colour
+   instead of the de-emphasised outside hue. */
+.day.outside .event-chip{color:var(--muted)}
 .day.weekend .num,.mini-day.weekend{color:var(--red)}
 .day.weekend .num,.mini-day.weekend{text-decoration:underline dotted;text-underline-offset:2px}
-.day-mark{position:absolute;top:1px;inset-inline-start:3px;font-size:var(--fs-7);line-height:1;opacity:.9}
+.day-mark{position:absolute;top:1px;inset-inline-end:3px;font-size:var(--fs-8);line-height:1;opacity:.9}
 .weekdays span.weekend{text-decoration:underline dotted;text-underline-offset:3px}
-/* Today is filled and ringed in the accent; the selected day is a separate
-   outline, so a day that is both reads as both without a second colour. */
-.day.today{border-color:var(--accent);background:linear-gradient(145deg,var(--today-a),var(--today-b));box-shadow:0 6px 16px var(--accent-glow),inset 0 0 0 1px var(--accent-line)}
-.day.today .num{font-weight:700}
-.day.today:hover{background:linear-gradient(145deg,var(--today-a),var(--today-b))}
-.day.selected{outline:2px solid var(--accent);outline-offset:1px;box-shadow:0 0 0 3px var(--accent-soft)}
+/* One visual language for the two states, in every view and theme: today is a
+   filled accent marker behind the number, the selected day is a ring around
+   the cell, and a day that is both keeps the fill and the ring. */
+.day.selected{outline:2px solid var(--accent);outline-offset:1px}
 .day.holiday .num{color:var(--gold)}
+.day.today .num{background:var(--accent);color:var(--on-accent);font-weight:700;box-shadow:0 0 0 3px var(--today-a),0 2px 8px var(--today-b)}
 .day .dots{display:flex;gap:2px;position:absolute;bottom:2px}
 .day .dot{width:4px;height:4px;border-radius:50%;background:var(--accent)}
 .day .dot.note{background:var(--gold)}
 .day .dot.task{background:var(--green)}
 .day .event-chip{display:none}
-.popup .day{height:34px}
+.popup .day{min-height:34px}
 .popup .day .num{font-size:var(--fs-13)}
+.popup .day .greg{font-size:var(--fs-9)}
 .selected-summary{min-height:30px;padding:5px 8px;border-radius:10px;background:var(--surface);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:var(--fs-10-5);overflow:hidden}
 .selected-summary strong{font-size:var(--fs-11);white-space:nowrap}
 .selected-summary span{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -381,14 +412,12 @@ body[data-fullscreen="true"] .drag-zone{cursor:default}
 .month-view .days-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:6px;flex:1;min-height:0}
 .month-view .day{height:auto;min-height:54px;align-items:flex-start;justify-content:flex-start;padding:5px 6px;border-radius:12px;gap:2px;overflow:hidden}
 .month-view .day .num{font-size:var(--fs-15)}
-.month-view .day .greg{font-size:var(--fs-8)}
+.month-view .day .greg{font-size:var(--fs-10)}
 .month-view .day .dots{position:static;margin-top:auto}
 .month-view .day-events{display:flex;flex-direction:column;gap:1px;width:100%;overflow:hidden}
 .month-view .event-chip{display:flex;align-items:center;gap:3px;font-size:var(--fs-8-5);line-height:1.5;padding:0 3px;border-radius:4px;background:var(--accent-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .month-view .event-chip .swatch{width:4px;height:4px;border-radius:50%;flex:none}
 .month-view .event-chip.more{background:none;color:var(--muted)}
-.month-view .day.today{box-shadow:0 8px 20px var(--accent-glow),inset 0 0 0 1px var(--accent-line)}
-.month-view .day.selected{outline:2px solid var(--accent);outline-offset:0}
 .weeknum-col{display:none}
 body.show-week-numbers .month-view .weekdays,body.show-week-numbers .month-view .days-grid{grid-template-columns:34px repeat(7,minmax(0,1fr))}
 body.show-week-numbers .weeknum-col{display:grid}
@@ -404,8 +433,11 @@ body.show-week-numbers .popup .weekdays,body.show-week-numbers .popup .days-grid
 .week-head{display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr));gap:3px}
 .day-head{display:grid;grid-template-columns:52px 1fr;gap:3px}
 .week-head .col-head,.day-head .col-head{text-align:center;font-size:var(--fs-10);color:var(--muted);padding:4px 2px;border-radius:8px}
-.week-head .col-head.today,.day-head .col-head.today{background:var(--accent-soft);color:var(--accent);font-weight:700}
-.col-head .dnum{display:block;font-size:var(--fs-15);color:var(--text);font-weight:600}
+/* The week and day headers speak the same language as the month grid: today is
+   a filled accent marker behind the number and the selected day is a ring. */
+.week-head .col-head.selected,.day-head .col-head.selected{outline:2px solid var(--accent);outline-offset:1px}
+.col-head .dnum{display:inline-block;min-inline-size:1.6em;padding:0 .28em;border-radius:999px;font-size:var(--fs-15);color:var(--text);font-weight:600}
+.week-head .col-head.today .dnum,.day-head .col-head.today .dnum{background:var(--accent);color:var(--on-accent);font-weight:700;box-shadow:0 0 0 3px var(--today-a),0 2px 8px var(--today-b)}
 .all-day-row{display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr));gap:3px;min-height:22px}
 .day-view .all-day-row{grid-template-columns:52px 1fr}
 .all-day-cell{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:2px 4px;font-size:var(--fs-8-5);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer;text-align:start;color:inherit}
@@ -490,9 +522,11 @@ body.show-week-numbers .popup .weekdays,body.show-week-numbers .popup .days-grid
 .mini-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:1px}
 .mini-grid span{font-size:var(--fs-7-5);text-align:center;color:var(--faint)}
 .mini-day{font-size:var(--fs-8-5);text-align:center;border-radius:4px;padding:1px 0;color:var(--text)}
-.mini-day.outside{opacity:.25}
+.mini-day.outside{color:var(--outside)}
+.mini-day.outside.weekend{color:var(--outside-red)}
+.mini-day.outside.holiday{color:var(--outside-gold)}
 .mini-day.today{background:var(--accent);color:var(--on-accent);font-weight:700}
-.mini-day.selected{outline:1px solid var(--accent)}
+.mini-day.selected{outline:1px solid var(--accent);outline-offset:0}
 .mini-day.holiday{color:var(--gold)}
 
 /* ---------- Agenda ---------- */
@@ -808,7 +842,7 @@ input[type="radio"]{width:var(--check-size);height:var(--check-size);flex:0 0 va
   .calendar-stage{overflow-y:auto;overflow-x:hidden}
   .month-view{flex:none}
   .popup{gap:6px;padding:10px;overflow-y:auto;overflow-x:hidden}
-  .popup .day{height:28px}
+  .popup .day{min-height:30px}
   .popup .quick-note{min-height:96px}
   .popup-foot{position:sticky;bottom:0;background:var(--glass-strong);padding-block:4px;z-index:2}
   .quick-list{max-height:60px}
@@ -821,7 +855,8 @@ body.reduced-motion .dock-orb:hover,body.reduced-motion .primary-btn:hover{trans
 @media (forced-colors:active){
   :focus-visible{outline:3px solid Highlight;outline-offset:2px;box-shadow:none}
   button,input,select,textarea{border-color:ButtonText}
-  .day.selected,.tab.active,.mini-day.selected{outline:2px solid Highlight;outline-offset:2px}
+  .day.selected,.tab.active,.mini-day.selected,.week-head .col-head.selected,.day-head .col-head.selected{outline:2px solid Highlight;outline-offset:2px}
+  .day.today .num,.week-head .col-head.today .dnum,.day-head .col-head.today .dnum,.mini-day.today{background:Highlight;color:HighlightText}
   input[type="checkbox"]{background-color:ButtonFace;border-color:ButtonText}
   input[type="checkbox"]:checked,input[type="checkbox"]:indeterminate{background-color:Highlight;border-color:HighlightText}
   input[type="checkbox"]:checked::after{border-color:HighlightText}

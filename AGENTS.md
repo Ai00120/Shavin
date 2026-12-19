@@ -930,7 +930,7 @@ python3 scripts/make_manifest.py --final
   matching `#` weekday header, `.settings-grid` collapses to one column below
   720px (the popup is 360–460 DIP) and `.session-editor-grid` uses
   `auto-fit minmax(96px,1fr)`. Below 560px of height `.calendar-stage` and the
-  popup scroll (`overflow-y:auto`, `.month-view{flex:none}`, popup day 28px,
+  popup scroll (`overflow-y:auto`, `.month-view{flex:none}`, popup day 30px,
   sticky `.popup-foot`) instead of being clipped by a parent that hides its
   overflow. The stack is `.quick-menu` 60 < `.reminder-tray` 110 <
   `.modal-backdrop` 120 < `.toast` 130: a dialog covers the interactive
@@ -950,6 +950,28 @@ python3 scripts/make_manifest.py --final
   (popup 360×600/400×650/460×720, full 1100×664/1100×712/1100×780, 984×528 at
   125 %, 895×469 at 150 %, maximized 1366×768, fullscreen 1920×1080); real
   WPF/WebView2 window states and system DPI are NOT RUN.
+
+- Calendar day readability (UI-06) is one token-based contract for the popup and
+  the full month grid. The secondary Gregorian number under the day is
+  `--fs-9` at 500 weight in the popup and `--fs-10` inside `.month-view`, never
+  the old 7/8px caption, and it keeps `--muted` so it clears 4.5:1. An
+  out-of-month day (`.day.outside`, `.mini-day.outside`) is de-emphasised by its
+  text colour (`--outside`, `--outside-faint`, `--outside-red`,
+  `--outside-gold`, one block per theme) instead of an opacity on the whole
+  cell, because `opacity:.38`/`.25` took the light theme under 3:1; the weekend
+  hue, the holiday hue and their dotted underline/`◆` mark survive at 3:1 or
+  better. The state language is shared by both grids and by the week/day
+  headers: today is a filled accent marker behind the number
+  (`.day.today .num`, `.col-head.today .dnum`), the selected day is a 2px
+  accent ring around the cell (`.day.selected`, `.col-head.selected`), and a
+  day that is both keeps the fill and the ring; `renderWeek`/`renderDay` add the
+  `selected` header class. `.day-mark` sits at the inline end so the marker
+  never covers it, and forced colours keep the marker and the ring. No data,
+  schema or preference change. Guarded by
+  `tests-js/browser/day-readability.mjs`, which measures the computed sizes,
+  the composited contrast and the 960x700 / 1366x768 / 1920x1080 layout in RTL
+  and LTR; screenshots live in `docs/screenshots/ui-polish/`. Real
+  WPF/WebView2 rendering is NOT RUN.
 
 - Installer upgrade/repair/rollback (P8-07 / REL-01, R-17) is one staged file
   transaction in `installer/ShavinCalendar.nsi`: the new build is extracted to

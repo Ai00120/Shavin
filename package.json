@@ -58,6 +58,7 @@
     "test:browser:ics": "node tests-js/browser/ics-import.mjs",
     "test:browser:backup": "node tests-js/browser/backup-health.mjs",
     "test:browser:perf": "node tests-js/browser/perf-profile.mjs",
+    "test:browser:dayreadability": "node tests-js/browser/day-readability.mjs",
     "release:gate": "node scripts/release-gate.mjs"
   },
   "engines": {

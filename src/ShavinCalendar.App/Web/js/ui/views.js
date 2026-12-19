@@ -128,7 +128,7 @@ export function renderWeek(state) {
     const parts = state.dateParts(iso);
     head.append(h('button', {
       type: 'button',
-      class: `col-head${iso === todayISO ? ' today' : ''}${state.isWeekend(iso) ? ' weekend' : ''}`,
+      class: `col-head${iso === todayISO ? ' today' : ''}${iso === state.selectedISO ? ' selected' : ''}${state.isWeekend(iso) ? ' weekend' : ''}`,
       onclick: () => state.select(iso),
       ondblclick: () => state.addEvent(iso),
       title: state.formatDate(iso)
@@ -354,7 +354,7 @@ export function renderDay(state) {
   });
   const head = h('div', { class: 'day-head' }, [
     h('span', { class: 'col-head' }, ''),
-    h('button', { type: 'button', class: `col-head${iso === state.todayISO ? ' today' : ''}`, onclick: () => state.select(iso), ondblclick: () => state.addEvent(iso) }, [
+    h('button', { type: 'button', class: `col-head selected${iso === state.todayISO ? ' today' : ''}`, onclick: () => state.select(iso), ondblclick: () => state.addEvent(iso) }, [
       h('span', {}, weekdayName(state.weekdayIndex(iso), state.locale)),
       h('span', { class: 'dnum' }, state.localize(parts.day))
     ])
