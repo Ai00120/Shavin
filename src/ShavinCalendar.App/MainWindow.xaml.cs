@@ -93,9 +93,17 @@ public partial class MainWindow : Window
     private double _dockTopPx = double.NaN;
     private bool _hasDockPosition;
     private bool _settingMode;
+    // A display/DPI re-placement that arrived while the window was minimized is
+    // applied when Windows restores it, because a minimized window has no
+    // meaningful placement box to move.
+    private bool _pendingPlacement;
     // True while a native DragMove owns the mouse; a display change or a
     // position write must not fight the gesture that is in progress.
     private bool _nativeDragActive;
+    // A display/DPI change that arrived during a drag is applied once the
+    // gesture ends, so a monitor that disappeared cannot leave the window on a
+    // box no display covers.
+    private bool _pendingReplacementAfterDrag;
     private DispatcherTimer? _dockSaveTimer;
     private int _dockSize = DockSizeMedium;
     // The UI owns the persisted popup scale; the host only applies the matching
@@ -117,6 +125,14 @@ public partial class MainWindow : Window
     // WindowState changes raised by our own transitions must not be treated as
     // a user maximize/restore.
     private bool _settingWindowState;
+    // Windows reports only Minimized while the window is minimized, so the
+    // presentation it had before that has to be remembered to restore a
+    // maximized full window as maximized.
+    private WindowState _lastWindowState = WindowState.Normal;
+    private bool _minimizedFromMaximized;
+    // A display re-placement that waits while a maximized window is minimized
+    // carries the maximize request to the deferred restore.
+    private bool _pendingMaximized;
     // Window transparency (P7-01).  The UI owns the persisted percent and the
     // high-contrast rule; the host only clamps it to the readability floor.
     private double _windowOpacity = 1;
@@ -166,7 +182,13 @@ public partial class MainWindow : Window
             SetMode("popup", force: true);
             return;
         }
-        if (WindowState == WindowState.Minimized) RestoreFromMinimized();
+        if (WindowState == WindowState.Minimized)
+        {
+            // SetMode restores the window and re-applies the presentation it
+            // had before minimizing, including a maximized full window.
+            SetMode(_mode, force: true, activate: true);
+            return;
+        }
         // A restored fullscreen window must regain the monitor box instead of
         // staying at whatever box Windows restored it to.
         if (_fullscreen) ApplyFullscreenBounds();
@@ -456,7 +478,13 @@ public partial class MainWindow : Window
 
     private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
     {
-        if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.SessionLogon) RunReminderTick();
+        if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.SessionLogon)
+        {
+            // A monitor or DPI change can happen while the session is locked
+            // without reaching this process; re-clamp on unlock as well.
+            OnDisplayEnvironmentChanged();
+            RunReminderTick();
+        }
     }
 
     private void OnSystemParametersChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -480,8 +508,12 @@ public partial class MainWindow : Window
         {
             if (!IsLoaded) return;
             // The drag loop owns the window box until the button is released;
-            // CompleteDockDrag re-clamps against the new monitor map afterwards.
-            if (_nativeDragActive) return;
+            // the deferred re-placement runs when the gesture ends.
+            if (_nativeDragActive)
+            {
+                _pendingReplacementAfterDrag = true;
+                return;
+            }
             if (_fullscreen)
             {
                 // The monitor the fullscreen window was on may be gone; the
@@ -492,7 +524,7 @@ public partial class MainWindow : Window
                 return;
             }
             ClampDockPosition();
-            SetMode(_mode, force: true);
+            SetMode(_mode, force: true, activate: false, animate: false);
             var dock = _hasDockPosition ? DockPosition.FormatCanonical(_dockLeftPx, _dockTopPx) : "default";
             AppLog.Info($"Display environment changed. Mode={_mode}; Dock={dock}");
         }), DispatcherPriority.Normal);
@@ -503,6 +535,10 @@ public partial class MainWindow : Window
         if (_settingMode || !IsLoaded) return;
         if (_mode == "dock")
         {
+            // Windows reports the off-screen minimize point through
+            // GetWindowRect; persisting it would move the dock to the corner
+            // on the next launch. The restore path reports the real box again.
+            if (WindowState == WindowState.Minimized) return;
             if (!TryReadDockPixels(out var leftPx, out var topPx)) return;
             _dockLeftPx = leftPx;
             _dockTopPx = topPx;
@@ -521,6 +557,9 @@ public partial class MainWindow : Window
         {
             CaptureFullPlacement();
             if (_nativeDragActive) return;
+            // The minimum size belongs to the monitor the window now occupies;
+            // a move to a smaller display must not keep the old floor.
+            ApplyFullMinimumSize(GetFullTargetMonitor());
             _fullSaveTimer?.Stop();
             _fullSaveTimer?.Start();
         }
@@ -530,7 +569,36 @@ public partial class MainWindow : Window
     // itself, Alt+Space) must not leave a fullscreen window at a stale box.
     private void OnWindowStateChanged(object? sender, EventArgs e)
     {
+        var state = WindowState;
+        if (state == WindowState.Minimized && _lastWindowState == WindowState.Maximized)
+            _minimizedFromMaximized = true;
+        else if (state != WindowState.Minimized)
+            _minimizedFromMaximized = false;
+        _lastWindowState = state;
         if (_settingWindowState || !IsLoaded) return;
+
+        // A display/DPI re-placement that waited while the window was minimized
+        // is applied now that Windows has given it a real placement box.
+        if (WindowState != WindowState.Minimized && _pendingPlacement)
+        {
+            _pendingPlacement = false;
+            if (!_fullscreen)
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!IsLoaded || _reallyExit || _fullscreen) return;
+                    if (WindowState == WindowState.Minimized)
+                    {
+                        // Minimized again before the deferred placement ran;
+                        // keep the request for the next restore.
+                        _pendingPlacement = true;
+                        return;
+                    }
+                    SetMode(_mode, force: true, animate: false);
+                }), DispatcherPriority.Loaded);
+            }
+        }
+
         if (_fullscreen)
         {
             // Windows itself can maximize a fullscreen window (Win+Up). A
@@ -717,6 +785,7 @@ public partial class MainWindow : Window
         // reports the off-screen minimize point), so the box is re-derived
         // when the window is restored instead of here.
         if (WindowState == WindowState.Minimized) return;
+        _pendingPlacement = false;
         var monitor = GetFullscreenMonitorBounds();
         var box = WindowPresentationPlanner.FullscreenBox(monitor);
         var scale = DockGeometry.SafeScale(monitor.Scale);
@@ -840,8 +909,17 @@ public partial class MainWindow : Window
             // A title-bar drag on a maximized window restores it first; without
             // this SetWindowPos would leave the maximized box where Windows put
             // it. The dock is never maximized, so this only affects Full.
-            if (!_fullscreen && WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
-            return RunDragLoop();
+            var wasMaximized = !_fullscreen && WindowState == WindowState.Maximized;
+            if (wasMaximized) WindowState = WindowState.Normal;
+            var moved = RunDragLoop();
+            // A click that never travelled, a refused fast gesture or Escape
+            // must put a maximized window back instead of leaving it restored.
+            if (!moved && wasMaximized && !_fullscreen && _mode == "full" &&
+                WindowState == WindowState.Normal)
+            {
+                WindowState = WindowState.Maximized;
+            }
+            return moved;
         }
         catch (Exception error)
         {
@@ -921,6 +999,21 @@ public partial class MainWindow : Window
         if (cancelled)
         {
             NativeMethods.TrySetWindowPosition(handle, startLeft, startTop);
+            // The move updated the canonical dock/full box on every tick; put
+            // the start box back so a cancelled drag cannot persist the point
+            // the pointer reached before Escape.
+            if (_mode == "dock" && TryReadDockPixels(out var dockLeft, out var dockTop))
+            {
+                _dockLeftPx = dockLeft;
+                _dockTopPx = dockTop;
+                _hasDockPosition = true;
+                SaveDockPosition();
+            }
+            else if (_mode == "full" && !_fullscreen)
+            {
+                CaptureFullPlacement();
+                SaveFullPlacement();
+            }
             AppLog.Info("Native window drag was cancelled.");
             return false;
         }
@@ -952,8 +1045,29 @@ public partial class MainWindow : Window
         if (_mode != "full" || _fullscreen || !IsLoaded) return;
         if (WindowState != WindowState.Normal) return;
         CaptureFullPlacement();
+        ApplyFullMinimumSize(GetFullTargetMonitor());
         _fullSaveTimer?.Stop();
         SaveFullPlacement();
+    }
+
+    private void ApplyDeferredDragReplacement()
+    {
+        if (!_pendingReplacementAfterDrag) return;
+        _pendingReplacementAfterDrag = false;
+        if (_mode == "dock")
+        {
+            ApplyDockPlacement();
+            SaveDockPosition();
+        }
+        else if (_mode == "full")
+        {
+            if (_fullscreen) ApplyFullscreenBounds();
+            else SetMode("full", force: true, activate: false, animate: false);
+        }
+        else if (_mode == "popup")
+        {
+            SetMode("popup", force: true, activate: false, animate: false);
+        }
     }
 
     private void SnapDockPosition()
@@ -974,7 +1088,7 @@ public partial class MainWindow : Window
         if (_webReady) return;
         try
         {
-            SetMode("dock", force: true);
+            SetMode(_mode, force: true);
             AppPaths.EnsureRoot();
             Directory.CreateDirectory(AppPaths.WebView2Folder);
             Directory.CreateDirectory(Path.Combine(AppPaths.RootPath, "Logs"));
@@ -987,7 +1101,10 @@ public partial class MainWindow : Window
             await WebView.EnsureCoreWebView2Async(environment);
             ConfigureWebView();
             WebView.CoreWebView2.Navigate(WebAppUrl);
-            SetMode("dock", force: true);
+            // Keep a popup/full request that arrived before WebView2 finished
+            // initializing (external launch, tray or hotkey) instead of forcing
+            // the window back to the dock.
+            SetMode(_mode, force: true);
             SetupTray();
             StartBackupScheduler();
             AppLog.Info($"WebView2 initialized. Runtime={runtimeVersion}; WebRoot={ResolveWebRoot()}");
@@ -1089,11 +1206,16 @@ public partial class MainWindow : Window
             return;
         }
         // A reload creates a fresh document: the previous page's ready flag and
-        // delivery state must not suppress the new handshake.
+        // delivery state must not suppress the new handshake, and a modal or
+        // pin from the old document must not keep the host opacity hold.
         _uiReady = false;
         _initialDataSent = false;
         _initialDataDelivered = false;
         _deliveredHandshakeId = null;
+        _overlayOpen = false;
+        _popupPinned = false;
+        _dialogOpen = false;
+        ApplyEffectiveOpacity();
     }
 
     // Only the local app host may serve a resource.  `data:`, `blob:` and the
@@ -1177,6 +1299,7 @@ public partial class MainWindow : Window
                         if (_mode == "dock") CompleteDockDrag();
                         else CompleteWindowDrag();
                     }
+                    ApplyDeferredDragReplacement();
                     // The native move can swallow the pointerup, so the UI is
                     // told the gesture is over (and whether it moved) instead
                     // of waiting for an event that may never arrive. The id is
@@ -1916,23 +2039,52 @@ public partial class MainWindow : Window
 
     private static string? GetRequestId(JsonElement root) => GetString(root, "requestId");
 
-    private void SetMode(string? mode, bool force = false, bool activate = true)
+    private void SetMode(string? mode, bool force = false, bool activate = true, bool animate = true)
     {
         var next = mode is "dock" or "popup" or "full" ? mode : "dock";
+        var previousMode = _mode;
+        // Read the presentation before RestoreFromMinimized turns Minimized
+        // into Normal; otherwise a maximized full window reopens windowed.
+        var wasMaximized = WindowState == WindowState.Maximized || _minimizedFromMaximized || _pendingMaximized;
         // Any explicit surface request brings a minimized window back. Without
         // this, a tray entry or an external launch that asked for the already
         // current mode (especially the fullscreen full surface) returned early
-        // and left the window minimized.
-        RestoreFromMinimized();
-        if (!force && _mode == next && IsVisible) return;
-
+        // and left the window minimized. A re-placement (animate:false) keeps
+        // the window minimized instead.
+        if (animate) RestoreFromMinimized();
         // A display change or a tray activation may ask for the full surface
         // while it is already fullscreen; re-apply the monitor box instead of
-        // dropping back to a windowed full surface.
+        // dropping back to a windowed full surface. This runs before the
+        // same-mode return because restoring a minimized fullscreen window must
+        // regain the monitor box rather than whatever Windows restored.
         if (next == "full" && _fullscreen)
         {
+            _pendingPlacement = false;
+            _pendingMaximized = false;
             ApplyFullscreenBounds();
             NotifyWindowState();
+            if (activate && WindowState != WindowState.Minimized) Activate();
+            return;
+        }
+        if (!force && _mode == next && IsVisible)
+        {
+            // The same-mode path still has to put a maximized full window back
+            // into its presentation after RestoreFromMinimized made it normal.
+            if (next == "full" && wasMaximized && WindowState != WindowState.Minimized)
+                WindowState = WindowState.Maximized;
+            if (WindowState != WindowState.Minimized)
+            {
+                _pendingPlacement = false;
+                _pendingMaximized = false;
+            }
+            // An explicit activation request still reaches the window; a
+            // hover-open passes activate:false and stays in the background.
+            if (activate && next != "dock" && WindowState != WindowState.Minimized) Activate();
+            // Restoring from minimized is host-owned, so StateChanged does not
+            // report it; send the current flags for the same-mode request and
+            // re-apply the rounded region in case Windows dropped it.
+            NotifyWindowState();
+            if (next != "full") ApplyWindowRegion();
             return;
         }
 
@@ -1944,7 +2096,10 @@ public partial class MainWindow : Window
         _mode = next;
         if (next == "dock")
         {
-            _overlayOpen = false;
+            // The dialog layer is page-owned and stays mounted when the window
+            // returns to the dock (it is what keeps hover suppressed there), so
+            // the host's opacity hold is cleared by the page's own overlay
+            // message, never by the mode change.
             // A temporary pin ends with the popup session; the UI re-reports a
             // persisted pin when the popup opens again.
             _popupPinned = false;
@@ -1954,7 +2109,13 @@ public partial class MainWindow : Window
         // the dock, so a popup never spills onto a display with another scale.
         var area = GetDockMonitor();
         var (dockLeftPx, dockTopPx) = DockPointPx(area);
-        var keepMaximized = next == "full" && WindowState == WindowState.Maximized;
+        var keepMaximized = next == "full" && wasMaximized;
+        // A display/DPI re-placement (animate:false) must not unminimize the
+        // window; only an explicit surface request brings it back.
+        var keepMinimized = WindowState == WindowState.Minimized && !animate;
+        _pendingPlacement = keepMinimized;
+        if (keepMinimized && next == "full" && wasMaximized) _pendingMaximized = true;
+        else if (!keepMinimized) _pendingMaximized = false;
         var monitors = GetMonitors();
         WindowPlacement fullPlacement = default;
         MonitorWorkArea fullMonitor = area;
@@ -1973,11 +2134,17 @@ public partial class MainWindow : Window
             fullMonitor = monitors[Math.Max(0, index)];
             _fullPlacement = fullPlacement;
             _hasFullPlacement = true;
+            // A display change can clamp the box while the window is hidden or
+            // minimized; persist the corrected box even if the user never moves
+            // the window again.
+            SaveFullPlacement();
         }
 
         _settingMode = true;
         _settingWindowState = true;
-        var previousTopmost = Topmost;
+        // The dock and the popup are always-on-top tray surfaces; the full
+        // window is not. Set it once here so returning from the popup does not
+        // drop and re-raise the dock's z-order in the middle of a transition.
         Topmost = next != "full";
         ResizeMode = next == "full" ? ResizeMode.CanResize : ResizeMode.NoResize;
         if (next == "full")
@@ -1995,7 +2162,7 @@ public partial class MainWindow : Window
         // A full desktop window belongs in the taskbar and Alt+Tab; the dock and
         // the popup are tray surfaces and must stay out of both.
         ShowInTaskbar = next == "full";
-        WindowState = WindowState.Normal;
+        if (!keepMinimized) WindowState = WindowState.Normal;
 
         var placement = next switch
         {
@@ -2010,7 +2177,7 @@ public partial class MainWindow : Window
             _dockTopPx = placement.TopPx;
         }
         ApplyPlacement(placement);
-        if (keepMaximized) WindowState = WindowState.Maximized;
+        if (keepMaximized && !keepMinimized) WindowState = WindowState.Maximized;
         _settingWindowState = false;
         _settingMode = false;
 
@@ -2022,17 +2189,12 @@ public partial class MainWindow : Window
         if (next == "full")
         {
             Topmost = false;
-            if (activate) Activate();
+            if (activate && !keepMinimized) Activate();
         }
         else if (next == "popup")
         {
-            if (activate) Activate();
+            if (activate && !keepMinimized) Activate();
         }
-        else if (previousTopmost)
-        {
-            Topmost = true;
-        }
-
         // The region is sized from ActualWidth/ActualHeight, which the layout
         // pass updates, not the Width/Height assignment above; without this the
         // dock -> popup transition can clip the popup to the dock's box.
@@ -2045,7 +2207,17 @@ public partial class MainWindow : Window
         }
         WindowEffects.SetSquareCorners(this, next == "full");
 
-        AnimateIn(next);
+        if (animate && previousMode != next)
+        {
+            AnimateIn(next);
+        }
+        else
+        {
+            // A same-mode re-placement (display/DPI change, popup size, tray
+            // activation) must not fade the window out and back in.
+            BeginAnimation(OpacityProperty, null);
+            Opacity = EffectiveOpacity;
+        }
         _ = ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostModeChanged('{next}');");
         NotifyWindowState();
         AppLog.Info($"Mode changed. Mode={next}; Size={Width}x{Height}; Activated={activate}");
@@ -2069,6 +2241,9 @@ public partial class MainWindow : Window
     private void EnterFullscreen()
     {
         if (_mode != "full" || _fullscreen || !IsLoaded) return;
+        // A minimized window reports the off-screen minimize point through
+        // GetWindowRect; restore it before capturing the box to return to.
+        if (WindowState == WindowState.Minimized) return;
 
         _fullscreenRestore = WindowState == WindowState.Maximized
             ? WindowPresentation.Maximized
@@ -2118,6 +2293,7 @@ public partial class MainWindow : Window
         var restore = _fullscreenRestore;
         var placement = _fullscreenRestorePlacement;
         _fullscreen = false;
+        _pendingMaximized = false;
         _settingMode = true;
         _settingWindowState = true;
         try
@@ -2164,6 +2340,7 @@ public partial class MainWindow : Window
         _fullscreen = false;
         _fullscreenRestore = WindowPresentation.Normal;
         _fullscreenRestorePlacement = default;
+        _pendingMaximized = false;
         ApplyEffectiveOpacity();
         Topmost = false;
     }
@@ -2171,6 +2348,14 @@ public partial class MainWindow : Window
     private void SetMaximized(bool enabled)
     {
         if (_mode != "full" || _fullscreen || !IsLoaded) return;
+        if (WindowState == WindowState.Minimized)
+        {
+            // There is no meaningful box to capture while minimized; carry the
+            // request to the restore path instead.
+            _pendingMaximized = enabled;
+            if (!enabled) _minimizedFromMaximized = false;
+            return;
+        }
         if (enabled == (WindowState == WindowState.Maximized))
         {
             NotifyWindowState();
@@ -2272,7 +2457,7 @@ public partial class MainWindow : Window
         _popupWidth = width;
         _popupHeight = height;
         AppLog.Info($"Popup size changed. Width={_popupWidth}; Height={_popupHeight}");
-        if (_mode == "popup" && IsLoaded) SetMode("popup", force: true);
+        if (_mode == "popup" && IsLoaded) SetMode("popup", force: true, activate: false, animate: false);
     }
 
     // Window transparency: the UI persists whole percent and already applies
@@ -2319,6 +2504,7 @@ public partial class MainWindow : Window
         ApplyDockPlacement();
         if (_hasDockPosition) SaveDockPosition();
         ApplyWindowRegion();
+        _pendingPlacement = WindowState == WindowState.Minimized;
         AppLog.Info($"Dock size changed. Size={_dockSize}");
     }
 
@@ -2435,7 +2621,25 @@ public partial class MainWindow : Window
         // maximized window is still passed through so the one transition that
         // clears a previous region is kept.
         if (!IsLoaded) return;
-        if (_fullscreen || _mode == "full") return;
+        // A mode change applies the final region itself after the layout pass;
+        // the intermediate sizes in between must not paint a stale radius.
+        if (_settingMode) return;
+        if (_fullscreen) return;
+        if (_mode == "full")
+        {
+            // A full surface has no region, but a user resize (the bottom-right
+            // grip changes no window position) still has to become the saved
+            // restore-down box. The same debounce as a move keeps a live drag
+            // from writing the registry on every size event.
+            if (WindowState == WindowState.Normal)
+            {
+                CaptureFullPlacement();
+                if (_nativeDragActive) return;
+                _fullSaveTimer?.Stop();
+                _fullSaveTimer?.Start();
+            }
+            return;
+        }
         ApplyWindowRegion();
     }
 
@@ -2445,7 +2649,12 @@ public partial class MainWindow : Window
     private void OnDpiChanged()
     {
         ApplyWindowRegion();
-        if (!IsLoaded || _nativeDragActive) return;
+        if (!IsLoaded) return;
+        if (_nativeDragActive)
+        {
+            _pendingReplacementAfterDrag = true;
+            return;
+        }
 
         if (_fullscreen)
         {
@@ -2460,7 +2669,7 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_mode != "full" || _fullscreen || !IsLoaded || _nativeDragActive) return;
-                SetMode("full", force: true);
+                SetMode("full", force: true, activate: false, animate: false);
             }), DispatcherPriority.Loaded);
             return;
         }
@@ -2474,7 +2683,7 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_mode != "popup" || !IsLoaded || _nativeDragActive) return;
-                SetMode("popup", force: true, activate: false);
+                SetMode("popup", force: true, activate: false, animate: false);
             }), DispatcherPriority.Loaded);
             return;
         }
@@ -2487,6 +2696,7 @@ public partial class MainWindow : Window
             UpdateLayout();
             ApplyWindowRegion();
             SaveDockPosition();
+            _pendingPlacement = WindowState == WindowState.Minimized;
         }), DispatcherPriority.Loaded);
     }
 
@@ -2521,6 +2731,11 @@ public partial class MainWindow : Window
             SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
         }
         catch { }
+        // A debounced placement write is the newest user choice; flush it
+        // before the timers are stopped so an exit inside the 400 ms window
+        // does not restore the previous position next launch.
+        if (_dockSaveTimer?.IsEnabled == true) SaveDockPosition();
+        if (_fullSaveTimer?.IsEnabled == true) SaveFullPlacement();
         _dockSaveTimer?.Stop();
         _fullSaveTimer?.Stop();
         // No new scheduled backup starts after the window closes; a backup that

@@ -98,13 +98,25 @@ await page.waitForFunction(() => window.__hostState.minimized === true);
 await page.evaluate(() => window.ShavinBridge.mode('popup'));
 await page.waitForFunction(() => document.body.dataset.mode === 'popup');
 await page.evaluate(() => {
-  window.ShavinHost.windowStateChanged({ mode: 'dock', fullscreen: true, maximized: true, minimized: true });
+  window.ShavinHost.windowStateChanged({ mode: 'popup', fullscreen: true, maximized: true, minimized: true });
 });
 await page.waitForTimeout(50);
+assert.equal(await page.evaluate(() => document.body.dataset.mode), 'popup');
 assert.equal(await page.evaluate(() => document.body.dataset.fullscreen), 'false');
 assert.equal(await page.evaluate(() => document.body.dataset.maximized), 'false');
 assert.equal(await page.evaluate(() => window.ShavinApp._fullscreen), false);
 assert.equal(await page.evaluate(() => window.ShavinApp._maximized), false);
+
+// ---------- a window-state snapshot carries the mode too ----------
+await page.evaluate(() => {
+  window.ShavinHost.windowStateChanged({ mode: 'full', fullscreen: true, maximized: false, minimized: false });
+});
+await page.waitForFunction(() => document.body.dataset.mode === 'full');
+assert.equal(await page.evaluate(() => document.body.dataset.fullscreen), 'true');
+assert.equal(await page.evaluate(() => window.ShavinApp._fullscreen), true);
+await page.evaluate(() => window.ShavinBridge.mode('popup'));
+await page.waitForFunction(() => document.body.dataset.mode === 'popup');
+assert.equal(await page.evaluate(() => document.body.dataset.fullscreen), 'false');
 
 // ---------- close returns to the dock ----------
 await page.evaluate(() => window.ShavinBridge.close());

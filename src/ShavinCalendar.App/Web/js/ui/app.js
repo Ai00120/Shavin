@@ -1665,6 +1665,10 @@ export class ShavinApp {
   // previous fullscreen session must not mark the dock or popup as fullscreen.
   applyWindowState(state = {}) {
     const next = normalizeWindowState(state, this._mode);
+    // A window-state snapshot carries the host mode as well; apply it when it
+    // differs so a lost or reordered mode message cannot leave the page on a
+    // surface the native window no longer shows.
+    if (next.mode !== this._mode) this.applyMode(next.mode);
     this._fullscreen = next.fullscreen;
     this._maximized = next.maximized;
     this._minimized = next.minimized;

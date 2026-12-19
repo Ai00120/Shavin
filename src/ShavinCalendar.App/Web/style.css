@@ -224,6 +224,9 @@ body[data-font="vazirmatn"]{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif}
 body[data-font="segoe"]{--font:'Segoe UI','Vazirmatn',Tahoma,sans-serif}
 body[data-font="tahoma"]{--font:Tahoma,'Segoe UI','Vazirmatn',sans-serif}
 button,input,select,textarea{font:inherit;color:inherit}
+/* The UA placeholder is a fixed grey and ignores the theme; use the same
+   validated secondary text token as a label so high contrast stays readable. */
+::placeholder{color:var(--muted);opacity:1}
 /* Native button chrome, including the platform focus ring, is replaced by the
    shared accent ring below; the emoji pin button was the visible leak. */
 button{-webkit-appearance:none;appearance:none;cursor:pointer;border:0;background:none}

@@ -184,7 +184,7 @@ test('the host snaps only after a real dock drag and persists the result', () =>
   assert.match(dragCase, /var accepted = TryNativeDrag\(\);\s*if \(accepted\)\s*\{\s*if \(_mode == "dock"\) CompleteDockDrag\(\);\s*else CompleteWindowDrag\(\);\s*\}/);
   assert.doesNotMatch(dragCase, /finally \{ CompleteDockDrag\(\); \}/);
   assert.match(dragCase, /window\.ShavinHost\.dockDragEnded/);
-  assert.match(mainWindow, /private bool TryNativeDrag\(\)[\s\S]*?return RunDragLoop\(\);[\s\S]*?catch \(Exception error\)/);
+  assert.match(mainWindow, /private bool TryNativeDrag\(\)[\s\S]*?var moved = RunDragLoop\(\);[\s\S]*?return moved;[\s\S]*?catch \(Exception error\)/);
   assert.match(mainWindow, /private bool RunDragLoop\(\)[\s\S]*?NativeMethods\.IsLeftButtonDown\(\)[\s\S]*?DockDragFollow\.Follow\(/);
   assert.match(mainWindow, /AppLog\.Warning\("Native window drag was refused\. Code=0000"\);/);
   assert.match(mainWindow, /private void CompleteDockDrag\(\)[\s\S]*?if \(_mode != "dock" \|\| !IsLoaded\) return;/);
@@ -196,7 +196,9 @@ test('an in-progress drag is not fought by a display change or a position write'
   assert.match(mainWindow, /private bool _nativeDragActive;/);
   assert.match(mainWindow, /_nativeDragActive = true;[\s\S]*?RunDragLoop\(\);[\s\S]*?_nativeDragActive = false;/);
   assert.match(mainWindow, /if \(_nativeDragActive\) return;\s*\n\s*_dockSaveTimer\?\.Stop\(\);/);
-  assert.match(mainWindow, /private void OnDisplayEnvironmentChanged\(\)[\s\S]*?if \(_nativeDragActive\) return;[\s\S]*?if \(_fullscreen\)[\s\S]*?ApplyFullscreenBounds\(\);[\s\S]*?ClampDockPosition\(\);/);
+  assert.match(mainWindow, /private void OnDisplayEnvironmentChanged\(\)[\s\S]*?if \(_nativeDragActive\)\s*\{\s*_pendingReplacementAfterDrag = true;\s*return;\s*\}/);
+  assert.match(mainWindow, /private void OnDisplayEnvironmentChanged\(\)[\s\S]*?if \(_fullscreen\)[\s\S]*?ApplyFullscreenBounds\(\);[\s\S]*?ClampDockPosition\(\);/);
+  assert.match(mainWindow, /private void ApplyDeferredDragReplacement\(\)[\s\S]*?ApplyDockPlacement\(\);[\s\S]*?SaveDockPosition\(\);/);
 });
 
 test('the window region follows the mode and the DPI, not a stale layout', () => {
@@ -238,7 +240,7 @@ test('the host re-clamps on display, taskbar and resume changes', () => {
   assert.match(mainWindow, /SystemParameters\.StaticPropertyChanged \+= OnSystemParametersChanged;/);
   assert.match(mainWindow, /if \(e\.Mode != PowerModes\.Resume\) return;\s*OnDisplayEnvironmentChanged\(\);/);
   assert.match(mainWindow, /e\.PropertyName is nameof\(SystemParameters\.WorkArea\)/);
-  assert.match(mainWindow, /private void OnDisplayEnvironmentChanged\(\)[\s\S]*?ClampDockPosition\(\);\s*SetMode\(_mode, force: true\);/);
+  assert.match(mainWindow, /private void OnDisplayEnvironmentChanged\(\)[\s\S]*?ClampDockPosition\(\);\s*SetMode\(_mode, force: true(?:, activate: false, animate: false)?\);/);
   assert.match(mainWindow, /SystemEvents\.PowerModeChanged -= OnPowerModeChanged;/);
   assert.match(mainWindow, /SystemParameters\.StaticPropertyChanged -= OnSystemParametersChanged;/);
 });

@@ -146,7 +146,7 @@ test('window dragging stays independent from the Floating Island gesture', () =>
 
 test('display, DPI and monitor changes re-place the fullscreen and full windows', () => {
   assert.match(mainWindow, /if \(_fullscreen\)\s*\{[\s\S]*?ApplyFullscreenBounds\(\);[\s\S]*?return;/);
-  assert.match(mainWindow, /if \(_mode == "full"\)\s*\{[\s\S]*?SetMode\("full", force: true\);/);
+  assert.match(mainWindow, /if \(_mode == "full"\)\s*\{[\s\S]*?SetMode\("full", force: true(?:, activate: false, animate: false)?\);/);
   assert.match(mainWindow, /if \(_mode != "full" \|\| _fullscreen \|\| !IsLoaded \|\| _nativeDragActive\) return;/);
 });
 
