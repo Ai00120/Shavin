@@ -96,6 +96,7 @@ const snapshot = (page) => page.evaluate(() => {
     popupSizeDataset: document.body.dataset.popupSize,
     accentVar: bodyStyle.getPropertyValue('--accent').trim(),
     onAccentVar: bodyStyle.getPropertyValue('--on-accent').trim(),
+    inlineOnAccent: document.body.style.getPropertyValue('--on-accent').trim(),
     fontScale: rootStyle.getPropertyValue('--font-scale').trim(),
     densityVar: rootStyle.getPropertyValue('--density').trim(),
     fontFamily: bodyStyle.fontFamily,
@@ -125,7 +126,10 @@ try {
     const start = await snapshot(page);
     assert.equal(start.accentDataset, 'theme', 'the default accent is the theme accent');
     assert.equal(start.accentVar, THEME_ACCENTS.dark, 'the dark theme accent is painted');
-    assert.equal(start.onAccentVar, '', 'no inline accent variable is set by default');
+    assert.match(start.onAccentVar, /^#[0-9a-f]{6}$/, 'the theme declares the label colour it draws on its accent');
+    assert.ok(contrastRatio(start.onAccentVar, start.accentVar) >= ACCENT_CONTRAST_MIN,
+      'the theme label keeps the accent contrast floor');
+    assert.equal(start.inlineOnAccent, '', 'the app inlines no accent variable while the theme owns the accent');
     assert.equal(start.fontDataset, 'auto');
     assert.equal(start.textSizeDataset, 'medium');
     assert.equal(start.densityDataset, 'comfortable');
@@ -156,6 +160,7 @@ try {
   assert.equal(state.accentDataset, 'custom', 'a user accent switches the painted variables on');
   assert.equal(state.accentVar, '#ff8800', 'the accent variable is applied live');
   assert.ok(['#ffffff', '#000000'].includes(state.onAccentVar), 'label text on the accent is derived');
+  assert.equal(state.inlineOnAccent, state.onAccentVar, 'a user accent inlines the derived label colour');
   assert.ok(contrastRatio(state.onAccentVar, state.accentVar) >= ACCENT_CONTRAST_MIN, 'label contrast keeps the floor');
   assert.equal(state.primaryColor, state.onAccentVar === '#ffffff' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)',
     'primary buttons use the readable label colour');

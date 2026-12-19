@@ -121,6 +121,24 @@ python3 scripts/make_manifest.py --final
   settings control and its own reset (`data-reset-setting`).
   Guarded by `tests-js/appearance.test.js` and `tests-js/browser/appearance.mjs`;
   docs live in `docs/APPEARANCE_FA.md`.
+- The shipped palettes are two warm identities, not flat grey: dark "Ember
+  Dusk" (`--bg` `#14100f`, coral accent `#ff9e78`) and light "Warm Paper"
+  (`--bg` `#f7f1e8`, terracotta accent `#ab3f24`); high contrast keeps its
+  black/yellow palette and only gains the shared tokens so no surface falls
+  back to a warm colour. `style.css` owns one token block per theme
+  (`--accent-line`, `--accent-glow`, `--today-a`/`--today-b`, `--on-accent`,
+  `--on-red`, `--card`, `--field`, `--scrim`, `--gold-line`, `--red-line`, …)
+  and components read tokens only, so a theme is one block rather than a sweep
+  of per-component overrides. `--card` is the layered surface used by panels,
+  lists and metric cards, `--field` is every input/textarea, and the derived
+  accent shades are part of `ACCENT_VARIABLES`, so a user accent also recolours
+  borders, the today fill, the glow and the focus ring. Today is a filled,
+  ringed cell and the selected day is a separate outline, so both read at once.
+  `scripts/contrast-audit.mjs` (`npm run audit:contrast`) composites every
+  translucent surface over its `--bg` and checks 147 text/control pairs at
+  4.5:1; `scripts/ui-screenshots.mjs` writes the Dock, Popup, Full month and
+  Settings reference shots in `docs/screenshots/ui-polish/`. Guarded by the
+  existing appearance and a11y tests; docs live in `docs/APPEARANCE_FA.md`.
 - Settings controls compose from the live value (`state.prefs`) instead of the
   snapshot taken when the dialog opened, so two toggles in one session keep both
   changes (secondary calendars, holiday categories). The reference zone

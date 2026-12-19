@@ -8,16 +8,16 @@
 // theme", so a document written before the accent had a control keeps exactly
 // the colour it always rendered.
 export const THEME_ACCENTS = Object.freeze({
-  dark: '#6f9dff',
-  light: '#2f6be0',
+  dark: '#ff9e78',
+  light: '#ab3f24',
   'high-contrast': '#ffd400'
 });
 
 // The background each theme paints behind the accent; the contrast floor is
 // measured against it.
 export const THEME_BACKGROUNDS = Object.freeze({
-  dark: '#070c16',
-  light: '#eaf0f9',
+  dark: '#14100f',
+  light: '#f7f1e8',
   'high-contrast': '#000000'
 });
 
@@ -54,9 +54,12 @@ export const POPUP_SIZES = Object.freeze({
 export const POPUP_SIZE_DEFAULT = 'medium';
 
 // The custom properties a user accent owns; the app clears exactly these when
-// the accent goes back to the theme, so no stale colour survives.
+// the accent goes back to the theme, so no stale colour survives.  The derived
+// shades keep every accent-driven surface (borders, today fill, glow, focus)
+// on the user's colour instead of leaving the theme's hue behind.
 export const ACCENT_VARIABLES = Object.freeze([
-  '--accent', '--accent-2', '--accent-soft', '--focus', '--on-accent'
+  '--accent', '--accent-2', '--accent-soft', '--accent-line', '--accent-glow',
+  '--today-a', '--today-b', '--focus', '--on-accent'
 ]);
 
 // Window opacity in whole percent.  60% is the readability floor: below it the
@@ -164,6 +167,10 @@ function buildAccent(accent, theme, source, adjustedFrom = null) {
     // accent keeps the shipped gradient shape.
     accent2: mixHex(accent, '#000000', 0.2),
     soft: hexToRgba(accent, lightSurface ? 0.12 : 0.18),
+    line: hexToRgba(accent, lightSurface ? 0.32 : 0.42),
+    glow: hexToRgba(accent, lightSurface ? 0.22 : 0.34),
+    todayA: hexToRgba(accent, lightSurface ? 0.15 : 0.28),
+    todayB: hexToRgba(accent, lightSurface ? 0.06 : 0.14),
     focus: `0 0 0 3px ${hexToRgba(accent, 0.55)}`,
     // Text drawn on top of the accent: the better of white and black.  The
     // shipped themes keep their curated colour, so this only reaches the UI
@@ -220,6 +227,10 @@ export function appearanceCssVariables(resolved) {
     '--accent': resolved.accent,
     '--accent-2': resolved.accent2,
     '--accent-soft': resolved.soft,
+    '--accent-line': resolved.line,
+    '--accent-glow': resolved.glow,
+    '--today-a': resolved.todayA,
+    '--today-b': resolved.todayB,
     '--focus': resolved.focus,
     '--on-accent': resolved.onAccent
   };
