@@ -1789,12 +1789,18 @@ export class ShavinApp {
     const rect = orb.getBoundingClientRect();
     const width = orb.offsetWidth || rect.width;
     const height = orb.offsetHeight || rect.height;
-    const box = {
-      left: rect.left + ((rect.width - width) / 2),
-      top: rect.top + ((rect.height - height) / 2),
-      width,
-      height
-    };
+    // The resting box is the drag origin: the orb carries a hover lift, so
+    // measuring it again would start every later gesture a few pixels off.
+    // Only the first gesture (or a dock-size change) measures the layout box.
+    const resting = this._previewDockBox;
+    const box = resting && Math.abs(resting.width - width) <= 1 && Math.abs(resting.height - height) <= 1
+      ? resting
+      : {
+        left: rect.left + ((rect.width - width) / 2),
+        top: rect.top + ((rect.height - height) / 2),
+        width,
+        height
+      };
     this._previewDockBox = box;
     view.style.position = 'fixed';
     view.style.inset = 'auto';
