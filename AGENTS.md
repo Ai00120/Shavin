@@ -199,21 +199,36 @@ python3 scripts/make_manifest.py --final
   `tests-js/browser/dock-hover.mjs`.
 - Dock drag is the UI gesture in `ui/dock-drag.js`: a primary press on the orb
   takes pointer capture and stays a click until it travels 5 px, then posts one
-  `drag` so the host runs `DragMove`; the click window and the hover block are
-  set at drag start (a native drag can swallow the `pointerup`) and refreshed
-  when the gesture ends, hover stays blocked until a fresh approach, and a
-  boundary event or a move with no button pressed ends a gesture whose
-  `pointerup` never arrived. The host owns snapping (`DockSnap.cs`) and applies
-  it only after the drag ends, with an 8 DIP work-area margin; a refused
-  `DragMove` is logged as a code and skips snap and save, an in-progress drag
-  neither persists an intermediate position nor gets re-placed by a display
-  change, and the window region is re-applied from a real layout pass for every
-  mode (a dock→popup switch used to keep the dock's region). The persisted
-  `dockSnapDistance` preference is 0–64 px (default 24, `0` disables snapping)
-  and is sent with the `dockSnap` action. `DockPosition` validates the registry
-  coordinates (finite numbers, invariant text) and a DPI change re-clamps them.
-  Guarded by `tests-js/dock-drag.test.js`, `tests-js/browser/dock-drag.mjs` and
-  the Core `DockSnapTests`.
+  `drag` with a `dragId`; the click window and the hover block are set at drag
+  start (a native move can swallow the `pointerup`) and refreshed when the
+  gesture ends, hover stays blocked until a fresh approach, and a boundary
+  event or a move with no button pressed ends a gesture whose `pointerup` never
+  arrived. Window-level `pointermove`/`pointerup`/`pointercancel` listeners keep
+  the gesture alive if capture is lost, `lostpointercapture` only cancels a
+  gesture that is really dragging (a tap still clicks), and `pointerleave`
+  clears the hover block after the gesture. The host no longer calls
+  `DragMove()`: a press that starts in WebView2 can leave WPF's drag state
+  stale, so `RunDragLoop` follows the global cursor on a `DispatcherFrame`
+  (`GetCursorPos` + `DockDragFollow.Follow` + `SetWindowPos`, device pixels,
+  Escape cancels) and then reports `dockDragEnded(dragId, accepted)` so the UI
+  releases a tracker whose `pointerup` was swallowed; a stale reply is ignored.
+  `DockSnap.cs` snaps only after the move, with an 8 DIP work-area margin; a
+  refused move (the button was already up) is logged as `0000` and skips snap
+  and save, an in-progress move neither persists an intermediate position nor
+  gets re-placed by a display change or a `Deactivated`, and the window region
+  is re-applied from a real layout pass for every mode (a dock→popup switch
+  used to keep the dock's region). `GetDockMonitor` measures overlap with each
+  candidate monitor's scale, not the window's stale scale during a DPI change.
+  The persisted `dockSnapDistance` preference is 0–64 px (default 24, `0`
+  disables snapping) and is sent with the `dockSnap` action. `DockPosition`
+  validates the registry coordinates (finite numbers, invariant text) and a DPI
+  change re-clamps them. The browser build has no host, so `ui/panel-drag.js`
+  (pure) moves the dock box itself with the same policy: free move, snap at
+  drop, drag-away-to-undock, nearest/largest-overlap monitor and a resize
+  clamp. Guarded by `tests-js/dock-drag.test.js`, `tests-js/panel-drag.test.js`,
+  `tests-js/browser/dock-drag.mjs`, `tests-js/browser/panel-drag.mjs` and the
+  Core `DockDragFollowTests`/`DockSnapTests`; real WPF/WebView2 movement is
+  still NOT RUN on Windows.
 - Dock→Popup dismiss is a second pure machine (`ui/popup-dismiss.js`): a
   hover-opened popup arms a crossing budget of
   `max(hoverCloseDelayMs, DOCK_HOVER_CROSSING_MIN_MS)` — a layout constant,

@@ -152,7 +152,7 @@ test('the dock gesture starts the host drag and suppresses the synthetic click',
   assert.match(appJs, /dockOrb\.addEventListener\('pointermove'/);
   assert.match(appJs, /dockOrb\.addEventListener\('pointerup'/);
   assert.match(appJs, /dockOrb\.addEventListener\('pointercancel'/);
-  assert.match(appJs, /beginDockDrag\(\)\s*\{[\s\S]*?this\._hoverReopenBlocked = true;[\s\S]*?this\._suppressDockClickUntil = Date\.now\(\) \+ DOCK_CLICK_SUPPRESS_MS;[\s\S]*?bridge\.drag\(\);/);
+  assert.match(appJs, /beginDockDrag\(detail = \{\}\)\s*\{[\s\S]*?this\._hoverReopenBlocked = true;[\s\S]*?this\._suppressDockClickUntil = Date\.now\(\) \+ DOCK_CLICK_SUPPRESS_MS;[\s\S]*?if \(bridge\.isHost\) bridge\.drag\(dragId\);/);
   assert.match(appJs, /if \(event\.detail !== 0 && Date\.now\(\) < this\._suppressDockClickUntil\)/);
   assert.match(appJs, /afterDockGesture\(\{ drag = false \} = \{\}\) \{[\s\S]*?this\._suppressDockClickUntil = Date\.now\(\) \+ DOCK_CLICK_SUPPRESS_MS/);
   assert.match(appJs, /if \(this\._mode !== 'dock' \|\| event\.button !== 0/);
@@ -181,10 +181,12 @@ test('the dock has exactly one pointercancel handler with one meaning', () => {
 
 test('the host snaps only after a real dock drag and persists the result', () => {
   const dragCase = mainWindow.match(/case "drag":([\s\S]*?)break;/)?.[1] ?? '';
-  assert.match(dragCase, /if \(TryNativeDrag\(\)\)\s*\{\s*if \(_mode == "dock"\) CompleteDockDrag\(\);\s*else CompleteWindowDrag\(\);\s*\}/);
+  assert.match(dragCase, /var accepted = TryNativeDrag\(\);\s*if \(accepted\)\s*\{\s*if \(_mode == "dock"\) CompleteDockDrag\(\);\s*else CompleteWindowDrag\(\);\s*\}/);
   assert.doesNotMatch(dragCase, /finally \{ CompleteDockDrag\(\); \}/);
-  assert.match(mainWindow, /private bool TryNativeDrag\(\)[\s\S]*?DragMove\(\);[\s\S]*?catch \(InvalidOperationException error\)/);
-  assert.match(mainWindow, /AppLog\.Warning\(\$"Native window drag was refused\. Code=/);
+  assert.match(dragCase, /window\.ShavinHost\.dockDragEnded/);
+  assert.match(mainWindow, /private bool TryNativeDrag\(\)[\s\S]*?return RunDragLoop\(\);[\s\S]*?catch \(Exception error\)/);
+  assert.match(mainWindow, /private bool RunDragLoop\(\)[\s\S]*?NativeMethods\.IsLeftButtonDown\(\)[\s\S]*?DockDragFollow\.Follow\(/);
+  assert.match(mainWindow, /AppLog\.Warning\("Native window drag was refused\. Code=0000"\);/);
   assert.match(mainWindow, /private void CompleteDockDrag\(\)[\s\S]*?if \(_mode != "dock" \|\| !IsLoaded\) return;/);
   assert.match(mainWindow, /DockSnap\.Snap\(DockGeometry\.ToDip\(_dockLeftPx, scale\), DockGeometry\.ToDip\(_dockTopPx, scale\),[\s\S]*?_dockSnapDistance\)/);
   assert.match(mainWindow, /SnapDockPosition\(\);\s*_dockSaveTimer\?\.Stop\(\);\s*SaveDockPosition\(\);/);
@@ -192,7 +194,7 @@ test('the host snaps only after a real dock drag and persists the result', () =>
 
 test('an in-progress drag is not fought by a display change or a position write', () => {
   assert.match(mainWindow, /private bool _nativeDragActive;/);
-  assert.match(mainWindow, /_nativeDragActive = true;[\s\S]*?DragMove\(\);[\s\S]*?_nativeDragActive = false;/);
+  assert.match(mainWindow, /_nativeDragActive = true;[\s\S]*?RunDragLoop\(\);[\s\S]*?_nativeDragActive = false;/);
   assert.match(mainWindow, /if \(_nativeDragActive\) return;\s*\n\s*_dockSaveTimer\?\.Stop\(\);/);
   assert.match(mainWindow, /private void OnDisplayEnvironmentChanged\(\)[\s\S]*?if \(_nativeDragActive\) return;[\s\S]*?if \(_fullscreen\)[\s\S]*?ApplyFullscreenBounds\(\);[\s\S]*?ClampDockPosition\(\);/);
 });

@@ -4,6 +4,7 @@ import { bridge } from './bridge.js';
 import { h, byId, replace, showToast, flushPendingToasts, debounce, openModal } from './dom.js';
 import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
 import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPRESS_MS } from './dock-drag.js';
+import { createPanelDrag, clampPanelBox } from './panel-drag.js';
 import { canStartWindowDrag } from './window-drag.js';
 import { renderPlan } from './render-plan.js';
 import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
@@ -170,8 +171,16 @@ export class ShavinApp {
     // the threshold is crossed; a short press stays a click.
     this._dockDrag = createDockDragTracker({
       thresholdPx: DOCK_DRAG_THRESHOLD_DEFAULT_PX,
-      onDragStart: () => this.beginDockDrag()
+      onDragStart: (detail) => this.beginDockDrag(detail)
     });
+    // The browser build has no native host to move the window, so it owns the
+    // panel box itself through the same snap/undock policy (panel-drag.js).
+    this._panelDrag = null;
+    this._previewDockBox = null;
+    // The host's completion message carries this id, so a late reply cannot
+    // reset a gesture that started after it.
+    this._dockDragSeq = 0;
+    this._activeDockDragId = null;
     this._suppressDockClickUntil = 0;
     this._dismiss = createPopupDismissMachine({
       closeDelayMs: this.prefs.hoverCloseDelayMs,
@@ -819,6 +828,10 @@ export class ShavinApp {
       this.render(payload);
     } else if (type === 'window-state') {
       this.applyWindowState(payload);
+    } else if (type === 'dock-drag-end') {
+      // A native move can swallow the pointerup, so the host is the authority
+      // on when the gesture is over (and whether the window actually moved).
+      this.finishDockDrag(payload?.dragId ?? null, payload?.accepted !== false);
     }
   }
 
@@ -1609,8 +1622,22 @@ export class ShavinApp {
     bridge.mode('popup', { activate, source });
   }
 
-  // The host owns DragMove; the UI only decides when the gesture is a drag.
-  beginDockDrag() {
+  // One pointer position feeds both the click/drag threshold and the portable
+  // panel box, so the two cannot disagree about where the gesture is.
+  trackDockPointer(event) {
+    this._dockDrag.pointerMove({
+      x: event.clientX, y: event.clientY, pointerId: event.pointerId, buttons: event.buttons
+    });
+    if (this._panelDrag) {
+      this._panelDrag.pointerMove({
+        x: event.clientX, y: event.clientY, pointerId: 1, buttons: event.buttons
+      });
+    }
+  }
+
+  // The host owns the native move; the UI only decides when the gesture is a
+  // drag. The portable build has no host, so it moves the dock box itself.
+  beginDockDrag(detail = {}) {
     this._hoverOpen.cancel();
     // The orb travels with the pointer, so hover may only arm again after a
     // fresh approach, and the click the browser may synthesize on release must
@@ -1618,15 +1645,111 @@ export class ShavinApp {
     // the native drag can swallow the pointerup that would otherwise report it.
     this._hoverReopenBlocked = true;
     this._suppressDockClickUntil = Date.now() + DOCK_CLICK_SUPPRESS_MS;
-    bridge.drag();
+    const dragId = ++this._dockDragSeq;
+    this._activeDockDragId = dragId;
+    if (bridge.isHost) bridge.drag(dragId);
+    else this.beginPreviewDockDrag(detail);
   }
 
   // The gesture ended: refresh the click window (a native drag can outlast the
   // one set at drag start) and keep hover blocked until a fresh approach.
   afterDockGesture({ drag = false } = {}) {
+    this.finishPreviewDockDrag({ drag });
     if (!drag) return;
+    this._activeDockDragId = null;
     this._hoverReopenBlocked = true;
     this._suppressDockClickUntil = Date.now() + DOCK_CLICK_SUPPRESS_MS;
+  }
+
+  // The host reports the end of a native move because it can swallow the
+  // pointerup that would otherwise end the gesture. The tracker is always
+  // released here, so the next press starts from a clean state. A reply for an
+  // older gesture is ignored: the id only matches the one still waiting.
+  finishDockDrag(dragId = null, accepted = true) {
+    if (dragId !== null && dragId !== this._activeDockDragId) return;
+    const wasDragging = this._dockDrag.dragging;
+    this._dockDrag.reset();
+    this.finishPreviewDockDrag({ drag: wasDragging && accepted });
+    if (wasDragging) this.afterDockGesture({ drag: true });
+    this._activeDockDragId = null;
+  }
+
+  // ---------- portable dock panel (browser build only) ----------
+  previewWorkArea() {
+    const width = window.innerWidth || document.documentElement?.clientWidth || 0;
+    const height = window.innerHeight || document.documentElement?.clientHeight || 0;
+    return { left: 0, top: 0, right: width, bottom: height };
+  }
+
+  // The browser viewport is the whole page, so the dock gets its own
+  // window-sized box around the orb; the orb and its badge then travel together
+  // exactly like the native dock window.
+  beginPreviewDockDrag({ x, y, originX, originY } = {}) {
+    const view = byId('dockView');
+    const orb = byId('dockBtn');
+    if (!view || !orb) return;
+    const rect = orb.getBoundingClientRect();
+    const width = orb.offsetWidth || rect.width;
+    const height = orb.offsetHeight || rect.height;
+    const box = {
+      left: rect.left + ((rect.width - width) / 2),
+      top: rect.top + ((rect.height - height) / 2),
+      width,
+      height
+    };
+    this._previewDockBox = box;
+    view.style.position = 'fixed';
+    view.style.inset = 'auto';
+    this.applyPreviewDockBox(box);
+    this._panelDrag = createPanelDrag({
+      box,
+      workAreas: [this.previewWorkArea()],
+      snapDistance: this.prefs.dockSnapDistance,
+      thresholdPx: 1,
+      onMove: (next) => this.applyPreviewDockBox(next),
+      onDrop: (result) => {
+        this._previewDockBox = result.box;
+        this.applyPreviewDockBox(result.box);
+      },
+      onCancel: (restored) => {
+        this._previewDockBox = restored;
+        this.applyPreviewDockBox(restored);
+      }
+    });
+    this._panelDrag.pointerDown({
+      x: Number.isFinite(originX) ? originX : x,
+      y: Number.isFinite(originY) ? originY : y,
+      pointerId: 1
+    });
+    this._panelDrag.pointerMove({ x, y, pointerId: 1, buttons: 1 });
+  }
+
+  applyPreviewDockBox(box) {
+    const view = byId('dockView');
+    if (!view || !box) return;
+    view.style.left = `${Math.round(box.left)}px`;
+    view.style.top = `${Math.round(box.top)}px`;
+    view.style.width = `${Math.round(box.width)}px`;
+    view.style.height = `${Math.round(box.height)}px`;
+  }
+
+  finishPreviewDockDrag({ drag = false } = {}) {
+    if (!this._panelDrag) return;
+    if (drag) this._panelDrag.pointerUp({ pointerId: 1 });
+    else this._panelDrag.pointerCancel();
+    this._panelDrag = null;
+  }
+
+  // A viewport change must not leave the preview dock outside the page.
+  clampPreviewDock() {
+    if (!this._previewDockBox) return;
+    const area = this.previewWorkArea();
+    // A resize in the middle of a gesture must clamp the drop against the new
+    // viewport, not the box that was captured when the press started.
+    this._panelDrag?.setWorkAreas([area]);
+    const box = clampPanelBox(this._previewDockBox, area);
+    this._previewDockBox = box;
+    this.applyPreviewDockBox(box);
   }
 
   // ---------- popup dismiss (DCK-03/DCK-04) ----------
@@ -4444,7 +4567,39 @@ export class ShavinApp {
     });
     const dockOrb = byId('dockBtn');
     if (dockOrb) {
-      // A native DragMove owns the mouse until it ends and can swallow the
+      let windowDragBound = false;
+      // A refused setPointerCapture (or a capture the window move drops) must
+      // not end the gesture, so the window keeps receiving the move and the
+      // release until the tracker reports the end.
+      const onWindowPointerMove = (event) => {
+        if (!this._dockDrag.tracking) return;
+        if (dockOrb.contains(event.target)) return;
+        if (endDockGesture(event)) return;
+        this.trackDockPointer(event);
+      };
+      const onWindowPointerEnd = (event) => {
+        if (!this._dockDrag.tracking) return;
+        endDockGesture(event);
+      };
+      const onWindowPointerCancel = () => {
+        if (!this._dockDrag.tracking) return;
+        cancelDockGesture();
+      };
+      const bindWindowDragFallback = () => {
+        if (windowDragBound) return;
+        windowDragBound = true;
+        window.addEventListener('pointermove', onWindowPointerMove, true);
+        window.addEventListener('pointerup', onWindowPointerEnd, true);
+        window.addEventListener('pointercancel', onWindowPointerCancel, true);
+      };
+      const unbindWindowDragFallback = () => {
+        if (!windowDragBound) return;
+        windowDragBound = false;
+        window.removeEventListener('pointermove', onWindowPointerMove, true);
+        window.removeEventListener('pointerup', onWindowPointerEnd, true);
+        window.removeEventListener('pointercancel', onWindowPointerCancel, true);
+      };
+      // A native drag owns the mouse until it ends and can swallow the
       // pointerup, so the gesture is also ended by a boundary event or a move
       // that arrives with no button pressed.
       const endDockGesture = (event) => {
@@ -4454,21 +4609,35 @@ export class ShavinApp {
         // A boundary event can carry no id or another pointer's; the gesture
         // still ends so the tracker cannot stay armed and block hover forever.
         if (this._dockDrag.tracking) this._dockDrag.reset();
+        unbindWindowDragFallback();
         this.afterDockGesture(result);
         return true;
       };
       const cancelDockGesture = () => {
+        unbindWindowDragFallback();
         if (!this._dockDrag.tracking) return;
-        this.afterDockGesture({ drag: this._dockDrag.pointerCancel(), tap: false });
+        const wasDragging = this._dockDrag.dragging;
+        // A cancel restores the portable panel instead of dropping it at the
+        // point where the capture was lost.
+        this.finishPreviewDockDrag({ drag: false });
+        this._dockDrag.pointerCancel();
+        this.afterDockGesture({ drag: wasDragging, tap: false });
       };
       dockOrb.addEventListener('pointerdown', (event) => {
         if (this._mode !== 'dock' || event.button !== 0 || event.isPrimary === false) return;
-        // A new press is a new gesture; it may legitimately be a click.
+        // The orb is a button; a press that becomes a drag must not start a
+        // text selection or the browser's own drag.
+        event.preventDefault();
+        // A new press is a new gesture; it may legitimately be a click. A
+        // previous gesture whose pointerup was swallowed settles where it
+        // stopped instead of rewinding to its start.
         this._suppressDockClickUntil = 0;
         this._hoverOpen.cancel();
+        this.finishPreviewDockDrag({ drag: true });
         // Without capture a move that leaves the orb before the threshold is
         // delivered to whatever is under the cursor, so a fast drag is lost.
         try { dockOrb.setPointerCapture(event.pointerId); } catch { /* capture is best effort */ }
+        bindWindowDragFallback();
         this._dockDrag.pointerDown({
           x: event.clientX, y: event.clientY, pointerId: event.pointerId,
           button: event.button, primary: event.isPrimary
@@ -4476,13 +4645,15 @@ export class ShavinApp {
       });
       dockOrb.addEventListener('pointermove', (event) => {
         if (endDockGesture(event)) return;
-        this._dockDrag.pointerMove({
-          x: event.clientX, y: event.clientY, pointerId: event.pointerId, buttons: event.buttons
-        });
+        this.trackDockPointer(event);
       });
       dockOrb.addEventListener('pointerup', endDockGesture);
       dockOrb.addEventListener('pointercancel', cancelDockGesture);
-      dockOrb.addEventListener('lostpointercapture', cancelDockGesture);
+      dockOrb.addEventListener('lostpointercapture', () => {
+        // Capture is also released implicitly after a plain click; only a drag
+        // that lost it needs the gesture cancelled, so a tap still clicks.
+        if (this._dockDrag.dragging) cancelDockGesture();
+      });
       dockOrb.addEventListener('dragstart', (event) => event.preventDefault());
       dockOrb.addEventListener('pointerenter', (event) => {
         // After a hover-close the pointer can still be on the orb; a fresh
@@ -4493,12 +4664,17 @@ export class ShavinApp {
         this._hoverOpen.enter({ enabled: hoverOpenAllowed(this.hoverGate()) });
       });
       dockOrb.addEventListener('pointerleave', (event) => {
-        // A drag moves the orb with the pointer; leaving it is not a fresh
-        // approach and must not lift the reopen block.
-        if (endDockGesture(event)) return;
+        // A leave is the fresh-approach boundary even when it also ends a
+        // gesture whose pointerup a native drag swallowed. While the button is
+        // still down the orb travels with the pointer, so it is not an approach.
+        endDockGesture(event);
+        if (event && (event.buttons & 1) === 1) return;
         this._hoverReopenBlocked = false;
         this._hoverOpen.leave();
       });
+      if (!bridge.isHost) {
+        window.addEventListener('resize', () => this.clampPreviewDock());
+      }
     }
 
     // Crossing the dock -> popup gap: entering the popup cancels the grace

@@ -6,9 +6,9 @@
 
 | کلید | مقادیر | پیش‌فرض | محل ذخیره |
 |---|---|---|---|
-| `dockSnapDistance` | عدد صحیح ۰ تا ۶۴ (واحد UI: پیکسل؛ Host آن را DIP می‌گیرد)؛ `0` یعنی Snap خاموش | `24` | `preferences` در سند v3 |
+| `dockSnapDistance` | عدد صحیح ۰ تا ۶۴ (واحد UI: پیکسل؛ Host آن را DIP می‌گیرد)؛ `0` یعنی Snap خاموش | `24` | `preferences` در سند v4 |
 
-مقدار در `storage.js` داخل `PREFERENCE_RULES` اعتبارسنجی می‌شود. مقدار نامعتبر فقط همین کلید را به پیش‌فرض برمی‌گرداند، کلیدهای ناشناخته حفظ می‌شوند و schema همچنان v3 است. کنترل آن در تنظیمات، بخش «Dock»، با گزینه‌های ۰/۸/۱۶/۲۴/۳۲ (و مقدار دستی معتبر) نمایش داده می‌شود؛ بنابراین شرط ADR-011 (UI + apply + persistence) برآورده است.
+مقدار در `storage.js` داخل `PREFERENCE_RULES` اعتبارسنجی می‌شود. مقدار نامعتبر فقط همین کلید را به پیش‌فرض برمی‌گرداند، کلیدهای ناشناخته حفظ می‌شوند و schema همچنان v4 است. کنترل آن در تنظیمات، بخش «Dock»، با گزینه‌های ۰/۸/۱۶/۲۴/۳۲ (و مقدار دستی معتبر) نمایش داده می‌شود؛ بنابراین شرط ADR-011 (UI + apply + persistence) برآورده است.
 
 ## تفکیک کلیک از Drag
 
@@ -16,27 +16,33 @@
 
 | رویداد | رفتار |
 |---|---|
-| `pointerdown` اصلی روی Orb در حالت Dock | شروع ردیابی، لغو تایمر Hover، `setPointerCapture` روی همان `pointerId` |
+| `pointerdown` اصلی روی Orb در حالت Dock | `preventDefault`، شروع ردیابی، لغو تایمر Hover، `setPointerCapture` روی همان `pointerId` و فعال‌سازی شنونده‌های `window` به‌عنوان مسیر پشتیبان |
 | حرکت کمتر از آستانه (۵px) | هنوز کلیک است؛ هیچ Drag ارسال نمی‌شود |
-| عبور از آستانه | یک بار `bridge.drag()` و شروع `DragMove` بومی؛ همان لحظه پنجره‌ی سرکوب کلیک و بلوک Hover ست می‌شود |
+| عبور از آستانه | یک بار `bridge.drag(dragId)` و شروع حلقه‌ی حرکت بومی؛ همان لحظه پنجره‌ی سرکوب کلیک و بلوک Hover ست می‌شود |
 | `pointerup` پس از Drag | کلیک مصنوعی مرورگر تا ۳۰۰ms سرکوب می‌شود (پنجره از لحظه‌ی شروع Drag تازه می‌شود، چون Drag بومی می‌تواند طولانی‌تر باشد) |
 | `pointerup` بدون عبور از آستانه | کلیک معمولی Popup را باز می‌کند |
-| `pointercancel` / `lostpointercapture` | پایان بی‌اثر؛ نه Drag و نه کلیک |
-| حرکت یا رویداد مرزی با `buttons=0` در حال ردیابی | پایان امن ژست؛ چون `DragMove` می‌تواند `pointerup` را ببلعد |
+| `pointercancel` | پایان بی‌اثر؛ نه Drag و نه کلیک |
+| `lostpointercapture` | فقط اگر ژست واقعاً Drag شده باشد لغو می‌شود؛ رها شدن خودکار Capture پس از یک کلیک ساده نباید کلیک را ببلعد |
+| حرکت یا رویداد مرزی با `buttons=0` در حال ردیابی | پایان امن ژست؛ چون حلقه‌ی بومی می‌تواند `pointerup` را ببلعد |
+| `pointerleave` پس از پایان ژست | مرز «نزدیک شدن تازه» است و بلوک Hover را برمی‌دارد؛ هنگام فشرده بودن دکمه این کار انجام نمی‌شود |
 | کلیک صفحه‌کلید (Enter/Space) | بدون `pointerdown`، همچنان Popup را باز می‌کند |
 
-**چرا Pointer Capture لازم است (FI-01):** برای ورودی ماوس، Pointer Eventها به‌طور خودکار Capture نمی‌شوند. `pointermove` فقط روی Orb شنیده می‌شد، بنابراین ژست سریعی که در یک فریم از Orb بیرون می‌رفت هیچ `pointermove` ای روی Orb تولید نمی‌کرد و آستانه هرگز رد نمی‌شد. با `setPointerCapture` روی `pointerdown`، حرکت‌ها تا پایان ژست به Orb هدایت می‌شوند و Drag سریع هم شروع می‌شود. Capture «بهترین تلاش» است: اگر مرورگر رد کند، مسیر آستانه‌ی قبلی بدون خطا کار می‌کند.
+**چرا Pointer Capture لازم است (FI-01):** برای ورودی ماوس، Pointer Eventها به‌طور خودکار Capture نمی‌شوند. `pointermove` فقط روی Orb شنیده می‌شد، بنابراین ژست سریعی که در یک فریم از Orb بیرون می‌رفت هیچ `pointermove` ای روی Orb تولید نمی‌کرد و آستانه هرگز رد نمی‌شد. با `setPointerCapture` روی `pointerdown`، حرکت‌ها تا پایان ژست به Orb هدایت می‌شوند و Drag سریع هم شروع می‌شود. Capture «بهترین تلاش» است: اگر مرورگر آن را رد کند یا در میانه‌ی حرکت از دست بدهد، شنونده‌های `window` که در طول ژست فعال می‌شوند همان حرکت و رها شدن را می‌گیرند، پس ژست بدون خطا ادامه پیدا می‌کند.
+
+**Capture از دست‌رفته (DCK-05):** حرکت پنجره می‌تواند Capture را از بین ببرد. برای همین، در طول ژست شنونده‌های `pointermove`/`pointerup`/`pointercancel` روی `window` (در فاز Capture) هم فعال می‌شوند و فقط وقتی رویداد روی خود Orb نیست آن را پردازش می‌کنند. اگر `lostpointercapture` برسد، فقط ژستِ Drag لغو می‌شود؛ یک کلیک ساده که Capture آن به‌طور خودکار آزاد شده باید همچنان کلیک بماند. پایان ژست این شنونده‌ها را برمی‌دارد تا هیچ Listener سرگردانی نماند.
 
 پس از Drag، Hover تا خروج و ورود دوباره‌ی اشاره‌گر مسدود می‌ماند تا Popup به‌طور ناخواسته باز نشود. این بلوک در `pointerleave` فقط وقتی برداشته می‌شود که ژستی در جریان نباشد؛ در غیر این صورت حرکت Orb با اشاره‌گر، «نزدیک شدن تازه» محسوب نمی‌شد و Popup بلافاصله پس از رها شدن باز/بسته می‌شد. `user-select:none`، `-webkit-user-drag:none` و `touch-action:none` روی Orb از انتخاب متن و Drag پیش‌فرض HTML جلوگیری می‌کنند.
 
 ## قرارداد Host و UI
 
-- UI فقط Hit Region و تصمیم آستانه را دارد؛ `MainWindow` مالک `DragMove()`، موقعیت پنجره و persistence است.
-- پیام‌های جدید: `{ action: 'drag' }` (بدون تغییر) و `{ action: 'dockSnap', distance }`. action جدید در `BridgeMessageValidator.AllowedActions` مجاز شده و Host مقدار را با `DockSnap.ClampDistance` محدود می‌کند.
+- UI فقط Hit Region و تصمیم آستانه را دارد؛ `MainWindow` مالک حلقه‌ی حرکت پنجره، موقعیت و persistence است.
+- پیام‌ها: `{ action: 'drag', dragId }` و `{ action: 'dockSnap', distance }`. Host پاسخ پایان ژست را با `dockDragEnded(dragId, accepted)` به UI می‌فرستد؛ `dragId` همان شناسه‌ی پیام `drag` است تا پاسخ دیررس ژست بعدی را ریست نکند.
 - UI مقدار `preferences.dockSnapDistance` را در هر Load و هر تغییر تنظیمات می‌فرستد؛ Host مقدار نامعتبر یا خارج از بازه را به بازه‌ی ۰ تا ۶۴ محدود می‌کند.
-- `DragMove()` تا رها شدن دکمه بلوکه می‌شود. پس از بازگشت آن، `CompleteDockDrag()` فقط در حالت Dock اجرا می‌شود: موقعیت نهایی خوانده، Snap اعمال، تایمر ذخیره متوقف و موقعیت ذخیره می‌شود.
-- **Drag رد‌شده (FI-04):** `DragMove()` وقتی دکمه دیگر فشرده نیست `InvalidOperationException` می‌دهد (ژست سریع می‌تواند پیش از پردازش پیام bridge رها شود). `TryNativeDrag()` این حالت را با یک کد Win32 در لاگ ثبت می‌کند و `false` برمی‌گرداند؛ در این حالت `CompleteDockDrag()` اجرا **نمی‌شود**، بنابراین Drag شکست‌خورده نه Snap می‌کند و نه موقعیت را ذخیره می‌کند. کد خطا فقط عدد است و هیچ محتوای کاربری در لاگ نمی‌رود.
-- **حین Drag:** `_nativeDragActive` در طول `DragMove()` ست است. در این بازه `OnLocationChanged` موقعیت را به‌روز می‌کند اما تایمر ذخیره را شروع نمی‌کند (فقط موقعیت Snap‌شده‌ی پایان Drag ذخیره می‌شود) و `OnDisplayEnvironmentChanged` پنجره را جابه‌جا نمی‌کند تا با حلقه‌ی Drag نجنگد؛ پایان Drag با `DockSnap` روی نقشه‌ی جدید مانیتورها دوباره Clamp می‌شود.
+- **حلقه‌ی حرکت بومی (DCK-05):** `DragMove()` WPF به این واقعیت وابسته است که WPF خودش فشار دکمه را دیده باشد؛ فشاری که از سطح WebView2 می‌آید می‌تواند این حالت را کهنه یا رهاشده بگذارد و ژست «رد» شود. به همین دلیل `RunDragLoop()` روی یک `DispatcherFrame` با تایمر ۸ms موقعیت جهانی اشاره‌گر را از `GetCursorPos` می‌خواند، با `DockDragFollow.Follow` اختلاف را روی کادر شروع اعمال می‌کند و با `SetWindowPos` (فقط جابه‌جایی، بدون تغییر اندازه/Z-order/فعال‌سازی) می‌نویسد. `Escape` حلقه را لغو و کادر شروع را برمی‌گرداند. محاسبه در پیکسل دستگاه است، پس در مقیاس‌های مختلف DPI یک پیکسل حرکت اشاره‌گر یک پیکسل حرکت پنجره است.
+- **پایان ژست:** پس از بازگشت حلقه، `CompleteDockDrag()` فقط در حالت Dock اجرا می‌شود: موقعیت نهایی خوانده، Snap اعمال، تایمر ذخیره متوقف و موقعیت ذخیره می‌شود. `CompleteWindowDrag()` برای Popup/Full همان کار را بدون Snap انجام می‌دهد. سپس Host پاسخ `dockDragEnded(dragId, accepted)` را می‌فرستد؛ اگر ژست جابه‌جایی نکرده باشد `accepted:false` است و UI فقط Tracker را آزاد می‌کند.
+- **Drag رد‌شده (FI-04):** اگر دکمه پیش از شروع حلقه رها شده باشد (ژست سریع می‌تواند پیش از پردازش پیام bridge تمام شود)، `TryNativeDrag()` با کد `0000` در لاگ ثبت می‌کند و `false` برمی‌گرداند؛ در این حالت `CompleteDockDrag()` اجرا **نمی‌شود**، بنابراین Drag شکست‌خورده نه Snap می‌کند و نه موقعیت را ذخیره می‌کند. کد خطا فقط عدد است و هیچ محتوای کاربری در لاگ نمی‌رود.
+- **حین Drag:** `_nativeDragActive` در طول حلقه ست است. در این بازه `OnLocationChanged` موقعیت را به‌روز می‌کند اما تایمر ذخیره را شروع نمی‌کند (فقط موقعیت Snap‌شده‌ی پایان Drag ذخیره می‌شود)، `OnDisplayEnvironmentChanged` پنجره را جابه‌جا نمی‌کند و `OnDeactivated` Popup را نمی‌بندد تا با حلقه‌ی Drag نجنگد؛ پایان Drag با `DockSnap` روی نقشه‌ی جدید مانیتورها دوباره Clamp می‌شود. تایمرهای ذخیره‌ی معلق پیش از شروع حلقه متوقف می‌شوند تا یک نقطه‌ی میانی ذخیره نشود.
+- **مالک مانیتور:** `GetDockMonitor()` برای محاسبه‌ی هم‌پوشانی از `DockGeometry.FindMonitorIndexForPlacement` استفاده می‌کند که اندازه‌ی DIP را با مقیاس **هر مانیتور کاندید** تبدیل می‌کند؛ استفاده از مقیاس پنجره در میانه‌ی Drag بین نمایشگرهای مختلف DPI می‌تواند مانیتور اشتباه را انتخاب کند.
 - **Region پنجره (FI-06):** `ApplyWindowRegion()` اندازه را از `ActualWidth/ActualHeight` می‌گیرد که در Layout Pass به‌روز می‌شود، نه با انتساب `Width/Height`. `SetMode` پیش از آن `UpdateLayout()` را صدا می‌زند و `OnSizeChanged` برای هر سه حالت Region را دوباره اعمال می‌کند؛ بدون این، گذار Dock→Popup می‌توانست Popup را به کادر ۸۸ پیکسلی Dock ببرد.
 - **تغییر DPI:** `OnDpiChanged()` Region را به‌روز می‌کند و در حالت Dock موقعیت را با مقیاس جدید دوباره داخل Work Area Clamp و ذخیره می‌کند؛ همان مختصات دستگاه در مقیاس جدید اندازه‌ی DIP متفاوتی دارد.
 
@@ -47,8 +53,15 @@
 1. پنجره همیشه با حاشیه‌ی ۸ DIP داخل Work Area صفحه‌ی جاری نگه داشته می‌شود (min/max work area).
 2. اگر `dockSnapDistance` صفر باشد، فقط Clamp انجام می‌شود و هیچ چسبیدنی رخ نمی‌دهد.
 3. اگر فاصله‌ی افقی تا لبه‌ی چپ یا راست کمتر یا مساوی مقدار تنظیم‌شده باشد، به همان لبه می‌چسبد؛ همین قاعده برای بالا/پایین جداگانه اعمال می‌شود.
-4. Snap فقط پس از رها شدن دکمه اعمال می‌شود، نه در میانه‌ی Drag؛ بنابراین پنجره هنگام حرکت به لبه نمی‌چسبد.
-5. Work Area از صفحه‌ی میزبان پنجره گرفته می‌شود؛ بازطراحی چندمانیتوره در P2-06 است و این وظیفه فقط از Work Area جاری استفاده می‌کند.
+4. Snap فقط پس از رها شدن دکمه اعمال می‌شود، نه در میانه‌ی Drag؛ بنابراین پنجره هنگام حرکت به لبه نمی‌چسبد و Drag دور از لبه همیشه Undock می‌کند.
+5. Work Area از مانیتور مالک (`GetDockMonitor`) گرفته می‌شود و انتخاب مالک با مقیاس هر مانیتور کاندید انجام می‌شود (P2-06).
+
+## حرکت آزاد، Undock و نسخه‌ی قابل‌حمل
+
+- **Host:** حلقه‌ی بومی موقعیت را در هر تیک از اختلاف اشاره‌گر می‌سازد، پس پنجره دقیقاً زیر اشاره‌گر می‌ماند و «گیر کردن» روی لبه ندارد. Snap فقط در `CompleteDockDrag()` اجرا می‌شود؛ اگر رها شدن بیش از `dockSnapDistance` از لبه فاصله داشته باشد، پنجره شناور می‌ماند. چرخه‌ی Dock→Undock→Dock هیچ حالت اضافه‌ای ندارد: Tracker پیش از هر فشار جدید ریست می‌شود و `_activeDockDragId` پس از پایان ژست پاک می‌شود.
+- **نسخه‌ی قابل‌حمل (بدون Host):** `js/ui/panel-drag.js` یک مدل خالص است که همان سیاست را روی جعبه‌ی `#dockView` اجرا می‌کند: `createPanelDrag` با آستانه‌ی ۱px (چون Tracker اصلی آستانه‌ی ۵px را قبلاً رد کرده)، `snapPanelBox` با فاصله‌ی Snap ذخیره‌شده و حاشیه‌ی ۸px، `clampPanelBox` داخل Work Area، و `findPanelWorkArea` با بیشترین هم‌پوشانی و سپس نزدیک‌ترین مانیتور. `PANEL_EDGE_MARGIN_PX` و `PANEL_EDGES` با `DockSnap.EdgeMargin`/`DockSnapEdges` هم‌خوان‌اند و `tests-js/panel-drag.test.js` این هم‌خوانی را بررسی می‌کند.
+- در نسخه‌ی قابل‌حمل، `#dockView` در اولین Drag به `position:fixed` با اندازه‌ی Orb تبدیل می‌شود تا Orb و Badge با هم حرکت کنند؛ تغییر اندازه‌ی پنجره با `clampPreviewDock()` جعبه را داخل Viewport برمی‌گرداند. بدون این، Drag در مرورگر هیچ حرکتی نداشت و Orb ثابت می‌ماند.
+- **حالت‌های شکست:** جعبه‌ی خراب Work Area کنار گذاشته می‌شود، `clampSnapDistance` مقدار نامعتبر را به پیش‌فرض و خارج از بازه را به ۰/۶۴ می‌برد، و `pointercancel`/`Escape` جعبه را به موقعیت شروع برمی‌گرداند. هیچ‌کدام NaN تولید نمی‌کنند.
 
 ## ماندگاری موقعیت
 
@@ -58,20 +71,24 @@
 
 ```bash
 node --test tests-js/dock-drag.test.js
+node --test tests-js/panel-drag.test.js
 node --test tests-js/*.test.js
 npm run check
 dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj
 python3 -m http.server 8099 --bind 127.0.0.1 --directory src/ShavinCalendar.App/Web &
 node tests-js/browser/dock-drag.mjs
+node tests-js/browser/panel-drag.mjs
 node tests-js/browser/dock-hover.mjs
 node tests-js/browser/popup-dismiss.mjs
 node tests-js/browser/host-bridge.mjs
 bash scripts/test-all.sh
 ```
 
-- تست واحد JS: آستانه، Tap، Drag یک‌باره، `buttons=0`، دکمه‌ی غیراصلی، `pointercancel`، clamp، اعتبارسنجی و round-trip کلید `dockSnapDistance`، همگامی ثابت‌های C#/JS، قرارداد متنی Host/UI و ثابت‌های `setPointerCapture`/`lostpointercapture`/یک‌تایی هندلر `pointercancel`/`TryNativeDrag`/`UpdateLayout`/`OnDpiChanged`.
-- تست واحد .NET: Snap چپ/راست/بالا/پایین، مرز شامل فاصله، خاموش بودن با صفر، Clamp داخل Work Area، Work Area کوچک‌تر از پنجره، Work Area مانیتور دوم و رد کردن مختصات نامتناهی.
-- تست Chromium با Host ساختگی: کلیک کوتاه Popup را باز می‌کند و Drag نمی‌فرستد؛ عبور از آستانه یک `drag` می‌فرستد و Popup را باز نمی‌کند؛ **ژست سریعی که در یک حرکت از Orb بیرون می‌رود هم Drag می‌شود (بدون Capture این تست شکست می‌خورد)**؛ Hover پس از Drag تا نزدیک شدن تازه باز نمی‌شود؛ حرکت زیر آستانه کلیک است؛ `pointercancel` بی‌اثر است؛ مقدار Snap در Load، تغییر تنظیمات و ذخیره به Host می‌رسد.
+- تست واحد JS (`dock-drag.test.js`): آستانه، Tap، Drag یک‌باره، `buttons=0`، دکمه‌ی غیراصلی، `pointercancel`، clamp، اعتبارسنجی و round-trip کلید `dockSnapDistance`، همگامی ثابت‌های C#/JS، قرارداد متنی Host/UI و ثابت‌های `setPointerCapture`/`lostpointercapture`/یک‌تایی هندلر `pointercancel`/`TryNativeDrag`/`RunDragLoop`/`dockDragEnded`/`UpdateLayout`/`OnDpiChanged`.
+- تست واحد JS (`panel-drag.test.js`): حرکت آزاد، Snap چپ/راست با مرز شامل فاصله، Drag دور از لبه (Undock)، چرخه‌ی سه‌باره‌ی Dock/Undock، Snap و Clamp روی مانیتور دوم، مانیتور حذف‌شده (نزدیک‌ترین)، فاصله‌ی بین دو نمایشگر، Snap خاموش با ۰، Tap، Cancel، `buttons=0`، Work Area خراب، هم‌خوانی حاشیه/بیت‌های لبه با C# و اتصال مدل به UI/Host.
+- تست واحد .NET (`DockSnapTests` + `DockDragFollowTests`): Snap چپ/راست/بالا/پایین، مرز شامل فاصله، خاموش بودن با صفر، Clamp داخل Work Area، Work Area کوچک‌تر از پنجره، Work Area مانیتور دوم، رد کردن مختصات نامتناهی، و ریاضی حلقه‌ی حرکت (اختلاف دقیق، مقیاس DPI، ورودی نامتناهی، آستانه‌ی حرکت).
+- تست Chromium با Host ساختگی (`dock-drag.mjs`): کلیک کوتاه Popup را باز می‌کند و Drag نمی‌فرستد؛ عبور از آستانه یک `drag` با `dragId` می‌فرستد و Popup را باز نمی‌کند؛ **ژست سریعی که در یک حرکت از Orb بیرون می‌رود هم Drag می‌شود (بدون Capture این تست شکست می‌خورد)**؛ پاسخ `dockDragEnded` ژست را می‌بندد و پاسخ کهنه ژست بعدی را ریست نمی‌کند؛ Hover پس از Drag تا نزدیک شدن تازه باز نمی‌شود؛ حرکت زیر آستانه کلیک است؛ `pointercancel` بی‌اثر است؛ مقدار Snap در Load، تغییر تنظیمات و ذخیره به Host می‌رسد.
+- تست Chromium بدون Host (`panel-drag.mjs`): حرکت آزاد Orb و جعبه‌ی `#dockView`، Snap چپ، Drag دور از لبه، چرخه‌ی تکراری، و Clamp پس از کوچک شدن Viewport.
 
 ## رویه‌ی تست دستی روی Windows
 
@@ -81,13 +98,16 @@ bash scripts/test-all.sh
 4. برنامه را ببندید و دوباره اجرا کنید: Dock در همان موقعیت است.
 5. مقیاس نمایشگر را از ۱۰۰٪ به ۱۵۰٪ تغییر دهید: Dock داخل Work Area می‌ماند و بریده نمی‌شود.
 6. مانیتور دوم را قطع کنید: Dock روی مانیتور باقی‌مانده و داخل Work Area است.
-7. پس از هر Drag، لاگ نباید «Native window drag was refused» داشته باشد؛ اگر دارد، ژست پیش از پردازش پیام رها شده و پنجره عمداً جابه‌جا نشده است.
+7. Orb را از لبه به وسط بکشید و رها کنید: باید Undock شود و شناور بماند؛ این چرخه را سه بار تکرار کنید: هر بار همان جعبه‌ی شروع بازمی‌گردد.
+8. در میانه‌ی Drag کلید `Escape` را بزنید: پنجره به کادر شروع برمی‌گردد و چیزی ذخیره نمی‌شود.
+9. هدر Popup را بکشید: پنجره جابه‌جا می‌شود و Popup در میانه‌ی Drag بسته نمی‌شود؛ موقعیت Drag‌شده پس از تغییر حالت حفظ نمی‌شود (`FI-03`).
+10. پس از هر Drag، لاگ فقط در صورت رها شدن دکمه پیش از شروع حلقه باید `Native window drag was refused. Code=0000` داشته باشد؛ در غیر این صورت نباید هیچ «refused» ثبت شود.
 
 ## محدودیت‌های شناخته‌شده
 
-- **Windows tested: NO** در این اجرا. Drag واقعی WPF/WebView2، Snap روی لبه‌ی صفحه، رفتار چندمانیتوره و بازگردانی Registry پس از restart نیازمند اجرای واقعی روی Windows است و در Linux شبیه‌سازی نشده است.
+- **Windows tested: NO** در این اجرا. Drag واقعی WPF/WebView2، حلقه‌ی `DispatcherFrame`، Snap روی لبه‌ی صفحه، رفتار چندمانیتوره و بازگردانی Registry پس از restart نیازمند اجرای واقعی روی Windows است و در Linux شبیه‌سازی نشده است.
 - آستانه‌ی Drag ثابت ۵px است و در این وظیفه قابل تنظیم نشده؛ فقط فاصله‌ی Snap قابل تنظیم است.
 - نشانگر بصری Snap (Highlight لبه) اضافه نشده است.
-- بازطراحی چندمانیتوره (P2-06)، منوی راست‌کلیک/wheel (P2-05) و تنظیمات کامل UI خارج از محدوده بودند.
 - در Drag از هدر Popup رفتار قبلی حفظ شده و Snap فقط در حالت Dock اعمال می‌شود. موقعیت Drag‌شده‌ی Popup ذخیره نمی‌شود (`FI-03`)؛ این مورد به همراه Drag پنجره‌ی Full و حالت تمام‌صفحه در فاز ۲ است.
-- Drag پنجره‌ی WPF هنگام رها شدن دکمه در حالت‌های نامعتبر همچنان رد می‌شود؛ این نسخه فقط آن را لاگ می‌کند و Snap/ذخیره را متوقف می‌کند. حلقه‌ی جابه‌جایی دستی (`GetCursorPos` + `SetWindowPos`) پیاده‌سازی نشده و به‌عنوان گزینه‌ی آینده ثبت است.
+- حلقه‌ی حرکت دستی (`GetCursorPos` + `IsLeftButtonDown` + `SetWindowPos`) جای `DragMove()` را گرفته و در Linux فقط ریاضی آن (`DockDragFollow`) تست شده است؛ رفتار واقعی با WebView2، تغییر DPI در میانه‌ی Drag، پنجره‌ی Topmost و Session Lock هنوز روی Windows تأیید نشده است.
+- پاسخ `dockDragEnded` از Host با `ExecuteScriptAsync` فرستاده می‌شود؛ ترتیب واقعی آن نسبت به `pointerup` و رفتار WebView2 هنگام Unload صفحه روی Windows تأیید نشده است. UI با `dragId` پاسخ کهنه را نادیده می‌گیرد و در بدترین حالت Tracker با `pointerup` محلی بسته می‌شود.

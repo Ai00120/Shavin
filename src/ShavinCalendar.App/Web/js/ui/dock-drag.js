@@ -62,7 +62,9 @@ export function createDockDragTracker({
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false;
       if (Math.hypot(dx, dy) < threshold) return false;
       dragged = true;
-      onDragStart({ x: Number(x), y: Number(y), dx, dy });
+      // The origin lets a consumer that also owns the panel box (the portable
+      // web build) replay the whole gesture from the press point.
+      onDragStart({ x: Number(x), y: Number(y), dx, dy, originX: origin.x, originY: origin.y });
       return true;
     },
 

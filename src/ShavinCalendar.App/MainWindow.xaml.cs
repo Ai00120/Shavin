@@ -803,10 +803,12 @@ public partial class MainWindow : Window
         finally { _settingMode = previousSetting; }
     }
 
-    // DragMove blocks until the button is released. It throws when the left
-    // button is no longer observed as pressed, which a fast gesture can cause
-    // before the bridge message is handled; the failure is reported and the
-    // gesture is simply over.
+    // Window.DragMove() asks the WPF window to run its own move loop, which
+    // needs WPF to have observed the button press. A press that starts inside
+    // the WebView2 surface can leave that state stale (or already released by
+    // the time the bridge message is handled), so the move is followed from the
+    // global cursor instead: it works for the dock and both desktop windows and
+    // keeps the canonical device-pixel position exact across mixed DPI.
     private bool TryNativeDrag()
     {
         // A fullscreen window owns the monitor box; moving it would leave the
@@ -817,17 +819,20 @@ public partial class MainWindow : Window
             AppLog.Warning("Native window drag was refused in fullscreen.");
             return false;
         }
+        if (_nativeDragActive) return false;
 
         _nativeDragActive = true;
         try
         {
-            DragMove();
-            return true;
+            // A title-bar drag on a maximized window restores it first; without
+            // this SetWindowPos would leave the maximized box where Windows put
+            // it. The dock is never maximized, so this only affects Full.
+            if (!_fullscreen && WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+            return RunDragLoop();
         }
-        catch (InvalidOperationException error)
+        catch (Exception error)
         {
-            // The code is the Win32 message id, never user content.
-            AppLog.Warning($"Native window drag was refused. Code={(error.HResult & 0xFFFF):X4}");
+            AppLog.Exception("NativeWindowDrag", error);
             return false;
         }
         finally
@@ -836,7 +841,81 @@ public partial class MainWindow : Window
         }
     }
 
-    // A drag ends when DragMove() returns (it blocks until the button is
+    // The loop runs on a dispatcher frame so the window keeps repainting and
+    // the process never looks hung; Escape cancels and restores the start box.
+    private bool RunDragLoop()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return false;
+        if (!NativeMethods.TryGetCursorPosition(out var cursorX, out var cursorY)) return false;
+        if (!NativeMethods.IsLeftButtonDown())
+        {
+            // The fast gesture was released before the bridge message arrived;
+            // moving now would jump the window to a stale point.
+            AppLog.Warning("Native window drag was refused. Code=0000");
+            return false;
+        }
+        if (!TryReadWindowPixels(out var start)) return false;
+
+        // A save armed before the press must not write an intermediate point
+        // while the window is still travelling. A refused drag above leaves the
+        // pending save intact because the window never moved.
+        _dockSaveTimer?.Stop();
+        _fullSaveTimer?.Stop();
+
+        var startLeft = start.Left;
+        var startTop = start.Top;
+        var lastLeft = double.NaN;
+        var lastTop = double.NaN;
+        var moved = false;
+        var cancelled = false;
+
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.Render)
+        {
+            Interval = TimeSpan.FromMilliseconds(8)
+        };
+        timer.Tick += (_, _) =>
+        {
+            if (NativeMethods.IsKeyDown(NativeMethods.VirtualKeyEscape))
+            {
+                cancelled = true;
+                frame.Continue = false;
+                return;
+            }
+            if (!NativeMethods.IsLeftButtonDown())
+            {
+                frame.Continue = false;
+                return;
+            }
+            if (!NativeMethods.TryGetCursorPosition(out var x, out var y)) return;
+
+            var (left, top) = DockDragFollow.Follow(startLeft, startTop, cursorX, cursorY, x, y);
+            if (DockDragFollow.Moved(startLeft, startTop, left, top, 0.5)) moved = true;
+            // A stationary pointer must not repaint the window every tick.
+            if (left != lastLeft || top != lastTop)
+            {
+                lastLeft = left;
+                lastTop = top;
+                NativeMethods.TrySetWindowPosition(handle, left, top);
+            }
+        };
+
+        timer.Start();
+        try { Dispatcher.PushFrame(frame); }
+        finally { timer.Stop(); }
+
+        if (cancelled)
+        {
+            NativeMethods.TrySetWindowPosition(handle, startLeft, startTop);
+            AppLog.Info("Native window drag was cancelled.");
+            return false;
+        }
+
+        return moved;
+    }
+
+    // A drag ends when the move loop returns (it runs until the button is
     // released). Snap only then, so the window does not stick to an edge while
     // the pointer is still moving, and persist the snapped position so the next
     // start restores exactly what the user sees.
@@ -1051,16 +1130,28 @@ public partial class MainWindow : Window
                     if (_overlayOpen != overlayBefore) ApplyEffectiveOpacity();
                     break;
                 case "drag":
-                    // DragMove blocks until the button is released and throws
-                    // when it was already released (a fast gesture can beat the
-                    // bridge message). A refused drag must not snap or persist
-                    // anything, so completion only runs for a real drag.
-                    if (TryNativeDrag())
+                {
+                    // The move loop runs until the button is released and
+                    // refuses a gesture that was already over when the bridge
+                    // message arrived. A refused drag must not snap or persist
+                    // anything, so completion only runs for a real move.
+                    var accepted = TryNativeDrag();
+                    if (accepted)
                     {
                         if (_mode == "dock") CompleteDockDrag();
                         else CompleteWindowDrag();
                     }
+                    // The native move can swallow the pointerup, so the UI is
+                    // told the gesture is over (and whether it moved) instead
+                    // of waiting for an event that may never arrive. The id is
+                    // the one the drag message carried, so a stale reply cannot
+                    // reset a later gesture.
+                    var dragId = GetInt(message.Root, "dragId") ?? 0;
+                    _ = ExecuteScriptAsync(
+                        "window.ShavinHost && window.ShavinHost.dockDragEnded && " +
+                        $"window.ShavinHost.dockDragEnded({dragId}, {(accepted ? "true" : "false")});");
                     break;
+                }
                 case "fullscreen":
                     // The UI asks for an explicit state so a stale control
                     // cannot toggle the wrong way.
@@ -2228,8 +2319,11 @@ public partial class MainWindow : Window
     {
         var monitors = GetMonitors();
         if (!_hasDockPosition || !double.IsFinite(_dockLeftPx) || !double.IsFinite(_dockTopPx)) return monitors[0];
-        var sizePx = _dockSize * WindowDpiScale();
-        var index = DockGeometry.FindMonitorIndex(monitors, _dockLeftPx, _dockTopPx, sizePx, sizePx);
+        // The size is DIP, so each candidate monitor's own scale has to be used
+        // when measuring overlap; the window scale can still be the previous
+        // monitor's during a drag across displays with different DPI.
+        var index = DockGeometry.FindMonitorIndexForPlacement(
+            monitors, new WindowPlacement(_dockLeftPx, _dockTopPx, _dockSize, _dockSize));
         return monitors[Math.Max(0, index)];
     }
 
@@ -2324,6 +2418,9 @@ public partial class MainWindow : Window
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
+        // A native move can deactivate the window for a moment; closing the
+        // popup then would yank it back to the dock in the middle of the drag.
+        if (_nativeDragActive) return;
         // A pinned popup survives losing focus. Hover-opened popups are never
         // activated, so their dismissal is the UI's own hover-close timer.
         if (_mode == "popup" && !_overlayOpen && !_dialogOpen && !_popupPinned)
@@ -2580,6 +2677,59 @@ public partial class MainWindow : Window
                 return SetWindowPos(hWnd, IntPtr.Zero,
                     (int)Math.Round(leftPx), (int)Math.Round(topPx), 0, 0,
                     SwpNoSize | SwpNoZOrder | SwpNoActivate);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal const int VirtualKeyEscape = 0x1B;
+        private const int VirtualKeyLeftButton = 0x01;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool GetCursorPos(out NativePoint point);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int virtualKey);
+
+        // The global cursor is the truth while the window moves: it is in the
+        // same device-pixel space as SetWindowPos on every monitor scale.
+        internal static bool TryGetCursorPosition(out double x, out double y)
+        {
+            x = 0;
+            y = 0;
+            try
+            {
+                if (!GetCursorPos(out var point)) return false;
+                x = point.X;
+                y = point.Y;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static bool IsLeftButtonDown()
+        {
+            try
+            {
+                return (GetAsyncKeyState(VirtualKeyLeftButton) & 0x8000) != 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static bool IsKeyDown(int virtualKey)
+        {
+            try
+            {
+                return (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
             }
             catch
             {

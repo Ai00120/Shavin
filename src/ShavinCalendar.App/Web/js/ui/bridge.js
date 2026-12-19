@@ -156,6 +156,15 @@ if (HOST) {
     windowStateChanged(state) {
       notifyListeners('window-state', state);
     },
+    // A native move can swallow the pointerup, so the host reports when the
+    // gesture is over and whether the window actually moved. The id is the one
+    // the `drag` message carried, so a stale reply is ignored.
+    dockDragEnded(dragId, accepted = true) {
+      notifyListeners('dock-drag-end', {
+        dragId: Number.isInteger(dragId) && dragId >= 0 ? dragId : null,
+        accepted: accepted !== false
+      });
+    },
     saveConfirmed(ok, info) {
       notifyListeners('save', { ok, info });
     },
@@ -237,8 +246,13 @@ export const bridge = {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'mode', mode, activate, source });
     notifyListeners('mode', mode);
   },
-  drag() {
-    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'drag' });
+  // The id lets the host's completion message be matched to this gesture, so a
+  // late reply cannot reset a gesture that already started after it.
+  drag(dragId = null) {
+    if (!HOST) return;
+    const payload = { protocol: 1, action: 'drag' };
+    if (Number.isInteger(dragId) && dragId >= 0) payload.dragId = dragId;
+    window.chrome.webview.postMessage(payload);
   },
   // Genuine desktop fullscreen, not a CSS enlargement. The host applies the
   // monitor bounds and reports the resulting state back.
