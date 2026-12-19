@@ -121,6 +121,37 @@ python3 scripts/make_manifest.py --final
   settings control and its own reset (`data-reset-setting`).
   Guarded by `tests-js/appearance.test.js` and `tests-js/browser/appearance.mjs`;
   docs live in `docs/APPEARANCE_FA.md`.
+- The shipped palettes are two warm identities, not flat grey: dark "Ember
+  Dusk" (`--bg` `#14100f`, coral accent `#ff9e78`) and light "Warm Paper"
+  (`--bg` `#f7f1e8`, terracotta accent `#ab3f24`); high contrast keeps its
+  black/yellow palette and only gains the shared tokens so no surface falls
+  back to a warm colour. `style.css` owns one token block per theme
+  (`--accent-line`, `--accent-glow`, `--today-a`/`--today-b`, `--on-accent`,
+  `--on-red`, `--card`, `--field`, `--scrim`, `--gold-line`, `--red-line`, …)
+  and components read tokens only, so a theme is one block rather than a sweep
+  of per-component overrides. `--card` is the layered surface used by panels,
+  lists and metric cards, `--field` is every input/textarea, and the derived
+  accent shades are part of `ACCENT_VARIABLES`, so a user accent also recolours
+  borders, the today fill, the glow and the focus ring. Today is a filled,
+  ringed cell and the selected day is a separate outline, so both read at once.
+  `scripts/contrast-audit.mjs` (`npm run audit:contrast`) composites every
+  translucent surface over its `--bg` and checks 147 text/control pairs at
+  4.5:1; `scripts/ui-screenshots.mjs` writes the Dock, Popup, Full month and
+  Settings reference shots in `docs/screenshots/ui-polish/`. Guarded by the
+  existing appearance and a11y tests; docs live in `docs/APPEARANCE_FA.md`.
+- Theme switching is one short, paint-only transition (UI polish): `app.js`
+  adds `theme-switching` to `<html>`, forces one style flush so the browser has
+  a "before" colour, swaps `<body data-theme>`, then removes the class after
+  180 ms (+60 ms) so normal interactions and scrolling are never slowed. Only
+  colour/background/border/fill/stroke properties are listed; no layout
+  property animates. The stored `reducedMotion`, `prefers-reduced-motion` and
+  high contrast (either side of the swap) skip the class entirely, and a rapid
+  sequence replaces the pending timer instead of leaving a class behind. The
+  popup, full view and dialog get an opacity + small translate entrance under
+  200 ms; a hidden surface is `display:none`, the dock never animates on first
+  paint, and exit stays immediate so an invisible layer never takes the next
+  click. Guarded by `tests-js/theme-motion.test.js` and
+  `tests-js/browser/theme-motion.mjs`.
 - Settings controls compose from the live value (`state.prefs`) instead of the
   snapshot taken when the dialog opened, so two toggles in one session keep both
   changes (secondary calendars, holiday categories). The reference zone
@@ -165,6 +196,26 @@ python3 scripts/make_manifest.py --final
   `tests-js/settings-preview.test.js` and
   `tests-js/browser/settings-preview.mjs`; docs live in
   `docs/SETTINGS_PREVIEW_FA.md`.
+- Settings labels are one visible name per control, not two: the `checkRow`
+  helper in `settings.js` wraps the input in the only label and passes an
+  optional short hint, and `formRow` skips its row label when the wrapper
+  already carries text (a bare checkbox wrapper still gets the row label). The
+  hint is linked through `aria-describedby`, every new hint exists in `fa` and
+  `en`, and the control ids and live-value handlers are unchanged. Guarded by
+  `tests-js/settings-cleanup.test.js` and
+  `tests-js/browser/settings-labels.mjs`.
+- Overlay exits work on the first click: `.modal-backdrop` is
+  `pointer-events:none` and `.modal-card` restores `pointer-events:auto`, so
+  the full "back to dock" and the popup close controls (`[data-overlay-exit]`)
+  stay hittable while a dialog is open. `openModal` owns every outside press:
+  a press on an exit control closes the dialog and lets that control's click
+  run (one click leaves the surface), any other outside press closes the dialog
+  and the following click is swallowed so a covered control never runs, and the
+  one-click guard is installed before the dialog handler and cleared by the
+  next press or key. A replaced dialog removes its old listeners. Escape and
+  the dialog's × close only the dialog. Guarded by
+  `tests-js/settings-cleanup.test.js` and
+  `tests-js/browser/settings-close.mjs` (including repeated cycles).
 - Accessibility and RTL/LTR (P7-04, A11Y-01, LOC-01) are a shared pattern,
   not per-screen patches: `js/core/a11y.js` is pure and owns the accname
   fallback order, WCAG thresholds and contrast maths; `formRow` in
@@ -199,21 +250,36 @@ python3 scripts/make_manifest.py --final
   `tests-js/browser/dock-hover.mjs`.
 - Dock drag is the UI gesture in `ui/dock-drag.js`: a primary press on the orb
   takes pointer capture and stays a click until it travels 5 px, then posts one
-  `drag` so the host runs `DragMove`; the click window and the hover block are
-  set at drag start (a native drag can swallow the `pointerup`) and refreshed
-  when the gesture ends, hover stays blocked until a fresh approach, and a
-  boundary event or a move with no button pressed ends a gesture whose
-  `pointerup` never arrived. The host owns snapping (`DockSnap.cs`) and applies
-  it only after the drag ends, with an 8 DIP work-area margin; a refused
-  `DragMove` is logged as a code and skips snap and save, an in-progress drag
-  neither persists an intermediate position nor gets re-placed by a display
-  change, and the window region is re-applied from a real layout pass for every
-  mode (a dock→popup switch used to keep the dock's region). The persisted
-  `dockSnapDistance` preference is 0–64 px (default 24, `0` disables snapping)
-  and is sent with the `dockSnap` action. `DockPosition` validates the registry
-  coordinates (finite numbers, invariant text) and a DPI change re-clamps them.
-  Guarded by `tests-js/dock-drag.test.js`, `tests-js/browser/dock-drag.mjs` and
-  the Core `DockSnapTests`.
+  `drag` with a `dragId`; the click window and the hover block are set at drag
+  start (a native move can swallow the `pointerup`) and refreshed when the
+  gesture ends, hover stays blocked until a fresh approach, and a boundary
+  event or a move with no button pressed ends a gesture whose `pointerup` never
+  arrived. Window-level `pointermove`/`pointerup`/`pointercancel` listeners keep
+  the gesture alive if capture is lost, `lostpointercapture` only cancels a
+  gesture that is really dragging (a tap still clicks), and `pointerleave`
+  clears the hover block after the gesture. The host no longer calls
+  `DragMove()`: a press that starts in WebView2 can leave WPF's drag state
+  stale, so `RunDragLoop` follows the global cursor on a `DispatcherFrame`
+  (`GetCursorPos` + `DockDragFollow.Follow` + `SetWindowPos`, device pixels,
+  Escape cancels) and then reports `dockDragEnded(dragId, accepted)` so the UI
+  releases a tracker whose `pointerup` was swallowed; a stale reply is ignored.
+  `DockSnap.cs` snaps only after the move, with an 8 DIP work-area margin; a
+  refused move (the button was already up) is logged as `0000` and skips snap
+  and save, an in-progress move neither persists an intermediate position nor
+  gets re-placed by a display change or a `Deactivated`, and the window region
+  is re-applied from a real layout pass for every mode (a dock→popup switch
+  used to keep the dock's region). `GetDockMonitor` measures overlap with each
+  candidate monitor's scale, not the window's stale scale during a DPI change.
+  The persisted `dockSnapDistance` preference is 0–64 px (default 24, `0`
+  disables snapping) and is sent with the `dockSnap` action. `DockPosition`
+  validates the registry coordinates (finite numbers, invariant text) and a DPI
+  change re-clamps them. The browser build has no host, so `ui/panel-drag.js`
+  (pure) moves the dock box itself with the same policy: free move, snap at
+  drop, drag-away-to-undock, nearest/largest-overlap monitor and a resize
+  clamp. Guarded by `tests-js/dock-drag.test.js`, `tests-js/panel-drag.test.js`,
+  `tests-js/browser/dock-drag.mjs`, `tests-js/browser/panel-drag.mjs` and the
+  Core `DockDragFollowTests`/`DockSnapTests`; real WPF/WebView2 movement is
+  still NOT RUN on Windows.
 - Dock→Popup dismiss is a second pure machine (`ui/popup-dismiss.js`): a
   hover-opened popup arms a crossing budget of
   `max(hoverCloseDelayMs, DOCK_HOVER_CROSSING_MIN_MS)` — a layout constant,
@@ -897,7 +963,7 @@ python3 scripts/make_manifest.py --final
   matching `#` weekday header, `.settings-grid` collapses to one column below
   720px (the popup is 360–460 DIP) and `.session-editor-grid` uses
   `auto-fit minmax(96px,1fr)`. Below 560px of height `.calendar-stage` and the
-  popup scroll (`overflow-y:auto`, `.month-view{flex:none}`, popup day 28px,
+  popup scroll (`overflow-y:auto`, `.month-view{flex:none}`, popup day 30px,
   sticky `.popup-foot`) instead of being clipped by a parent that hides its
   overflow. The stack is `.quick-menu` 60 < `.reminder-tray` 110 <
   `.modal-backdrop` 120 < `.toast` 130: a dialog covers the interactive
@@ -917,6 +983,64 @@ python3 scripts/make_manifest.py --final
   (popup 360×600/400×650/460×720, full 1100×664/1100×712/1100×780, 984×528 at
   125 %, 895×469 at 150 %, maximized 1366×768, fullscreen 1920×1080); real
   WPF/WebView2 window states and system DPI are NOT RUN.
+
+- Layout polish (popup and full) keeps the content above the fold without
+  changing data or preferences: the popup day note is a compact two-line field
+  (`44px`, grows with content to `132px`, then scrolls) whose header carries the
+  label, the autosave state and the clear action on one row, so the month grid
+  and event list take the leftover height at 360×600/400×650/460×720. The full
+  toolbar is three flex groups (date navigation, create actions, calendar
+  interchange) and `.view-tabs` holds only the 13 view tabs, so no spacer pushes
+  the create group and nothing overflows at 960/1366/1920 widths; below 720px
+  the tabs and the toolbar wrap or scroll internally. The day panel body
+  (`#dayPanelBody`) is the scroll container, ordered events → tasks → status and
+  priority filters → note → companion clocks → trading sessions, with 70px
+  minimum list heights and a bottom fade (`.day-panel-fade`, cleared at
+  `at-end`) that only appears while more content remains. At 1366×768 the task
+  filters and the note are inside the panel without scrolling. Guarded by
+  `tests-js/browser/layout-polish.mjs`, `tests-js/responsive-layout.test.js` and
+  `tests-js/browser/ui-polish.mjs`; screenshots live in
+  `docs/screenshots/ui-polish/`; docs live in `docs/RESPONSIVE_LAYOUT_FA.md`.
+  Real WPF/WebView2 window states and system DPI are still NOT RUN.
+
+- Header and toolbar icons are one inline SVG set, not font glyphs or colour
+  emoji: `index.html` declares every `#icon-<name>` symbol once in a 24×24
+  sprite, `js/ui/icons.js` builds the `<svg><use>` pair (and lists the names),
+  and `.icon` in `style.css` owns the shared 18px box, 1.8 stroke, `fill:none`
+  and `currentColor`. The quick menu, event actions, reminder/settings/trade
+  remove buttons and the review/report month navigation use the same set.
+  `aria-pressed="true"` has a shared accent state, and the pin additionally
+  fills its glyph when pinned. The painted header buttons stay 31 DIP (34 DIP
+  elsewhere) but an invisible `::after` pad and the 7px header gap give every
+  icon control a 36×36 pointer target without overlapping a neighbour; popup
+  day cells reach 36px the same way, and `.segmented button`, `.month-label`
+  and the popup note-clear action are 36px high. Icon-only controls keep a
+  localized `title` and `aria-label` from `i18n.js` in both languages. No data,
+  schema or preference change. Guarded by `tests-js/icons.test.js` and
+  `tests-js/browser/icon-targets.mjs` (popup, full toolbar and settings header
+  at 1280×800 and 960×700, both locales).
+
+- Calendar day readability (UI-06) is one token-based contract for the popup and
+  the full month grid. The secondary Gregorian number under the day is
+  `--fs-9` at 500 weight in the popup and `--fs-10` inside `.month-view`, never
+  the old 7/8px caption, and it keeps `--muted` so it clears 4.5:1. An
+  out-of-month day (`.day.outside`, `.mini-day.outside`) is de-emphasised by its
+  text colour (`--outside`, `--outside-faint`, `--outside-red`,
+  `--outside-gold`, one block per theme) instead of an opacity on the whole
+  cell, because `opacity:.38`/`.25` took the light theme under 3:1; the weekend
+  hue, the holiday hue and their dotted underline/`◆` mark survive at 3:1 or
+  better. The state language is shared by both grids and by the week/day
+  headers: today is a filled accent marker behind the number
+  (`.day.today .num`, `.col-head.today .dnum`), the selected day is a 2px
+  accent ring around the cell (`.day.selected`, `.col-head.selected`), and a
+  day that is both keeps the fill and the ring; `renderWeek`/`renderDay` add the
+  `selected` header class. `.day-mark` sits at the inline end so the marker
+  never covers it, and forced colours keep the marker and the ring. No data,
+  schema or preference change. Guarded by
+  `tests-js/browser/day-readability.mjs`, which measures the computed sizes,
+  the composited contrast and the 960x700 / 1366x768 / 1920x1080 layout in RTL
+  and LTR; screenshots live in `docs/screenshots/ui-polish/`. Real
+  WPF/WebView2 rendering is NOT RUN.
 
 - Installer upgrade/repair/rollback (P8-07 / REL-01, R-17) is one staged file
   transaction in `installer/ShavinCalendar.nsi`: the new build is extracted to
@@ -959,6 +1083,53 @@ python3 scripts/make_manifest.py --final
   are `unconfirmed`, there is no certificate, and the manifest's artifact hashes
   are historical (not re-verifiable in a source checkout). Guarded by
   `tests-js/release-gate.test.js`; docs live in `docs/RELEASE_QA_GATES_FA.md`.
+- Checkbox visibility (UI-05) is one contract across settings, editors, focus
+  and trades: `--check-size` (20px) is the only size, so no surface keeps a
+  15/16px override (the time-zone and session toggles used to). The checked
+  state is a solid `background-color:var(--accent)` with a visible
+  `border-color:var(--check)`, never a gradient, and `--check` is a literal per
+  theme (dark `#2a1108`, light `#fff8f4`, high contrast `#000000`) that keeps at
+  least 3:1 against that fill. The tick is a 4×8px border rotated inside the
+  box; unchecked stays translucent and quiet. Hover, `:focus-visible`, disabled
+  and `:indeterminate` states exist, `.form-row` excludes checkbox/radio from
+  its text-field padding, and the label-less row toggles are wrapped in a
+  `.check-hit` label for a comfortable target. Guarded by
+  `tests-js/checkbox-visibility.test.js` and
+  `tests-js/browser/checkbox-visibility.mjs`; before/after reference images
+  live in `docs/screenshots/ui-polish/checkbox-*.png`.
+- Interaction states are shared tokens, not per-surface patches (UI-07):
+  `--surface-hover`/`--surface-pressed` carry the perceivable hover and press
+  tint in every theme, `--scrollbar-track`/`--scrollbar-thumb`/
+  `--scrollbar-thumb-hover` drive slim rounded scrollbars
+  (`scrollbar-width:thin`/`scrollbar-color` plus `::-webkit-scrollbar`, with a
+  scroll container lifting its thumb on hover), and `--focus` is re-declared
+  in the light and high-contrast blocks so the ring follows the theme accent
+  instead of the dark `:root` value. `:focus-visible` paints the accent ring
+  with `!important` over a control's resting shadow, `button` chrome is reset
+  so the emoji pin cannot leak a UA ring, and buttons, tabs, day cells and list
+  rows share one `:active` scale/tint. `prefers-reduced-motion` and
+  `body.reduced-motion` cancel both the hover lift and the pressed scale;
+  forced colours keep the system ring. No data, schema or preference change.
+  Guarded by `tests-js/browser/ui-polish.mjs`; screenshots live in
+  `docs/screenshots/ui-polish/`. Real WPF/WebView2 rendering is NOT RUN.
+- The native shell owns one window whose mode changes, so a state request must
+  always reach a visible window: `SetMode` restores a minimized window before
+  its same-mode early return, `ApplyFullscreenBounds` refuses the off-screen
+  minimized rectangle, a native maximize of a dock/popup is reverted to
+  `Normal`, a DPI change re-places an open popup without activating it, the
+  popup's native corner radius scales with the monitor DPI, and a full or
+  fullscreen live resize skips the per-event `SetWindowRgn` call. The page
+  normalizes host flags through `js/ui/window-state.js` so a stale fullscreen
+  message cannot mark the dock or popup as fullscreen, and
+  `js/ui/resize-coalescer.js` runs the resize layout reads once per animation
+  frame. WebView2 uses `CoreWebView2ScrollbarStyle.FluentOverlay` with a
+  default-style fallback, the root `color-scheme` follows the page theme, and
+  high contrast is a solid black palette. Guarded by
+  `tests-js/window-state.test.js`, `tests-js/window-shell.test.js`,
+  `tests-js/browser/window-state.mjs` and
+  `tests-js/browser/high-contrast.mjs`; screenshots live in
+  `docs/screenshots/high-contrast/`. Windows WPF/WebView2 runtime validation is
+  still NOT RUN.
 - The recurrence set opens with DTSTART: `expandOccurrences` in
   `js/core/recurrence.js` emits the DTSTART date as occurrence #1 even when a
   BYDAY/BYMONTHDAY/BYMONTH filter does not match it (RFC 5545 3.8.5.3), so it

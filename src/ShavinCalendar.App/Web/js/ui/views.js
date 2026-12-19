@@ -1,6 +1,7 @@
 // Calendar view renderers.  Every view consumes the same date domain helpers
 // from the controller; no view performs its own calendar arithmetic.
 import { h } from './dom.js';
+import { createIcon } from './icons.js';
 import { TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import { taskStatus } from '../core/model.js';
 import { taskPostponeStats, taskWorkState } from '../core/task-graph.js';
@@ -128,7 +129,7 @@ export function renderWeek(state) {
     const parts = state.dateParts(iso);
     head.append(h('button', {
       type: 'button',
-      class: `col-head${iso === todayISO ? ' today' : ''}${state.isWeekend(iso) ? ' weekend' : ''}`,
+      class: `col-head${iso === todayISO ? ' today' : ''}${iso === state.selectedISO ? ' selected' : ''}${state.isWeekend(iso) ? ' weekend' : ''}`,
       onclick: () => state.select(iso),
       ondblclick: () => state.addEvent(iso),
       title: state.formatDate(iso)
@@ -354,7 +355,7 @@ export function renderDay(state) {
   });
   const head = h('div', { class: 'day-head' }, [
     h('span', { class: 'col-head' }, ''),
-    h('button', { type: 'button', class: `col-head${iso === state.todayISO ? ' today' : ''}`, onclick: () => state.select(iso), ondblclick: () => state.addEvent(iso) }, [
+    h('button', { type: 'button', class: `col-head selected${iso === state.todayISO ? ' today' : ''}`, onclick: () => state.select(iso), ondblclick: () => state.addEvent(iso) }, [
       h('span', {}, weekdayName(state.weekdayIndex(iso), state.locale)),
       h('span', { class: 'dnum' }, state.localize(parts.day))
     ])
@@ -1379,14 +1380,14 @@ export function renderReview(state) {
       type: 'button', class: 'icon-btn', id: 'reviewPrev',
       title: state.t('reviewPrev'), 'aria-label': state.t('reviewPrev'),
       onclick: () => state.navigateReview(-1)
-    }, '‹'),
+    }, [createIcon('chevron-left')]),
     h('span', { class: 'review-range', id: 'reviewRangeLabel' },
       `${state.formatDate(model.range.from)} — ${state.formatDate(model.range.to)}`),
     h('button', {
       type: 'button', class: 'icon-btn', id: 'reviewNext',
       title: state.t('reviewNext'), 'aria-label': state.t('reviewNext'),
       onclick: () => state.navigateReview(1)
-    }, '›'),
+    }, [createIcon('chevron-right')]),
     h('button', {
       type: 'button', class: 'subtle-btn', id: 'reviewToday',
       onclick: () => state.reviewToday()
@@ -1594,14 +1595,14 @@ export function renderReports(state) {
       type: 'button', class: 'icon-btn', id: 'reportPrev',
       title: state.t('reportPrev'), 'aria-label': state.t('reportPrev'),
       onclick: () => state.navigateReport(-1)
-    }, '‹'),
+    }, [createIcon('chevron-left')]),
     h('span', { class: 'report-range', id: 'reportRangeLabel' },
       `${state.formatDate(model.range.from)} — ${state.formatDate(model.range.to)}`),
     h('button', {
       type: 'button', class: 'icon-btn', id: 'reportNext',
       title: state.t('reportNext'), 'aria-label': state.t('reportNext'),
       onclick: () => state.navigateReport(1)
-    }, '›'),
+    }, [createIcon('chevron-right')]),
     h('button', {
       type: 'button', class: 'subtle-btn', id: 'reportToday',
       onclick: () => state.reportToday()
@@ -1800,9 +1801,10 @@ function tradeTemplateRules(state) {
       h('button', {
         type: 'button',
         class: 'text-btn trade-template-remove',
+        title: `${state.t('tradeRuleRemove')}: ${rule.text}`,
         'aria-label': `${state.t('tradeRuleRemove')}: ${rule.text}`,
         onclick: () => state.removeTradeRule(rule.id)
-      }, '×')
+      }, [createIcon('trash')])
     ]));
   }
   list.append(h('div', { class: 'trade-template-add' }, [
@@ -1892,9 +1894,10 @@ function tradeTemplateSection(state) {
       h('button', {
         type: 'button',
         class: 'text-btn trade-template-remove',
+        title: `${state.t('tradeTemplateRemove')}: ${item.label || (labelKey ? state.t(labelKey) : '')}`,
         'aria-label': `${state.t('tradeTemplateRemove')}: ${item.label || (labelKey ? state.t(labelKey) : '')}`,
         onclick: () => state.removeTradeTemplateItem(item.id)
-      }, '×')
+      }, [createIcon('trash')])
     ]));
   }
 
@@ -2009,9 +2012,10 @@ function tradeLinksBlock(state, entry) {
       readOnly ? null : h('button', {
         type: 'button',
         class: 'text-btn trade-link-remove',
+        title: `${state.t('tradeLinkRemove')}: ${label}`,
         'aria-label': `${state.t('tradeLinkRemove')}: ${label}`,
         onclick: () => state.removeTradeLink(entry.id, link)
-      }, '×')
+      }, [createIcon('trash')])
     ]);
   });
   const picker = candidates.length && !readOnly

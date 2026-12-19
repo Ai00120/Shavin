@@ -163,8 +163,8 @@ test('hover settings are editable and applied', () => {
 test('the bridge forwards activate/source and the host honours activate:false', () => {
   assert.match(bridgeJs, /mode\(mode, \{ activate = true, source = 'user' \} = \{\}\)/);
   assert.match(bridgeJs, /postMessage\(\{ protocol: 1, action: 'mode', mode, activate, source \}\)/);
-  assert.match(mainWindow, /private void SetMode\(string\? mode, bool force = false, bool activate = true\)/);
+  assert.match(mainWindow, /private void SetMode\(string\? mode, bool force = false, bool activate = true(?:, bool animate = true)?\)/);
   assert.match(mainWindow, /activate: GetBool\(message\.Root, "activate", true\)/);
   assert.match(mainWindow, /ShowActivated = next != "dock" && activate;/);
-  assert.match(mainWindow, /if \(activate\) Activate\(\);/);
+  assert.match(mainWindow, /if \(activate(?: [^)]*)?\) Activate\(\);/);
 });
