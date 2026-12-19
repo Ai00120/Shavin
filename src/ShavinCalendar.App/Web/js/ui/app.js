@@ -112,6 +112,12 @@ import {
 } from '../core/focus.js';
 import { createReminderTray } from './reminder-actions.js';
 
+// A theme swap runs one short colour transition (duration mirrored in
+// style.css); the class is cleared a little later so the final value is never
+// cut off mid-interpolation.
+const THEME_SWITCH_MS = 180;
+const THEME_SWITCH_CLEAR_MS = THEME_SWITCH_MS + 60;
+
 export class ShavinApp {
   constructor(data) {
     this.appVersion = APP_VERSION;
@@ -252,6 +258,11 @@ export class ShavinApp {
     // Backup health (P8-03): the host owns the snapshot; this controller only
     // keeps the last one and repaints the settings line from it.
     this._backupHealth = null;
+    // Theme motion: the swap class runs only after the first paint and only
+    // when the theme value actually changes.
+    this._appliedTheme = null;
+    this._themeMotionReady = false;
+    this._themeSwitchTimer = null;
   }
 
   async init() {
@@ -285,6 +296,8 @@ export class ShavinApp {
     this.applyPin(this.prefs.popupPinSticky ? 'sticky' : 'none');
     this.applyFocusRecovery();
     this.refresh();
+    // The first paint is done; a later theme change may animate.
+    this._themeMotionReady = true;
     this.startClock();
     this.startFocusTicker();
     this.startReminders();
@@ -386,6 +399,13 @@ export class ShavinApp {
     document.documentElement.dir = this.locale === 'fa' ? 'rtl' : 'ltr';
     document.body.dir = this.locale === 'fa' ? 'rtl' : 'ltr';
     const theme = this.prefs.theme || 'dark';
+    // Only a real theme change animates, and only after the first paint: the
+    // document the host delivers may differ from the pre-handshake default, so
+    // the startup swap must stay instant.
+    if (this._themeMotionReady && this._appliedTheme && this._appliedTheme !== theme) {
+      this.beginThemeSwitch(this._appliedTheme, theme);
+    }
+    this._appliedTheme = theme;
     document.body.dataset.theme = theme;
     bridge.theme(theme);
     const dockSize = this.prefs.dockSize || 'medium';
@@ -399,6 +419,47 @@ export class ShavinApp {
     this.applyAppearance(theme);
     document.body.classList.toggle('show-week-numbers', Boolean(this.prefs.weekNumbers));
     document.body.classList.toggle('reduced-motion', Boolean(this.prefs.reducedMotion));
+    // Turning reduced motion on mid-swap must also drop the running class.
+    if (this.prefs.reducedMotion) this.cancelThemeSwitch();
+  }
+
+  // Theme switching is the one place a colour transition runs.  The class is
+  // added for the swap and removed afterwards, so a normal click, hover or
+  // scroll never pays for it.  Reduced motion (stored preference or the OS
+  // query) and high contrast keep the instant swap they ask for.
+  themeSwitchAnimated(previousTheme, nextTheme) {
+    if (previousTheme === 'high-contrast' || nextTheme === 'high-contrast') return false;
+    if (this.prefs.reducedMotion) return false;
+    if (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    return true;
+  }
+
+  beginThemeSwitch(previousTheme, nextTheme) {
+    if (!this.themeSwitchAnimated(previousTheme, nextTheme)) {
+      this.cancelThemeSwitch();
+      return false;
+    }
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    // Force one style recalculation with the class applied, so the browser has
+    // a "before" colour to interpolate from when the theme attribute changes
+    // in the caller's next statement.
+    void getComputedStyle(document.body).color;
+    if (this._themeSwitchTimer) clearTimeout(this._themeSwitchTimer);
+    this._themeSwitchTimer = setTimeout(() => {
+      this._themeSwitchTimer = null;
+      root.classList.remove('theme-switching');
+    }, THEME_SWITCH_CLEAR_MS);
+    return true;
+  }
+
+  cancelThemeSwitch() {
+    if (this._themeSwitchTimer) {
+      clearTimeout(this._themeSwitchTimer);
+      this._themeSwitchTimer = null;
+    }
+    document.documentElement.classList.remove('theme-switching');
   }
 
   // Appearance (P7-01).  The accent keeps its contrast floor, the font, text

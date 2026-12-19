@@ -959,6 +959,41 @@ input[type="radio"]{width:var(--check-size);height:var(--check-size);flex:0 0 va
   .popup-foot{position:sticky;bottom:0;background:var(--glass-strong);padding-block:4px;z-index:2}
   .quick-list{flex:none;max-height:60px}
 }
+/* ---------- Motion polish ---------- */
+/* A theme swap is the one moment a colour transition is allowed: the root
+   class is added for the swap only, then removed, so a normal click, hover or
+   scroll never pays for it.  Only paint properties are listed — no layout
+   property animates.  Reduced motion (media or stored preference) and high
+   contrast keep their instant swap; those rules are !important, so they win
+   even if the class is ever left behind. */
+html.theme-switching body,
+html.theme-switching body *{
+  transition-property:color,background-color,border-color,outline-color,fill,stroke,text-decoration-color,caret-color;
+  transition-duration:180ms;
+  transition-timing-function:ease;
+  transition-delay:0s;
+}
+html.theme-switching body *::before,
+html.theme-switching body *::after{
+  transition-property:color,background-color,border-color,outline-color,fill,stroke;
+  transition-duration:180ms;
+  transition-timing-function:ease;
+  transition-delay:0s;
+}
+html.theme-switching body[data-theme="high-contrast"],
+html.theme-switching body[data-theme="high-contrast"] *{transition:none!important}
+
+/* Entrance motion for the two window surfaces and every dialog.  A hidden
+   surface is display:none, so the animation only runs when it actually
+   becomes visible; the dock and the first paint are untouched.  Exit stays
+   immediate on purpose: an invisible layer kept over the pointer would lose
+   the next click.  Only opacity and a 6px translate animate, never a scale,
+   so text is never resampled or blurred. */
+@keyframes surface-enter{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes dialog-enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#popupView:not(.hidden),#fullView:not(.hidden){animation:surface-enter 170ms ease-out both}
+.modal-card{animation:dialog-enter 160ms ease-out both}
+
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
   :is(.dock-orb,.icon-btn,.primary-btn,.subtle-btn,.day,.mini-month):hover{transform:none!important}

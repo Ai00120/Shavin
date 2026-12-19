@@ -139,6 +139,19 @@ python3 scripts/make_manifest.py --final
   4.5:1; `scripts/ui-screenshots.mjs` writes the Dock, Popup, Full month and
   Settings reference shots in `docs/screenshots/ui-polish/`. Guarded by the
   existing appearance and a11y tests; docs live in `docs/APPEARANCE_FA.md`.
+- Theme switching is one short, paint-only transition (UI polish): `app.js`
+  adds `theme-switching` to `<html>`, forces one style flush so the browser has
+  a "before" colour, swaps `<body data-theme>`, then removes the class after
+  180 ms (+60 ms) so normal interactions and scrolling are never slowed. Only
+  colour/background/border/fill/stroke properties are listed; no layout
+  property animates. The stored `reducedMotion`, `prefers-reduced-motion` and
+  high contrast (either side of the swap) skip the class entirely, and a rapid
+  sequence replaces the pending timer instead of leaving a class behind. The
+  popup, full view and dialog get an opacity + small translate entrance under
+  200 ms; a hidden surface is `display:none`, the dock never animates on first
+  paint, and exit stays immediate so an invisible layer never takes the next
+  click. Guarded by `tests-js/theme-motion.test.js` and
+  `tests-js/browser/theme-motion.mjs`.
 - Settings controls compose from the live value (`state.prefs`) instead of the
   snapshot taken when the dialog opened, so two toggles in one session keep both
   changes (secondary calendars, holiday categories). The reference zone
