@@ -1,6 +1,7 @@
 // Settings surface.  Every control writes through the controller so the same
 // validation and persistence path is used everywhere.
 import { h, openModal, button, formRow, field, select, showToast, replace } from './dom.js';
+import { createIcon } from './icons.js';
 import { openConfirm } from './dialogs.js';
 import { bridge } from './bridge.js';
 import { CALENDAR_IDS, HIJRI_PROVIDERS, localizeDigits, weekdayName, weekdayOrder } from '../core/calendar-system.js';
@@ -41,7 +42,7 @@ export function openSettings(state) {
     modal.close();
     openSettings(state);
   };
-  const closeBtn = h('button', { type: 'button', class: 'icon-btn modal-close', title: t('close'), 'aria-label': t('close'), onclick: () => modal.close() }, '×');
+  const closeBtn = h('button', { type: 'button', class: 'icon-btn modal-close', title: t('close'), 'aria-label': t('close'), onclick: () => modal.close() }, [createIcon('close')]);
 
   const apply = (patch, { refresh = true } = {}) => {
     state.updatePrefs(patch);
@@ -130,7 +131,7 @@ export function openSettings(state) {
       state.resetPreference(key);
       rerender();
     }
-  }, '⟲');
+  }, [createIcon('reset')]);
 
   const accentNote = (resolved) => {
     if (state.prefs.theme === 'high-contrast') return t('appearanceHighContrast');
@@ -442,7 +443,7 @@ export function openSettings(state) {
           apply({ companionZones: state.prefs.companionZones.filter((_, i) => i !== index) });
           renderCompanionZoneList();
         }
-      }, '×');
+      }, [createIcon('trash')]);
       return h('div', { class: `zone-row${zone.enabled === false ? ' off' : ''}`, dataset: { zone: zone.id } }, [
         toggleHit(toggle), label, h('span', { class: 'zone-id' }, zone.id), remove
       ]);
@@ -584,7 +585,7 @@ export function openSettings(state) {
                 update({ exceptions: exceptions.filter((item) => item !== date) });
                 renderSessionList();
               }
-            }, '×')
+            }, [createIcon('trash')])
           ])))
           : h('span', { class: 'muted' }, t('noExceptions')),
         h('div', { class: 'session-exception-add' }, [exceptionDate, addException])
@@ -598,7 +599,7 @@ export function openSettings(state) {
           apply({ tradingSessions: state.prefs.tradingSessions.filter((_, i) => i !== index) });
           renderSessionList();
         }
-      }, '×');
+      }, [createIcon('trash')]);
       return h('div', { class: `session-editor${session.enabled === false ? ' off' : ''}`, dataset: { session: session.id } }, [
         h('div', { class: 'session-editor-head' }, [toggleHit(enabled), label, remove]),
         h('div', { class: 'session-editor-grid' }, [
@@ -839,7 +840,7 @@ export function openSettings(state) {
             state.deleteProfileById(profile.id);
             openSettings(state);
           }
-        }, '×')
+        }, [createIcon('trash')])
       ])
     ]);
   };

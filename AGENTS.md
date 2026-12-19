@@ -951,6 +951,23 @@ python3 scripts/make_manifest.py --final
   125 %, 895×469 at 150 %, maximized 1366×768, fullscreen 1920×1080); real
   WPF/WebView2 window states and system DPI are NOT RUN.
 
+- Header and toolbar icons are one inline SVG set, not font glyphs or colour
+  emoji: `index.html` declares every `#icon-<name>` symbol once in a 24×24
+  sprite, `js/ui/icons.js` builds the `<svg><use>` pair (and lists the names),
+  and `.icon` in `style.css` owns the shared 18px box, 1.8 stroke, `fill:none`
+  and `currentColor`. The quick menu, event actions, reminder/settings/trade
+  remove buttons and the review/report month navigation use the same set.
+  `aria-pressed="true"` has a shared accent state, and the pin additionally
+  fills its glyph when pinned. The painted header buttons stay 31 DIP (34 DIP
+  elsewhere) but an invisible `::after` pad and the 7px header gap give every
+  icon control a 36×36 pointer target without overlapping a neighbour; popup
+  day cells reach 36px the same way, and `.segmented button`, `.month-label`
+  and the popup note-clear action are 36px high. Icon-only controls keep a
+  localized `title` and `aria-label` from `i18n.js` in both languages. No data,
+  schema or preference change. Guarded by `tests-js/icons.test.js` and
+  `tests-js/browser/icon-targets.mjs` (popup, full toolbar and settings header
+  at 1280×800 and 960×700, both locales).
+
 - Calendar day readability (UI-06) is one token-based contract for the popup and
   the full month grid. The secondary Gregorian number under the day is
   `--fs-9` at 500 weight in the popup and `--fs-10` inside `.month-view`, never

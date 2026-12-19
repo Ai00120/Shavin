@@ -257,8 +257,21 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:
 .dock-badge{position:absolute;top:2px;inset-inline-end:2px;min-width:var(--dock-badge);height:var(--dock-badge);padding:0 5px;border-radius:calc(var(--dock-badge)/2);background:var(--red);color:var(--on-red);font-size:calc(var(--dock-badge)*.58);font-weight:700;display:grid;place-items:center;border:2px solid rgba(0,0,0,.35);box-shadow:0 4px 10px rgba(0,0,0,.3)}
 
 /* ---------- Shared controls ---------- */
-.icon-btn{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;background:var(--surface);border:1px solid var(--line);color:var(--text);font-size:var(--fs-16);transition:background .15s,border-color .15s,transform .15s,box-shadow .15s}
+/* One icon language: 24x24 symbols, 1.8 stroke, no fill and currentColor, so a
+   header never mixes a colour emoji with a monochrome font glyph. */
+.icon-sprite{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
+.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+/* Small surfaces keep the same grid and stroke at a smaller painted size. */
+.quick-menu-icon .icon,.event-actions button .icon,.trade-template-remove .icon,.trade-link-remove .icon{width:16px;height:16px}
+.session-exception-chip .icon-btn .icon{width:12px;height:12px}
+.icon-btn{position:relative;width:34px;height:34px;border-radius:12px;display:grid;place-items:center;background:var(--surface);border:1px solid var(--line);color:var(--text);font-size:var(--fs-16);transition:background .15s,border-color .15s,transform .15s,box-shadow .15s}
+/* The painted box stays 34px (31px in a header), but an invisible pseudo box
+   gives every icon control at least a 36x36 pointer target. */
+.icon-btn::after{content:'';position:absolute;inset:calc(-1 * var(--icon-hit-pad,2px));border-radius:0}
 .icon-btn:hover{background:var(--surface-hover);border-color:var(--accent-line);transform:translateY(-1px);box-shadow:0 6px 14px rgba(0,0,0,.16)}
+/* A toggle that reports aria-pressed must also look pressed.  The pin adds a
+   filled glyph on top of this shared state. */
+.icon-btn[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
 .primary-btn{border-radius:13px;padding:9px 16px;font-weight:600;color:var(--on-accent);background:linear-gradient(135deg,var(--accent),var(--accent-2));border:1px solid rgba(255,255,255,.22);box-shadow:0 10px 24px var(--accent-glow),inset 0 1px 0 rgba(255,255,255,.3);transition:.16s}
 .primary-btn:hover{filter:brightness(1.06);transform:translateY(-1px);box-shadow:0 14px 30px var(--accent-glow),inset 0 1px 0 rgba(255,255,255,.35)}
 .subtle-btn{border-radius:12px;padding:8px 12px;background:var(--surface);border:1px solid var(--line);color:var(--text);transition:background .15s,border-color .15s,transform .15s;white-space:nowrap}
@@ -300,14 +313,19 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:
 .head-date .time{font-size:var(--fs-21);font-weight:700;line-height:1.1;letter-spacing:-.01em}
 .head-date .date-title{font-size:var(--fs-13);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .head-date .sub-date{font-size:var(--fs-9-5);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.head-actions{display:flex;gap:4px;justify-content:flex-end;flex:0 0 auto}
-.head-actions .icon-btn{width:31px;height:31px;flex:0 0 auto}
+/* Seven pixels between the 31px buttons leave a gap between their 36px hit
+   boxes, so a neighbour never steals a click. */
+.head-actions{display:flex;gap:7px;justify-content:flex-end;flex:0 0 auto}
+.head-actions .icon-btn{width:31px;height:31px;flex:0 0 auto;--icon-hit-pad:3.5px}
 /* Pin states: none (dim), temp (accent), sticky (gold). The button is a
-   tri-state cycle; aria-pressed plus the label announce the current state. */
+   tri-state cycle; aria-pressed plus the label announce the current state and
+   the glyph fills in when the popup is pinned. */
 .pin-btn{font-size:var(--fs-13);line-height:1;opacity:.62}
+.pin-btn .icon{transition:fill .15s}
 .pin-btn:hover,.pin-btn:focus-visible{opacity:1}
 .pin-btn.pinned{opacity:1;border-color:var(--accent);background:var(--accent-soft)}
-.pin-btn.sticky{border-color:var(--gold);background:var(--gold-soft)}
+.pin-btn.pinned .icon{fill:currentColor}
+.pin-btn.sticky{border-color:var(--gold);background:var(--gold-soft);color:var(--gold)}
 .popup .weekdays,.popup .days-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .weekdays span{text-align:center;font-size:var(--fs-10);color:var(--muted);padding:2px 0;font-weight:500}
 .weekdays span.weekend,.col-head.weekend{color:var(--red)}
@@ -348,6 +366,9 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:
 .day .dot.task{background:var(--green)}
 .day .event-chip{display:none}
 .popup .day{min-height:34px}
+/* A 34px day cell keeps its painted size but reaches 36px for the pointer, so
+   the 4px grid gap still leaves room between two rows. */
+.popup .day::after{content:'';position:absolute;inset:-2px 0;border-radius:0}
 .popup .day .num{font-size:var(--fs-13)}
 .popup .day .greg{font-size:var(--fs-9)}
 .selected-summary{min-height:30px;padding:5px 8px;border-radius:10px;background:var(--surface);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:var(--fs-10-5);overflow:hidden}
@@ -364,6 +385,8 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:
 .quick-note label,.note-editor label{font-size:var(--fs-10);color:var(--muted)}
 .quick-note textarea{flex:1;min-height:42px;resize:none;border-radius:10px;background:var(--field);border:1px solid var(--line);padding:7px 9px;line-height:1.7;user-select:text}
 .note-foot{display:flex;justify-content:space-between;align-items:center;font-size:var(--fs-9);color:var(--muted)}
+/* The clear action is a text button, but it is still a pointer target. */
+.note-foot .text-btn{min-height:36px;display:inline-flex;align-items:center;padding-inline:8px}
 /* Four controls in a 360 DIP window: the row wraps at large text instead of
    squeezing the primary button below its label. */
 .popup-foot{display:flex;gap:6px;flex:none;flex-wrap:wrap}
@@ -392,7 +415,7 @@ body[data-fullscreen="true"] .drag-zone{cursor:default}
 .tabs-spacer{flex:1}
 .full-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .month-nav{display:flex;align-items:center;gap:6px}
-.month-label{background:none;font-size:var(--fs-16);font-weight:700;padding:5px 12px;border-radius:10px}
+.month-label{min-height:36px;display:inline-flex;align-items:center;background:none;font-size:var(--fs-16);font-weight:700;padding:5px 12px;border-radius:10px}
 .month-label:hover{background:var(--surface-hover)}
 .toolbar-right{display:flex;gap:6px;flex-wrap:wrap}
 .full-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:calc(14px * var(--density));flex:1;min-height:0}
@@ -846,7 +869,7 @@ body[data-capture-open="true"] .reminder-tray{visibility:hidden}
 .profile-name-input{flex:1 1 160px;min-width:0;border-radius:8px;border:1px solid var(--line);background:var(--field);padding:5px 7px}
 .profile-save-row select{flex:0 0 auto;min-width:96px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:var(--text);padding:5px 7px}
 .profile-state{margin:2px 0 6px}
-.segmented button{padding:5px 9px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-size:var(--fs-11);transition:background .15s,border-color .15s,transform .12s,filter .12s}
+.segmented button{min-height:36px;display:inline-flex;align-items:center;justify-content:center;padding:5px 9px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-size:var(--fs-11);transition:background .15s,border-color .15s,transform .12s,filter .12s}
 .segmented button:hover{background:var(--surface-hover);border-color:var(--line-strong)}
 .segmented button.on{background:var(--accent);color:var(--on-accent);border-color:transparent}
 /* ---------- Checkboxes and radios ---------- */

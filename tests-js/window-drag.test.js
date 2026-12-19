@@ -156,8 +156,8 @@ test('the window state reaches the page and paints the controls', () => {
   assert.match(mainWindow, /fullscreen = _fullscreen,\s*maximized = WindowState == WindowState\.Maximized,\s*minimized = WindowState == WindowState\.Minimized/);
   assert.match(appJs, /} else if \(type === 'window-state'\) \{\s*this\.applyWindowState\(payload\);/);
   assert.match(appJs, /document\.body\.dataset\.fullscreen = this\._fullscreen \? 'true' : 'false';/);
-  assert.match(appJs, /set\('fullFullscreen', this\._fullscreen \? 'exitFullscreen' : 'enterFullscreen', this\._fullscreen\);/);
-  assert.match(appJs, /set\('fullMaximize', this\._maximized \? 'restoreWindow' : 'maximize', this\._maximized\);/);
+  assert.match(appJs, /set\('fullFullscreen', this\._fullscreen \? 'exitFullscreen' : 'enterFullscreen', this\._fullscreen,\s*this\._fullscreen \? 'exit-fullscreen' : 'fullscreen'\);/);
+  assert.match(appJs, /set\('fullMaximize', this\._maximized \? 'restoreWindow' : 'maximize', this\._maximized,\s*this\._maximized \? 'restore' : 'maximize'\);/);
   assert.match(appJs, /maximize\.disabled = this\._fullscreen;/);
   assert.match(mainWindow, /if \(_fullscreen\)[\s\S]*?WindowState == WindowState\.Maximized[\s\S]*?WindowState = WindowState\.Normal;/);
   assert.equal((i18nJs.match(/enterFullscreen:/g) || []).length, 2, 'the key must exist in fa and en');

@@ -17,12 +17,12 @@ export const WHEEL_PAGE_HEIGHT_PX = 100;
 export function quickMenuItems({ pinned = false, t = null } = {}) {
   const label = (key, fallback) => (typeof t === 'function' ? t(key) : fallback);
   return [
-    { id: 'add-event', label: label('addEvent', 'Add event'), icon: '+' },
-    { id: 'add-task', label: label('addTask', 'Add task'), icon: '✓' },
-    { id: 'search', label: label('search', 'Search'), icon: '⌕' },
-    { id: 'settings', label: label('settings', 'Settings'), icon: '⚙' },
-    { id: 'pin', label: pinned ? label('unpin', 'Unpin popup') : label('pin', 'Pin popup'), icon: '📌', separatorBefore: true },
-    { id: 'close', label: label('close', 'Close'), icon: '×' }
+    { id: 'add-event', label: label('addEvent', 'Add event'), icon: 'plus' },
+    { id: 'add-task', label: label('addTask', 'Add task'), icon: 'check' },
+    { id: 'search', label: label('search', 'Search'), icon: 'search' },
+    { id: 'settings', label: label('settings', 'Settings'), icon: 'settings' },
+    { id: 'pin', label: pinned ? label('unpin', 'Unpin popup') : label('pin', 'Pin popup'), icon: 'pin', separatorBefore: true },
+    { id: 'close', label: label('close', 'Close'), icon: 'close' }
   ];
 }
 

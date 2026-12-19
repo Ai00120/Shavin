@@ -7,6 +7,7 @@ import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPR
 import { createPanelDrag, clampPanelBox } from './panel-drag.js';
 import { canStartWindowDrag } from './window-drag.js';
 import { renderPlan } from './render-plan.js';
+import { createIcon, setIcon } from './icons.js';
 import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
 import {
   quickMenuItems, menuIndexFor, clampMenuBox, wheelStepsMonth,
@@ -1108,7 +1109,7 @@ export class ShavinApp {
         ]),
         this.taskLinks(task)
       ]),
-      h('button', { type: 'button', class: 'del', style: { color: 'var(--red)' }, title: this.t('delete'), 'aria-label': this.t('delete'), onclick: () => this.deleteTask(task) }, '×')
+      h('button', { type: 'button', class: 'del', style: { color: 'var(--red)' }, title: this.t('delete'), 'aria-label': this.t('delete'), onclick: () => this.deleteTask(task) }, [createIcon('trash')])
     ]);
   }
 
@@ -1584,16 +1585,19 @@ export class ShavinApp {
 
   syncWindowControls() {
     if (!this.i18n) return;
-    const set = (id, key, pressed) => {
+    const set = (id, key, pressed, icon) => {
       const el = byId(id);
       if (!el) return;
       const label = this.t(key);
       el.title = label;
       el.setAttribute('aria-label', label);
       if (pressed !== undefined) el.setAttribute('aria-pressed', String(Boolean(pressed)));
+      if (icon) setIcon(el, icon);
     };
-    set('fullFullscreen', this._fullscreen ? 'exitFullscreen' : 'enterFullscreen', this._fullscreen);
-    set('fullMaximize', this._maximized ? 'restoreWindow' : 'maximize', this._maximized);
+    set('fullFullscreen', this._fullscreen ? 'exitFullscreen' : 'enterFullscreen', this._fullscreen,
+      this._fullscreen ? 'exit-fullscreen' : 'fullscreen');
+    set('fullMaximize', this._maximized ? 'restoreWindow' : 'maximize', this._maximized,
+      this._maximized ? 'restore' : 'maximize');
     set('fullMinimize', 'minimize');
     // Fullscreen already owns the monitor; a maximize control would be a second
     // meaning for the same box, so it is disabled until fullscreen ends.
@@ -1912,7 +1916,7 @@ export class ShavinApp {
       dataset: { action: item.id },
       onclick: () => this.activateQuickMenuItem(item.id)
     }, [
-      h('span', { class: 'quick-menu-icon', 'aria-hidden': 'true' }, item.icon),
+      h('span', { class: 'quick-menu-icon', 'aria-hidden': 'true' }, [createIcon(item.icon)]),
       h('span', { class: 'quick-menu-label' }, item.label)
     ])));
   }
@@ -4172,9 +4176,9 @@ export class ShavinApp {
         ])
       ]),
       h('div', { class: 'event-actions' }, [
-        h('button', { type: 'button', title: this.t('edit'), 'aria-label': this.t('edit'), onclick: () => this.openEvent(item.event, item.occurrence) }, '✎'),
-        h('button', { type: 'button', title: this.t('duplicate'), 'aria-label': this.t('duplicate'), onclick: () => this.duplicateEvent(item.event) }, '⧉'),
-        h('button', { type: 'button', class: 'del', title: this.t('delete'), 'aria-label': this.t('delete'), onclick: () => this.confirmDeleteEvent(item.event, item.occurrence, Boolean(item.event.recurrence)) }, '×')
+        h('button', { type: 'button', title: this.t('edit'), 'aria-label': this.t('edit'), onclick: () => this.openEvent(item.event, item.occurrence) }, [createIcon('edit')]),
+        h('button', { type: 'button', title: this.t('duplicate'), 'aria-label': this.t('duplicate'), onclick: () => this.duplicateEvent(item.event) }, [createIcon('duplicate')]),
+        h('button', { type: 'button', class: 'del', title: this.t('delete'), 'aria-label': this.t('delete'), onclick: () => this.confirmDeleteEvent(item.event, item.occurrence, Boolean(item.event.recurrence)) }, [createIcon('trash')])
       ])
     ])) : [h('div', { class: 'muted' }, this.t('noEvents'))]);
     this.syncTaskFilters();
