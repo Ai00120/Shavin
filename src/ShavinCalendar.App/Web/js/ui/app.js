@@ -6,6 +6,8 @@ import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
 import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPRESS_MS } from './dock-drag.js';
 import { createPanelDrag, clampPanelBox } from './panel-drag.js';
 import { canStartWindowDrag } from './window-drag.js';
+import { normalizeWindowState } from './window-state.js';
+import { createResizeCoalescer } from './resize-coalescer.js';
 import { renderPlan } from './render-plan.js';
 import { createIcon, setIcon } from './icons.js';
 import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
@@ -407,6 +409,10 @@ export class ShavinApp {
     }
     this._appliedTheme = theme;
     document.body.dataset.theme = theme;
+    // Keep the root colour scheme in step with the page theme so native
+    // surfaces WebView2 draws outside the CSS (overlay scrollbars, select
+    // popups) pick the light palette in the light theme.
+    document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark';
     bridge.theme(theme);
     const dockSize = this.prefs.dockSize || 'medium';
     document.body.dataset.dockSize = dockSize;
@@ -1655,10 +1661,13 @@ export class ShavinApp {
 
   // The host owns the real window flags. The page only paints the controls and
   // exposes the state on <body> so CSS can make the fullscreen surface opaque.
+  // The flags only mean something on the full surface: a late message from a
+  // previous fullscreen session must not mark the dock or popup as fullscreen.
   applyWindowState(state = {}) {
-    this._fullscreen = Boolean(state.fullscreen);
-    this._maximized = Boolean(state.maximized);
-    this._minimized = Boolean(state.minimized);
+    const next = normalizeWindowState(state, this._mode);
+    this._fullscreen = next.fullscreen;
+    this._maximized = next.maximized;
+    this._minimized = next.minimized;
     document.body.dataset.fullscreen = this._fullscreen ? 'true' : 'false';
     document.body.dataset.maximized = this._maximized ? 'true' : 'false';
     this.syncWindowControls();
@@ -5009,11 +5018,14 @@ export class ShavinApp {
     window.addEventListener('online', () => {});
     // The host resizes the one native window between the dock, popup and full
     // boxes, so a resize is also the moment a queued notice becomes readable.
-    // The note fields and the panel fade follow the new box.
-    window.addEventListener('resize', () => {
+    // The note fields and the panel fade follow the new box. A live resize
+    // raises far more events than frames, so the layout reads are coalesced to
+    // one run per animation frame instead of one forced reflow per event.
+    const onResize = createResizeCoalescer(() => {
       this.flushDeferredOverlays();
       this.fitNoteFields();
       this.updatePanelScrollAffordance();
     });
+    window.addEventListener('resize', onResize);
   }
 }

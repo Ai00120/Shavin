@@ -1112,6 +1112,24 @@ python3 scripts/make_manifest.py --final
   forced colours keep the system ring. No data, schema or preference change.
   Guarded by `tests-js/browser/ui-polish.mjs`; screenshots live in
   `docs/screenshots/ui-polish/`. Real WPF/WebView2 rendering is NOT RUN.
+- The native shell owns one window whose mode changes, so a state request must
+  always reach a visible window: `SetMode` restores a minimized window before
+  its same-mode early return, `ApplyFullscreenBounds` refuses the off-screen
+  minimized rectangle, a native maximize of a dock/popup is reverted to
+  `Normal`, a DPI change re-places an open popup without activating it, the
+  popup's native corner radius scales with the monitor DPI, and a full or
+  fullscreen live resize skips the per-event `SetWindowRgn` call. The page
+  normalizes host flags through `js/ui/window-state.js` so a stale fullscreen
+  message cannot mark the dock or popup as fullscreen, and
+  `js/ui/resize-coalescer.js` runs the resize layout reads once per animation
+  frame. WebView2 uses `CoreWebView2ScrollbarStyle.FluentOverlay` with a
+  default-style fallback, the root `color-scheme` follows the page theme, and
+  high contrast is a solid black palette. Guarded by
+  `tests-js/window-state.test.js`, `tests-js/window-shell.test.js`,
+  `tests-js/browser/window-state.mjs` and
+  `tests-js/browser/high-contrast.mjs`; screenshots live in
+  `docs/screenshots/high-contrast/`. Windows WPF/WebView2 runtime validation is
+  still NOT RUN.
 - The recurrence set opens with DTSTART: `expandOccurrences` in
   `js/core/recurrence.js` emits the DTSTART date as occurrence #1 even when a
   BYDAY/BYMONTHDAY/BYMONTH filter does not match it (RFC 5545 3.8.5.3), so it

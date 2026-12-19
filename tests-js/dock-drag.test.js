@@ -203,9 +203,9 @@ test('the window region follows the mode and the DPI, not a stale layout', () =>
   // FI-06: the region was sized from ActualWidth/ActualHeight before the layout
   // pass, so dock -> popup could clip the popup to the dock's 88 px box.
   assert.match(mainWindow, /UpdateLayout\(\);\s*\n\s*ApplyWindowRegion\(\);/);
-  assert.match(mainWindow, /private void OnSizeChanged\(object sender, SizeChangedEventArgs e\)\s*\{[\s\S]*?if \(IsLoaded\) ApplyWindowRegion\(\);/);
+  assert.match(mainWindow, /private void OnSizeChanged\(object sender, SizeChangedEventArgs e\)\s*\{[\s\S]*?if \(!IsLoaded\) return;[\s\S]*?ApplyWindowRegion\(\);/);
   assert.match(mainWindow, /DpiChanged \+= \(_, _\) => OnDpiChanged\(\);/);
-  assert.match(mainWindow, /private void OnDpiChanged\(\)[\s\S]*?ApplyDockPlacement\(\);\s*\n\s*SaveDockPosition\(\);/);
+  assert.match(mainWindow, /private void OnDpiChanged\(\)[\s\S]*?ApplyDockPlacement\(\);[\s\S]*?SaveDockPosition\(\);/);
 });
 
 test('the persisted position parser rejects non-finite coordinates', () => {

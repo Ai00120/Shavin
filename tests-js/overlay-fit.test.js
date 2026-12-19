@@ -97,5 +97,5 @@ test('a mode change and a window resize both flush the deferred notices', () => 
   const flush = methodBody(APP, 'flushDeferredOverlays');
   assert.ok(flush.includes('flushPendingToasts()'), 'the toast queue is flushed');
   assert.ok(flush.includes('this._reminderTray.flush()'), 'the reminder tray is flushed');
-  assert.match(APP, /window\.addEventListener\('resize', \(\) => \{\s*this\.flushDeferredOverlays\(\);\s*this\.fitNoteFields\(\);\s*this\.updatePanelScrollAffordance\(\);\s*\}\);/);
+  assert.match(APP, /const onResize = createResizeCoalescer\(\(\) => \{\s*this\.flushDeferredOverlays\(\);\s*this\.fitNoteFields\(\);\s*this\.updatePanelScrollAffordance\(\);\s*\}\);\s*window\.addEventListener\('resize', onResize\);/);
 });

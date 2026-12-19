@@ -166,7 +166,7 @@ public partial class MainWindow : Window
             SetMode("popup", force: true);
             return;
         }
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (WindowState == WindowState.Minimized) RestoreFromMinimized();
         // A restored fullscreen window must regain the monitor box instead of
         // staying at whatever box Windows restored it to.
         if (_fullscreen) ApplyFullscreenBounds();
@@ -547,6 +547,15 @@ public partial class MainWindow : Window
                 Dispatcher.BeginInvoke(new Action(ApplyFullscreenBounds), DispatcherPriority.Loaded);
             }
         }
+        else if (_mode != "full" && WindowState == WindowState.Maximized)
+        {
+            // The dock and the popup are fixed-size surfaces. A native maximize
+            // (Win+Up, a shell command) must not leave the window maximized
+            // while the page still paints a dock or a popup.
+            _settingWindowState = true;
+            try { WindowState = WindowState.Normal; }
+            finally { _settingWindowState = false; }
+        }
         NotifyWindowState();
     }
 
@@ -704,6 +713,10 @@ public partial class MainWindow : Window
 
     private void ApplyFullscreenBounds()
     {
+        // A minimized window has no meaningful monitor rectangle (Windows
+        // reports the off-screen minimize point), so the box is re-derived
+        // when the window is restored instead of here.
+        if (WindowState == WindowState.Minimized) return;
         var monitor = GetFullscreenMonitorBounds();
         var box = WindowPresentationPlanner.FullscreenBox(monitor);
         var scale = DockGeometry.SafeScale(monitor.Scale);
@@ -970,7 +983,7 @@ public partial class MainWindow : Window
             if (string.IsNullOrWhiteSpace(runtimeVersion))
                 throw new InvalidOperationException("Microsoft Edge WebView2 Runtime is not installed.");
 
-            var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: AppPaths.WebView2Folder);
+            var environment = await CreateWebViewEnvironmentAsync();
             await WebView.EnsureCoreWebView2Async(environment);
             ConfigureWebView();
             WebView.CoreWebView2.Navigate(WebAppUrl);
@@ -988,6 +1001,29 @@ public partial class MainWindow : Window
                 $"جزئیات فنی: {error.Message}",
                 "Shavin Calendar", MessageBoxButton.OK, MessageBoxImage.Error);
             ShutdownApplication();
+        }
+    }
+
+    // Fluent overlay scrollbars are the Windows 11 surface and, unlike the
+    // classic Chromium scrollbar, they do not paint a black track under a light
+    // page. The stylesheet still owns the thumb/track colours; this only picks
+    // the native scrollbar shape. An older runtime that rejects the option
+    // falls back to the default style instead of failing startup.
+    private static async Task<CoreWebView2Environment> CreateWebViewEnvironmentAsync()
+    {
+        try
+        {
+            var options = new CoreWebView2EnvironmentOptions
+            {
+                ScrollBarStyle = CoreWebView2ScrollbarStyle.FluentOverlay
+            };
+            return await CoreWebView2Environment.CreateAsync(
+                userDataFolder: AppPaths.WebView2Folder, options: options);
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("WebViewScrollbarStyle", error);
+            return await CoreWebView2Environment.CreateAsync(userDataFolder: AppPaths.WebView2Folder);
         }
     }
 
@@ -1883,6 +1919,11 @@ public partial class MainWindow : Window
     private void SetMode(string? mode, bool force = false, bool activate = true)
     {
         var next = mode is "dock" or "popup" or "full" ? mode : "dock";
+        // Any explicit surface request brings a minimized window back. Without
+        // this, a tray entry or an external launch that asked for the already
+        // current mode (especially the fullscreen full surface) returned early
+        // and left the window minimized.
+        RestoreFromMinimized();
         if (!force && _mode == next && IsVisible) return;
 
         // A display change or a tray activation may ask for the full surface
@@ -2008,6 +2049,17 @@ public partial class MainWindow : Window
         _ = ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostModeChanged('{next}');");
         NotifyWindowState();
         AppLog.Info($"Mode changed. Mode={next}; Size={Width}x{Height}; Activated={activate}");
+    }
+
+    // Windows can leave a window minimized when a second launch, a tray entry
+    // or a display change asks for a surface. Restoring is a host-owned state
+    // change, so the StateChanged it raises is not treated as a user action.
+    private void RestoreFromMinimized()
+    {
+        if (!IsLoaded || WindowState != WindowState.Minimized) return;
+        _settingWindowState = true;
+        try { WindowState = WindowState.Normal; }
+        finally { _settingWindowState = false; }
     }
 
     // Genuine fullscreen: the window keeps WindowState.Normal (so this is not a
@@ -2364,7 +2416,7 @@ public partial class MainWindow : Window
             var height = (int)Math.Max(1, Math.Round(logicalHeight * dpi.DpiScaleY));
             var radius = _mode == "dock"
                 ? (int)Math.Max(1, Math.Round(_dockSize * 0.55 * dpi.DpiScaleX))
-                : 44;
+                : (int)Math.Max(1, Math.Round(44 * dpi.DpiScaleX));
             var region = NativeMethods.CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
             NativeMethods.SetWindowRgn(handle, region, true);
         }
@@ -2378,7 +2430,13 @@ public partial class MainWindow : Window
     {
         // Every mode owns a rounded region; a size change that only re-applied
         // it in full mode left the popup clipped after a dock -> popup switch.
-        if (IsLoaded) ApplyWindowRegion();
+        // A full or fullscreen surface has no region, so a live resize of that
+        // window never needs a native SetWindowRgn call per size event. A
+        // maximized window is still passed through so the one transition that
+        // clears a previous region is kept.
+        if (!IsLoaded) return;
+        if (_fullscreen || _mode == "full") return;
+        ApplyWindowRegion();
     }
 
     // A new scale changes the physical size of the same DIP box, so a dock or
@@ -2407,11 +2465,27 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_mode == "popup")
+        {
+            // The popup is positioned next to the dock in device pixels and its
+            // DIP box is host-owned. A new scale changes both, so it is placed
+            // again against the dock monitor's new work area. It stays
+            // unactivated: a DPI change must not pull focus from the user.
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_mode != "popup" || !IsLoaded || _nativeDragActive) return;
+                SetMode("popup", force: true, activate: false);
+            }), DispatcherPriority.Loaded);
+            return;
+        }
+
         if (_mode != "dock") return;
         Dispatcher.BeginInvoke(new Action(() =>
         {
             if (_mode != "dock" || !IsLoaded || _nativeDragActive) return;
             ApplyDockPlacement();
+            UpdateLayout();
+            ApplyWindowRegion();
             SaveDockPosition();
         }), DispatcherPriority.Loaded);
     }
@@ -2448,6 +2522,7 @@ public partial class MainWindow : Window
         }
         catch { }
         _dockSaveTimer?.Stop();
+        _fullSaveTimer?.Stop();
         // No new scheduled backup starts after the window closes; a backup that
         // is already writing finishes or leaves a .partial that the next start
         // removes (RecoverIncomplete).
