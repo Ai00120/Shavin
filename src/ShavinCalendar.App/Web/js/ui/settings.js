@@ -1,6 +1,7 @@
 // Settings surface.  Every control writes through the controller so the same
 // validation and persistence path is used everywhere.
 import { h, openModal, button, formRow, field, select, showToast, replace } from './dom.js';
+import { createIcon } from './icons.js';
 import { openConfirm } from './dialogs.js';
 import { bridge } from './bridge.js';
 import { CALENDAR_IDS, HIJRI_PROVIDERS, localizeDigits, weekdayName, weekdayOrder } from '../core/calendar-system.js';
@@ -20,10 +21,22 @@ import {
   REMINDER_REPEAT_MAX_REPEATS_MIN, REMINDER_REPEAT_MAX_REPEATS_MAX
 } from '../core/reminders.js';
 
+// A row toggle has no visible text label, so wrapping it keeps the same
+// comfortable click target as a check row without changing the box size.
+const toggleHit = (input) => h('label', { class: 'check-hit' }, [input]);
+
 export function openSettings(state) {
   const t = state.t;
   const prefs = state.prefs;
   const previewing = state.previewActive;
+  // One label per check row: the wrapping label carries the only visible name,
+  // and the hint explains the effect without repeating it. formRow recognizes
+  // the labelled wrapper and does not add a second label.
+  const checkRow = (key, input, hintKey = '') => formRow(
+    t(key),
+    h('label', { class: 'check-row' }, [input, h('span', {}, t(key))]),
+    hintKey ? { hint: t(hintKey) } : {}
+  );
   // The durable scheduler state belongs to the host; asking again when the page
   // opens keeps the line truthful after a resume or a settings change.
   void state.refreshReminderSchedulerState();
@@ -37,7 +50,7 @@ export function openSettings(state) {
     modal.close();
     openSettings(state);
   };
-  const closeBtn = h('button', { type: 'button', class: 'icon-btn modal-close', title: t('close'), 'aria-label': t('close'), onclick: () => modal.close() }, '×');
+  const closeBtn = h('button', { type: 'button', class: 'icon-btn modal-close', title: t('close'), 'aria-label': t('close'), onclick: () => modal.close() }, [createIcon('close')]);
 
   const apply = (patch, { refresh = true } = {}) => {
     state.updatePrefs(patch);
@@ -126,7 +139,7 @@ export function openSettings(state) {
       state.resetPreference(key);
       rerender();
     }
-  }, '⟲');
+  }, [createIcon('reset')]);
 
   const accentNote = (resolved) => {
     if (state.prefs.theme === 'high-contrast') return t('appearanceHighContrast');
@@ -438,9 +451,9 @@ export function openSettings(state) {
           apply({ companionZones: state.prefs.companionZones.filter((_, i) => i !== index) });
           renderCompanionZoneList();
         }
-      }, '×');
+      }, [createIcon('trash')]);
       return h('div', { class: `zone-row${zone.enabled === false ? ' off' : ''}`, dataset: { zone: zone.id } }, [
-        toggle, label, h('span', { class: 'zone-id' }, zone.id), remove
+        toggleHit(toggle), label, h('span', { class: 'zone-id' }, zone.id), remove
       ]);
     }));
   };
@@ -580,7 +593,7 @@ export function openSettings(state) {
                 update({ exceptions: exceptions.filter((item) => item !== date) });
                 renderSessionList();
               }
-            }, '×')
+            }, [createIcon('trash')])
           ])))
           : h('span', { class: 'muted' }, t('noExceptions')),
         h('div', { class: 'session-exception-add' }, [exceptionDate, addException])
@@ -594,9 +607,9 @@ export function openSettings(state) {
           apply({ tradingSessions: state.prefs.tradingSessions.filter((_, i) => i !== index) });
           renderSessionList();
         }
-      }, '×');
+      }, [createIcon('trash')]);
       return h('div', { class: `session-editor${session.enabled === false ? ' off' : ''}`, dataset: { session: session.id } }, [
-        h('div', { class: 'session-editor-head' }, [enabled, label, remove]),
+        h('div', { class: 'session-editor-head' }, [toggleHit(enabled), label, remove]),
         h('div', { class: 'session-editor-grid' }, [
           formRow(t('sessionZone'), zone),
           formRow(t('sessionStart'), start),
@@ -835,7 +848,7 @@ export function openSettings(state) {
             state.deleteProfileById(profile.id);
             openSettings(state);
           }
-        }, '×')
+        }, [createIcon('trash')])
       ])
     ]);
   };
@@ -966,13 +979,13 @@ export function openSettings(state) {
       formRow(t('digits'), digitsSelect),
       formRow(t('timeFormat'), hourCycleSelect),
       formRow(t('dockSnapDistance'), dockSnapSelect),
-      formRow(t('hoverOpen'), h('label', { class: 'check-row' }, [hoverOpenEnabled, h('span', {}, t('hoverOpen'))])),
+      checkRow('hoverOpen', hoverOpenEnabled, 'hoverOpenHint'),
       formRow(t('hoverOpenDelay'), hoverDelaySelect),
       formRow(t('hoverCloseDelay'), hoverCloseDelaySelect),
-      formRow(t('pinStickySetting'), h('label', { class: 'check-row' }, [pinSticky, h('span', {}, t('pinStickySetting'))])),
+      checkRow('pinStickySetting', pinSticky, 'pinStickyHint'),
       formRow(t('timeZone'), timezoneSelect),
-      formRow(t('weekNumbers'), h('label', { class: 'check-row' }, [weekNumbers, h('span', {}, t('weekNumbers'))])),
-      formRow(t('reducedMotion'), h('label', { class: 'check-row' }, [reducedMotion, h('span', {}, t('reducedMotion'))]))
+      checkRow('weekNumbers', weekNumbers, 'weekNumbersHint'),
+      checkRow('reducedMotion', reducedMotion, 'reducedMotionHint')
     ]),
     h('div', { class: 'settings-section', id: 'appearanceSection' }, [
       h('h4', {}, t('appearance')),
@@ -1033,7 +1046,7 @@ export function openSettings(state) {
     h('div', { class: 'settings-section' }, [
       h('h4', {}, t('holidays')),
       h('div', { class: 'settings-grid' }, [
-        formRow(t('showHolidays'), h('label', { class: 'check-row' }, [showHolidays, h('span', {}, t('showHolidays'))])),
+        checkRow('showHolidays', showHolidays, 'showHolidaysHint'),
         formRow(t('holidayCountry'), countrySelect),
         formRow(t('holidayRegion'), regionSelect),
         formRow(t('holidayCoverage'), coverageInfo),
@@ -1046,8 +1059,8 @@ export function openSettings(state) {
     h('div', { class: 'settings-section' }, [
       h('h4', {}, t('reminders')),
       h('div', { class: 'settings-grid' }, [
-        formRow(t('remindersEnabled'), h('label', { class: 'check-row' }, [remindersEnabled, h('span', {}, t('remindersEnabled'))])),
-        formRow(t('notifications'), h('label', { class: 'check-row' }, [notificationsEnabled, h('span', {}, t('notifications'))])),
+        checkRow('remindersEnabled', remindersEnabled, 'remindersEnabledHint'),
+        checkRow('notifications', notificationsEnabled, 'notificationsHint'),
         formRow(t('reminderScheduler'), h('div', {
           class: 'hint reminder-scheduler-state',
           id: 'reminderSchedulerState',
@@ -1057,11 +1070,11 @@ export function openSettings(state) {
         formRow(t('reminderRepeatMode'), repeatModeSelect),
         formRow(t('reminderRepeatIntervalMinutes'), repeatIntervalInput),
         formRow(t('reminderRepeatMax'), repeatMaxInput, { hint: t('reminderRepeatHint') }),
-        formRow(t('reminderQuietEnabled'), h('label', { class: 'check-row' }, [quietEnabled, h('span', {}, t('reminderQuietEnabled'))])),
+        checkRow('reminderQuietEnabled', quietEnabled, 'reminderQuietEnabledHint'),
         formRow(t('reminderQuietStart'), quietStart),
         formRow(t('reminderQuietEnd'), quietEnd, { hint: t('reminderQuietHint') }),
-        formRow(t('startup'), h('label', { class: 'check-row' }, [startupEnabled, h('span', {}, t('startup'))])),
-        formRow(t('quickCaptureHotkeyEnabled'), h('label', { class: 'check-row' }, [hotkeyEnabled, h('span', {}, t('quickCaptureHotkeyEnabled'))])),
+        checkRow('startup', startupEnabled, 'startupHint'),
+        checkRow('quickCaptureHotkeyEnabled', hotkeyEnabled, 'quickCaptureEnabledHint'),
         formRow(t('quickCaptureHotkey'), h('div', { class: 'hotkey-row' }, [
           hotkeyInput,
           h('div', { class: 'hint' }, t('quickCaptureHotkeyHint', { gesture: HOTKEY_DEFAULT_GESTURE })),

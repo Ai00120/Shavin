@@ -146,7 +146,7 @@ test('window dragging stays independent from the Floating Island gesture', () =>
 
 test('display, DPI and monitor changes re-place the fullscreen and full windows', () => {
   assert.match(mainWindow, /if \(_fullscreen\)\s*\{[\s\S]*?ApplyFullscreenBounds\(\);[\s\S]*?return;/);
-  assert.match(mainWindow, /if \(_mode == "full"\)\s*\{[\s\S]*?SetMode\("full", force: true\);/);
+  assert.match(mainWindow, /if \(_mode == "full"\)\s*\{[\s\S]*?SetMode\("full", force: true(?:, activate: false, animate: false)?\);/);
   assert.match(mainWindow, /if \(_mode != "full" \|\| _fullscreen \|\| !IsLoaded \|\| _nativeDragActive\) return;/);
 });
 
@@ -156,8 +156,8 @@ test('the window state reaches the page and paints the controls', () => {
   assert.match(mainWindow, /fullscreen = _fullscreen,\s*maximized = WindowState == WindowState\.Maximized,\s*minimized = WindowState == WindowState\.Minimized/);
   assert.match(appJs, /} else if \(type === 'window-state'\) \{\s*this\.applyWindowState\(payload\);/);
   assert.match(appJs, /document\.body\.dataset\.fullscreen = this\._fullscreen \? 'true' : 'false';/);
-  assert.match(appJs, /set\('fullFullscreen', this\._fullscreen \? 'exitFullscreen' : 'enterFullscreen', this\._fullscreen\);/);
-  assert.match(appJs, /set\('fullMaximize', this\._maximized \? 'restoreWindow' : 'maximize', this\._maximized\);/);
+  assert.match(appJs, /set\('fullFullscreen', this\._fullscreen \? 'exitFullscreen' : 'enterFullscreen', this\._fullscreen,\s*this\._fullscreen \? 'exit-fullscreen' : 'fullscreen'\);/);
+  assert.match(appJs, /set\('fullMaximize', this\._maximized \? 'restoreWindow' : 'maximize', this\._maximized,\s*this\._maximized \? 'restore' : 'maximize'\);/);
   assert.match(appJs, /maximize\.disabled = this\._fullscreen;/);
   assert.match(mainWindow, /if \(_fullscreen\)[\s\S]*?WindowState == WindowState\.Maximized[\s\S]*?WindowState = WindowState\.Normal;/);
   assert.equal((i18nJs.match(/enterFullscreen:/g) || []).length, 2, 'the key must exist in fa and en');

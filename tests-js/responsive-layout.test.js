@@ -69,8 +69,29 @@ test('a short window scrolls the month grid and the popup instead of clipping th
   assert.match(short, /\.calendar-stage\{overflow-y:auto;overflow-x:hidden\}/);
   assert.match(short, /\.month-view\{flex:none\}/);
   assert.match(short, /\.popup\{gap:6px;padding:10px;overflow-y:auto;overflow-x:hidden\}/);
-  assert.match(short, /\.popup \.quick-note\{min-height:96px\}/);
+  assert.match(short, /\.popup \.days-grid\{flex:none\}/);
+  assert.match(short, /\.popup \.quick-note textarea\{max-height:96px\}/);
   assert.match(short, /\.popup-foot\{position:sticky;bottom:0;/);
+});
+
+test('the day note is compact by default and grows only to its max height', () => {
+  assert.match(rule('.quick-note'), /flex:0 1 auto/);
+  assert.match(rule('.quick-note'), /min-height:80px/);
+  assert.match(rule('.quick-note textarea'), /max-height:132px/);
+  assert.match(rule('.quick-note textarea'), /overflow-y:hidden/);
+  assert.match(rule('.note-editor'), /flex:none/);
+  assert.match(rule('.note-editor textarea'), /max-height:168px/);
+  assert.match(APP, /fitTextarea\(byId\('popupNote'\)\)/);
+  assert.match(APP, /fitTextarea\(byId\('fullNote'\)\)/);
+});
+
+test('the full toolbar groups navigation, create actions and interchange', () => {
+  const toolbar = rule('.full-toolbar');
+  assert.match(toolbar, /flex-wrap:wrap/);
+  assert.match(rule('.toolbar-nav'), /flex:0 1 auto/);
+  assert.match(rule('.toolbar-actions'), /flex:1 1 auto/);
+  assert.match(rule('.toolbar-right'), /justify-content:flex-end/);
+  assert.equal(CSS.includes('.tabs-spacer'), false, 'the tab strip no longer pushes actions with a spacer');
 });
 
 test('a dialog owns the stack and an informational toast never blocks a control', () => {

@@ -9,6 +9,28 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-mode="dock" data-theme="dark" data-accent="theme" data-font="auto" dir="rtl">
+<svg class="icon-sprite" aria-hidden="true" focusable="false">
+  <symbol id="icon-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="icon-pin" viewBox="0 0 24 24"><path d="M9 3.5h6l-.9 5.5 3.4 3.3v1.2H6.5v-1.2l3.4-3.3z"/><path d="M12 13.5v6.5"/></symbol>
+  <symbol id="icon-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/></symbol>
+  <symbol id="icon-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.6 1.8M9.5 3h5M12 3v2.5"/></symbol>
+  <symbol id="icon-chevron-left" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol>
+  <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4L21 21"/></symbol>
+  <symbol id="icon-window" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17"/></symbol>
+  <symbol id="icon-minimize" viewBox="0 0 24 24"><path d="M5.5 12h13"/></symbol>
+  <symbol id="icon-maximize" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.8"/></symbol>
+  <symbol id="icon-restore" viewBox="0 0 24 24"><rect x="4.5" y="8.5" width="11" height="11" rx="1.8"/><path d="M8.5 4.5h11v11"/></symbol>
+  <symbol id="icon-fullscreen" viewBox="0 0 24 24"><path d="M9 4.5H4.5V9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/></symbol>
+  <symbol id="icon-exit-fullscreen" viewBox="0 0 24 24"><path d="M4.5 9H9V4.5M19.5 9H15V4.5M15 19.5V15h4.5M9 19.5V15H4.5"/></symbol>
+  <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></symbol>
+  <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5.5 12.5l4.2 4.2L18.5 7.5"/></symbol>
+  <symbol id="icon-edit" viewBox="0 0 24 24"><path d="M4.5 19.5l4.2-.9L19.2 8.1a2 2 0 0 0-2.8-2.8L5.9 15.8l-1.4 3.7zM14.5 6.5l3 3"/></symbol>
+  <symbol id="icon-duplicate" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M5.5 15.5H5a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 5 3.5h9A1.5 1.5 0 0 1 15.5 5v.5"/></symbol>
+  <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.8 7l.9 12.5h8.6L17.2 7M10.2 11v5M13.8 11v5"/></symbol>
+  <symbol id="icon-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4.8h4.8"/></symbol>
+</svg>
 <div id="app">
   <section id="dockView" class="surface dock" aria-label="Shavin Calendar dock">
     <button id="dockBtn" class="dock-orb" type="button" draggable="false" aria-label="باز کردن تقویم" title="باز کردن تقویم" aria-haspopup="dialog" aria-expanded="false">
@@ -21,24 +43,24 @@
 
   <section id="popupView" class="surface popup hidden" aria-label="تقویم سریع">
     <header class="popup-head drag-zone">
-      <button class="icon-btn close-btn" id="popupClose" type="button" title="بستن" aria-label="بستن">×</button>
+      <button class="icon-btn close-btn" id="popupClose" type="button" title="بستن" aria-label="بستن" data-overlay-exit><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-close"></use></svg></button>
       <div class="head-date">
         <div class="time" id="popupClock">۰۰:۰۰</div>
         <div class="date-title" id="popupTitle">--</div>
         <div class="sub-date" id="popupSub">--</div>
       </div>
       <div class="head-actions">
-        <button class="icon-btn pin-btn" id="popupPin" type="button" title="سنجاق" aria-label="سنجاق" aria-pressed="false" data-pin="none">📌</button>
-        <button class="icon-btn" id="popupFocus" type="button" title="تمرکز" aria-label="تمرکز">◎</button>
-        <button class="icon-btn" id="popupNowNext" type="button" title="الان و بعدش" aria-label="الان و بعدش">⏱</button>
-        <button class="icon-btn" id="popupPrev" type="button" title="ماه قبل" aria-label="ماه قبل">‹</button>
-        <button class="icon-btn" id="popupNext" type="button" title="ماه بعد" aria-label="ماه بعد">›</button>
+        <button class="icon-btn pin-btn" id="popupPin" type="button" title="سنجاق" aria-label="سنجاق" aria-pressed="false" data-pin="none"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-pin"></use></svg></button>
+        <button class="icon-btn" id="popupFocus" type="button" title="تمرکز" aria-label="تمرکز"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-target"></use></svg></button>
+        <button class="icon-btn" id="popupNowNext" type="button" title="الان و بعدش" aria-label="الان و بعدش"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-timer"></use></svg></button>
+        <button class="icon-btn" id="popupPrev" type="button" title="ماه قبل" aria-label="ماه قبل"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-left"></use></svg></button>
+        <button class="icon-btn" id="popupNext" type="button" title="ماه بعد" aria-label="ماه بعد"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-right"></use></svg></button>
       </div>
     </header>
     <section id="capturePanel" class="capture-panel hidden" role="dialog" aria-labelledby="captureTitle">
       <header class="capture-head">
         <h2 id="captureTitle">ثبت سریع</h2>
-        <button class="icon-btn" id="captureClose" type="button" title="بستن" aria-label="بستن">×</button>
+        <button class="icon-btn" id="captureClose" type="button" title="بستن" aria-label="بستن"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-close"></use></svg></button>
       </header>
       <p class="capture-hint" id="captureHint">هر چیزی را که نباید فراموش شود همین‌جا بنویس؛ مستقیم در صندوق ورودی ذخیره می‌شود.</p>
       <textarea id="captureText" class="capture-input" rows="4" maxlength="2000" aria-label="ثبت سریع" placeholder="مثلاً: فردا ساعت ۱۰ زنگ به دکتر..."></textarea>
@@ -55,15 +77,18 @@
     <section class="selected-summary" id="popupSummary" aria-live="polite"></section>
     <section class="quick-list" id="popupEvents" data-wheel-scroll aria-label="رویدادهای روز"></section>
     <section class="quick-note">
-      <label for="popupNote">یادداشت روز انتخاب‌شده</label>
+      <div class="note-foot">
+        <label for="popupNote">یادداشت روز انتخاب‌شده</label>
+        <span id="popupSaveState">ذخیره خودکار</span>
+        <button class="text-btn" id="popupClearNote" type="button">پاک کردن</button>
+      </div>
       <textarea id="popupNote" rows="2" placeholder="یادداشتی برای این روز بنویسید..."></textarea>
-      <div class="note-foot"><span id="popupSaveState">ذخیره خودکار</span><button class="text-btn" id="popupClearNote" type="button">پاک کردن</button></div>
     </section>
     <footer class="popup-foot">
       <button class="primary-btn" id="popupFull" type="button">نمای کامل</button>
       <button class="subtle-btn" id="popupCapture" type="button" title="ثبت سریع" aria-label="ثبت سریع">ثبت سریع</button>
       <button class="subtle-btn" id="popupAdd" type="button">افزودن رویداد</button>
-      <button class="subtle-btn" id="popupSettings" type="button" title="تنظیمات" aria-label="تنظیمات">⚙</button>
+      <button class="subtle-btn" id="popupSettings" type="button" title="تنظیمات" aria-label="تنظیمات"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-settings"></use></svg></button>
     </footer>
   </section>
 
@@ -81,12 +106,12 @@
         <div id="fullToday">--</div>
       </div>
       <div class="head-actions">
-        <button class="icon-btn" id="fullSearch" type="button" title="جست‌وجو" aria-label="جست‌وجو">⌕</button>
-        <button class="icon-btn" id="fullPopup" type="button" title="نمای سریع" aria-label="نمای سریع">▣</button>
-        <button class="icon-btn" id="fullMinimize" type="button" title="کوچک کردن" aria-label="کوچک کردن">–</button>
-        <button class="icon-btn" id="fullMaximize" type="button" title="بزرگ کردن" aria-label="بزرگ کردن" aria-pressed="false">□</button>
-        <button class="icon-btn" id="fullFullscreen" type="button" title="تمام‌صفحه" aria-label="تمام‌صفحه" aria-pressed="false">⛶</button>
-        <button class="icon-btn" id="fullClose" type="button" title="بازگشت به داک" aria-label="بازگشت به داک">×</button>
+        <button class="icon-btn" id="fullSearch" type="button" title="جست‌وجو" aria-label="جست‌وجو"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-search"></use></svg></button>
+        <button class="icon-btn" id="fullPopup" type="button" title="نمای سریع" aria-label="نمای سریع"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-window"></use></svg></button>
+        <button class="icon-btn" id="fullMinimize" type="button" title="کوچک کردن" aria-label="کوچک کردن"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-minimize"></use></svg></button>
+        <button class="icon-btn" id="fullMaximize" type="button" title="بزرگ کردن" aria-label="بزرگ کردن" aria-pressed="false"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-maximize"></use></svg></button>
+        <button class="icon-btn" id="fullFullscreen" type="button" title="تمام‌صفحه" aria-label="تمام‌صفحه" aria-pressed="false"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-fullscreen"></use></svg></button>
+        <button class="icon-btn" id="fullClose" type="button" title="بازگشت به داک" aria-label="بازگشت به داک" data-overlay-exit><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-close"></use></svg></button>
       </div>
     </header>
 
@@ -104,18 +129,21 @@
       <button class="tab" data-view="reports" role="tab" type="button">گزارش‌ها</button>
       <button class="tab" data-view="trades" role="tab" type="button">معاملات</button>
       <button class="tab" data-view="search" role="tab" type="button">جست‌وجو</button>
-      <div class="tabs-spacer"></div>
-      <button class="subtle-btn" id="fullAddEvent" type="button">+ رویداد</button>
-      <button class="subtle-btn" id="fullAddTask" type="button">+ وظیفه</button>
-      <button class="subtle-btn" id="fullSettings" type="button">تنظیمات</button>
     </nav>
 
     <div class="full-toolbar">
-      <button class="primary-btn" id="todayBtn" type="button">امروز</button>
-      <div class="month-nav">
-        <button class="icon-btn" id="fullPrev" type="button" title="قبلی" aria-label="قبلی">‹</button>
-        <button class="month-label" id="periodLabel" type="button" title="انتخاب تاریخ">--</button>
-        <button class="icon-btn" id="fullNext" type="button" title="بعدی" aria-label="بعدی">›</button>
+      <div class="toolbar-nav">
+        <button class="primary-btn" id="todayBtn" type="button">امروز</button>
+        <div class="month-nav">
+          <button class="icon-btn" id="fullPrev" type="button" title="قبلی" aria-label="قبلی"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-left"></use></svg></button>
+          <button class="month-label" id="periodLabel" type="button" title="انتخاب تاریخ">--</button>
+          <button class="icon-btn" id="fullNext" type="button" title="بعدی" aria-label="بعدی"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-right"></use></svg></button>
+        </div>
+      </div>
+      <div class="toolbar-actions">
+        <button class="subtle-btn" id="fullAddEvent" type="button">+ رویداد</button>
+        <button class="subtle-btn" id="fullAddTask" type="button">+ وظیفه</button>
+        <button class="subtle-btn" id="fullSettings" type="button">تنظیمات</button>
       </div>
       <div class="toolbar-right">
         <button class="subtle-btn" id="fullImport" type="button">ورود .ics</button>
@@ -126,27 +154,32 @@
     <div class="full-layout">
       <main class="calendar-stage" id="calendarStage" aria-live="polite"></main>
       <aside class="day-panel" id="dayPanel">
-        <div class="panel-kicker" id="panelKicker">روز انتخاب‌شده</div>
-        <h2 id="dayPanelTitle">--</h2>
-        <p class="muted" id="dayPanelSub">--</p>
-        <div class="holiday-list" id="holidayList"></div>
-        <div class="panel-section-title"><span id="companionClocksTitle">ساعت‌های همراه</span></div>
-        <div class="companion-clocks" id="companionClocks"></div>
-        <div class="panel-section-title"><span id="tradingSessionsTitle">جلسات معاملاتی</span></div>
-        <div class="session-list" id="sessionList"></div>
-        <div class="panel-section-title"><span id="eventsSectionTitle">رویدادها</span><button class="text-btn" id="panelAddEvent" type="button">+ افزودن</button></div>
-        <div class="event-list" id="eventList"></div>
-        <div class="panel-section-title"><span id="tasksSectionTitle">وظایف</span><button class="text-btn" id="panelAddTask" type="button">+ افزودن</button></div>
-        <div class="task-filters" id="taskFilters">
-          <select id="taskStatusFilter" class="task-filter" aria-label="فیلتر وضعیت"></select>
-          <select id="taskPriorityFilter" class="task-filter" aria-label="فیلتر اولویت"></select>
+        <div class="day-panel-body" id="dayPanelBody">
+          <div class="panel-kicker" id="panelKicker">روز انتخاب‌شده</div>
+          <h2 id="dayPanelTitle">--</h2>
+          <p class="muted" id="dayPanelSub">--</p>
+          <div class="holiday-list" id="holidayList"></div>
+          <div class="panel-section-title"><span id="eventsSectionTitle">رویدادها</span><button class="text-btn" id="panelAddEvent" type="button">+ افزودن</button></div>
+          <div class="event-list" id="eventList"></div>
+          <div class="panel-section-title"><span id="tasksSectionTitle">وظایف</span><button class="text-btn" id="panelAddTask" type="button">+ افزودن</button></div>
+          <div class="task-filters" id="taskFilters">
+            <select id="taskStatusFilter" class="task-filter" aria-label="فیلتر وضعیت"></select>
+            <select id="taskPriorityFilter" class="task-filter" aria-label="فیلتر اولویت"></select>
+          </div>
+          <div class="task-list" id="taskList"></div>
+          <div class="note-editor">
+            <div class="note-head">
+              <label for="fullNote">یادداشت روز</label>
+              <span id="fullSaveState" class="muted">ذخیره خودکار</span>
+            </div>
+            <textarea id="fullNote" placeholder="یادداشت‌ها به‌صورت خودکار ذخیره می‌شوند..."></textarea>
+          </div>
+          <div class="panel-section-title"><span id="companionClocksTitle">ساعت‌های همراه</span></div>
+          <div class="companion-clocks" id="companionClocks"></div>
+          <div class="panel-section-title"><span id="tradingSessionsTitle">جلسات معاملاتی</span></div>
+          <div class="session-list" id="sessionList"></div>
         </div>
-        <div class="task-list" id="taskList"></div>
-        <div class="note-editor">
-          <label for="fullNote">یادداشت روز</label>
-          <textarea id="fullNote" placeholder="یادداشت‌ها به‌صورت خودکار ذخیره می‌شوند..."></textarea>
-          <span id="fullSaveState" class="muted">ذخیره خودکار</span>
-        </div>
+        <div class="day-panel-fade" aria-hidden="true"></div>
       </aside>
     </div>
     <footer class="status-bar">

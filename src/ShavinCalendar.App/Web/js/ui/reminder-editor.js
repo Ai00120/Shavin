@@ -3,6 +3,7 @@
 // record carries exactly what the rows show.  The editor only builds DOM; the
 // caller owns the record and the save path.
 import { h, select, button } from './dom.js';
+import { createIcon } from './icons.js';
 import { REMINDER_MAX_COUNT, REMINDER_METHODS } from '../core/reminders.js';
 
 export const REMINDER_OPTIONS = (t) => [
@@ -55,7 +56,7 @@ export function createReminderListEditor(state, { reminders = [], id = 'reminder
         row.remove();
         refresh();
       }
-    }, '×');
+    }, [createIcon('trash')]);
     const row = h('div', {
       class: 'reminder-row',
       dataset: { method: REMINDER_METHODS.includes(reminder?.method) ? reminder.method : 'popup' }

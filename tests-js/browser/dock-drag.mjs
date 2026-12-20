@@ -202,6 +202,44 @@ await page.waitForTimeout(500);
 assert.equal(await mode(), 'popup', 'the tracker is not stuck after a swallowed pointerup');
 await toDock();
 
+// The host reports the end of a native move because it can swallow the
+// pointerup. The reply carries the gesture id, so it ends the waiting gesture
+// and a stale reply cannot reset a newer one.
+await toDock();
+box = await orbBox();
+await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+await page.mouse.down();
+await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 20, { steps: 3 });
+await page.waitForTimeout(80);
+const firstDragId = (await messages('drag')).at(-1)?.dragId;
+assert.ok(Number.isInteger(firstDragId), 'the drag message carries a gesture id');
+assert.equal(await page.evaluate(() => window.ShavinApp._dockDrag.tracking), true);
+await page.evaluate((id) => window.ShavinHost.dockDragEnded(id, true), firstDragId);
+await page.waitForTimeout(80);
+assert.equal(await page.evaluate(() => window.ShavinApp._dockDrag.tracking), false,
+  'the host completion reply ends the gesture');
+assert.equal(await page.evaluate(() => window.ShavinApp._activeDockDragId), null);
+await page.mouse.up();
+await page.waitForTimeout(80);
+assert.equal(await mode(), 'dock', 'the reply-ended drag still suppresses the synthetic click');
+
+// A stale reply for the previous gesture must not reset the current one.
+await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+await page.mouse.down();
+await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 20, { steps: 3 });
+await page.waitForTimeout(80);
+const secondDragId = (await messages('drag')).at(-1)?.dragId;
+assert.notEqual(secondDragId, firstDragId);
+await page.evaluate((id) => window.ShavinHost.dockDragEnded(id, true), firstDragId);
+await page.waitForTimeout(80);
+assert.equal(await page.evaluate(() => window.ShavinApp._dockDrag.tracking), true,
+  'a stale completion reply is ignored');
+await page.evaluate((id) => window.ShavinHost.dockDragEnded(id, true), secondDragId);
+await page.waitForTimeout(80);
+assert.equal(await page.evaluate(() => window.ShavinApp._dockDrag.tracking), false);
+await page.mouse.up();
+await page.waitForTimeout(80);
+
 // AC-3: changing the setting updates the preference and the host value.
 await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSnapDistance: 8 }));
 await page.waitForTimeout(150);

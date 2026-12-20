@@ -52,8 +52,14 @@ node tests-js/browser/popup-dismiss.mjs | tee docs/evidence/popup-dismiss.log
 DISMISS=${PIPESTATUS[0]}
 node tests-js/browser/dock-drag.mjs | tee docs/evidence/dock-drag.log
 DRAG=${PIPESTATUS[0]}
+node tests-js/browser/panel-drag.mjs | tee docs/evidence/panel-drag.log
+PANELDRAG=${PIPESTATUS[0]}
 node tests-js/browser/window-drag.mjs | tee docs/evidence/window-drag.log
 WINDOWDRAG=${PIPESTATUS[0]}
+node tests-js/browser/window-state.mjs | tee docs/evidence/window-state.log
+WINDOWSTATE=${PIPESTATUS[0]}
+node tests-js/browser/high-contrast.mjs | tee docs/evidence/high-contrast.log
+HIGHCONTRAST=${PIPESTATUS[0]}
 node tests-js/browser/quick-menu.mjs | tee docs/evidence/quick-menu.log
 QUICKMENU=${PIPESTATUS[0]}
 node tests-js/browser/now-next.mjs | tee docs/evidence/now-next.log
@@ -119,7 +125,7 @@ mkdir -p docs/screenshots
 cp -f evidence/screenshots/*.png docs/screenshots/ 2>/dev/null || true
 
 echo
-echo "JS=$JS DOTNET=$DOTNET BROWSER=$BROWSER EDIT=$EDIT HOST=$HOST HANDSHAKE=$HANDSHAKE SHUTDOWN=$SHUTDOWN PREFERENCES=$PREFERENCES DOCK=$DOCK APPEARANCE=$APPEARANCE SETTINGSPREVIEW=$SETTINGSPREVIEW PROFILES=$PROFILES HOVER=$HOVER DISMISS=$DISMISS DRAG=$DRAG WINDOWDRAG=$WINDOWDRAG QUICKMENU=$QUICKMENU NOWNEXT=$NOWNEXT DAYTIMELINE=$DAYTIMELINE CAPACITY=$CAPACITY COMPANION=$COMPANION TRADING=$TRADING INBOX=$INBOX INBOXCONVERT=$INBOXCONVERT CAPTURE=$CAPTURE REVIEW=$REVIEW ACTIVITY=$ACTIVITY TASK=$TASK TASKGRAPH=$TASKGRAPH ATTACH=$ATTACH REMINDERS=$REMINDERS REMINDERSCHEDULER=$REMINDERSCHEDULER HOLIDAYS=$HOLIDAYS FOCUS=$FOCUS ACCESSIBILITY=$ACCESSIBILITY DAYREVIEW=$DAYREVIEW TRADES=$TRADES TRADEOUTCOME=$TRADEOUTCOME RULES=$RULES TRADEREPORT=$TRADEREPORT TRADEINTERCHANGE=$TRADEINTERCHANGE SEARCH=$SEARCH REPORTS=$REPORTS ICS=$ICS BACKUPHEALTH=$BACKUPHEALTH PERFPROFILE=$PERFPROFILE"
+echo "JS=$JS DOTNET=$DOTNET BROWSER=$BROWSER EDIT=$EDIT HOST=$HOST HANDSHAKE=$HANDSHAKE SHUTDOWN=$SHUTDOWN PREFERENCES=$PREFERENCES DOCK=$DOCK APPEARANCE=$APPEARANCE SETTINGSPREVIEW=$SETTINGSPREVIEW PROFILES=$PROFILES HOVER=$HOVER DISMISS=$DISMISS DRAG=$DRAG PANELDRAG=$PANELDRAG WINDOWDRAG=$WINDOWDRAG WINDOWSTATE=$WINDOWSTATE HIGHCONTRAST=$HIGHCONTRAST QUICKMENU=$QUICKMENU NOWNEXT=$NOWNEXT DAYTIMELINE=$DAYTIMELINE CAPACITY=$CAPACITY COMPANION=$COMPANION TRADING=$TRADING INBOX=$INBOX INBOXCONVERT=$INBOXCONVERT CAPTURE=$CAPTURE REVIEW=$REVIEW ACTIVITY=$ACTIVITY TASK=$TASK TASKGRAPH=$TASKGRAPH ATTACH=$ATTACH REMINDERS=$REMINDERS REMINDERSCHEDULER=$REMINDERSCHEDULER HOLIDAYS=$HOLIDAYS FOCUS=$FOCUS ACCESSIBILITY=$ACCESSIBILITY DAYREVIEW=$DAYREVIEW TRADES=$TRADES TRADEOUTCOME=$TRADEOUTCOME RULES=$RULES TRADEREPORT=$TRADEREPORT TRADEINTERCHANGE=$TRADEINTERCHANGE SEARCH=$SEARCH REPORTS=$REPORTS ICS=$ICS BACKUPHEALTH=$BACKUPHEALTH PERFPROFILE=$PERFPROFILE"
 echo "== release gate suite evidence =="
 python3 - "$JS" "$DOTNET" "$BROWSER" "$HOST" "$(git rev-parse HEAD 2>/dev/null || true)" <<'PY'
 import json, os, re, sys
@@ -177,7 +183,7 @@ with open(os.path.join('docs', 'evidence', 'suites.json'), 'w', encoding='utf-8'
     handle.write('\n')
 print(json.dumps({key: value['status'] for key, value in report['suites'].items()}))
 PY
-if [ "$JS" -ne 0 ] || [ "$DOTNET" -ne 0 ] || [ "$BROWSER" -ne 0 ] || [ "$EDIT" -ne 0 ] || [ "$HOST" -ne 0 ] || [ "$HANDSHAKE" -ne 0 ] || [ "$SHUTDOWN" -ne 0 ] || [ "$PREFERENCES" -ne 0 ] || [ "$DOCK" -ne 0 ] || [ "$APPEARANCE" -ne 0 ] || [ "$SETTINGSPREVIEW" -ne 0 ] || [ "$PROFILES" -ne 0 ] || [ "$HOVER" -ne 0 ] || [ "$DISMISS" -ne 0 ] || [ "$DRAG" -ne 0 ] || [ "$WINDOWDRAG" -ne 0 ] || [ "$QUICKMENU" -ne 0 ] || [ "$NOWNEXT" -ne 0 ] || [ "$DAYTIMELINE" -ne 0 ] || [ "$CAPACITY" -ne 0 ] || [ "$COMPANION" -ne 0 ] || [ "$TRADING" -ne 0 ] || [ "$INBOX" -ne 0 ] || [ "$INBOXCONVERT" -ne 0 ] || [ "$CAPTURE" -ne 0 ] || [ "$REVIEW" -ne 0 ] || [ "$ACTIVITY" -ne 0 ] || [ "$TASK" -ne 0 ] || [ "$TASKGRAPH" -ne 0 ] || [ "$ATTACH" -ne 0 ] || [ "$REMINDERS" -ne 0 ] || [ "$REMINDERSCHEDULER" -ne 0 ] || [ "$HOLIDAYS" -ne 0 ] || [ "$FOCUS" -ne 0 ] || [ "$ACCESSIBILITY" -ne 0 ] || [ "$DAYREVIEW" -ne 0 ] || [ "$TRADES" -ne 0 ] || [ "$TRADEOUTCOME" -ne 0 ] || [ "$RULES" -ne 0 ] || [ "$TRADEREPORT" -ne 0 ] || [ "$TRADEINTERCHANGE" -ne 0 ] || [ "$SEARCH" -ne 0 ] || [ "$REPORTS" -ne 0 ] || [ "$ICS" -ne 0 ] || [ "$BACKUPHEALTH" -ne 0 ] || [ "$PERFPROFILE" -ne 0 ]; then
+if [ "$JS" -ne 0 ] || [ "$DOTNET" -ne 0 ] || [ "$BROWSER" -ne 0 ] || [ "$EDIT" -ne 0 ] || [ "$HOST" -ne 0 ] || [ "$HANDSHAKE" -ne 0 ] || [ "$SHUTDOWN" -ne 0 ] || [ "$PREFERENCES" -ne 0 ] || [ "$DOCK" -ne 0 ] || [ "$APPEARANCE" -ne 0 ] || [ "$SETTINGSPREVIEW" -ne 0 ] || [ "$PROFILES" -ne 0 ] || [ "$HOVER" -ne 0 ] || [ "$DISMISS" -ne 0 ] || [ "$DRAG" -ne 0 ] || [ "$PANELDRAG" -ne 0 ] || [ "$WINDOWDRAG" -ne 0 ] || [ "$WINDOWSTATE" -ne 0 ] || [ "$HIGHCONTRAST" -ne 0 ] || [ "$QUICKMENU" -ne 0 ] || [ "$NOWNEXT" -ne 0 ] || [ "$DAYTIMELINE" -ne 0 ] || [ "$CAPACITY" -ne 0 ] || [ "$COMPANION" -ne 0 ] || [ "$TRADING" -ne 0 ] || [ "$INBOX" -ne 0 ] || [ "$INBOXCONVERT" -ne 0 ] || [ "$CAPTURE" -ne 0 ] || [ "$REVIEW" -ne 0 ] || [ "$ACTIVITY" -ne 0 ] || [ "$TASK" -ne 0 ] || [ "$TASKGRAPH" -ne 0 ] || [ "$ATTACH" -ne 0 ] || [ "$REMINDERS" -ne 0 ] || [ "$REMINDERSCHEDULER" -ne 0 ] || [ "$HOLIDAYS" -ne 0 ] || [ "$FOCUS" -ne 0 ] || [ "$ACCESSIBILITY" -ne 0 ] || [ "$DAYREVIEW" -ne 0 ] || [ "$TRADES" -ne 0 ] || [ "$TRADEOUTCOME" -ne 0 ] || [ "$RULES" -ne 0 ] || [ "$TRADEREPORT" -ne 0 ] || [ "$TRADEINTERCHANGE" -ne 0 ] || [ "$SEARCH" -ne 0 ] || [ "$REPORTS" -ne 0 ] || [ "$ICS" -ne 0 ] || [ "$BACKUPHEALTH" -ne 0 ] || [ "$PERFPROFILE" -ne 0 ]; then
   echo "One or more automated suites failed."
   exit 1
 fi

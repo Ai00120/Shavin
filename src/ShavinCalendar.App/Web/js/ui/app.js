@@ -1,11 +1,15 @@
 // Application controller: state, persistence, navigation, reminders and the
 // orchestration of the three surfaces (dock, popup, full).
 import { bridge } from './bridge.js';
-import { h, byId, replace, showToast, flushPendingToasts, debounce, openModal } from './dom.js';
+import { h, byId, replace, showToast, flushPendingToasts, debounce, openModal, fitTextarea } from './dom.js';
 import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
 import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPRESS_MS } from './dock-drag.js';
+import { createPanelDrag, clampPanelBox } from './panel-drag.js';
 import { canStartWindowDrag } from './window-drag.js';
+import { normalizeWindowState } from './window-state.js';
+import { createResizeCoalescer } from './resize-coalescer.js';
 import { renderPlan } from './render-plan.js';
+import { createIcon, setIcon } from './icons.js';
 import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
 import {
   quickMenuItems, menuIndexFor, clampMenuBox, wheelStepsMonth,
@@ -110,6 +114,12 @@ import {
 } from '../core/focus.js';
 import { createReminderTray } from './reminder-actions.js';
 
+// A theme swap runs one short colour transition (duration mirrored in
+// style.css); the class is cleared a little later so the final value is never
+// cut off mid-interpolation.
+const THEME_SWITCH_MS = 180;
+const THEME_SWITCH_CLEAR_MS = THEME_SWITCH_MS + 60;
+
 export class ShavinApp {
   constructor(data) {
     this.appVersion = APP_VERSION;
@@ -166,12 +176,21 @@ export class ShavinApp {
     this._hoverReopenBlocked = false;
     this._contextMenuOpen = false;
     this._modalClosing = false;
+    this._modalClosedAt = 0;
     // A pointer press on the dock orb only becomes a native window drag after
     // the threshold is crossed; a short press stays a click.
     this._dockDrag = createDockDragTracker({
       thresholdPx: DOCK_DRAG_THRESHOLD_DEFAULT_PX,
-      onDragStart: () => this.beginDockDrag()
+      onDragStart: (detail) => this.beginDockDrag(detail)
     });
+    // The browser build has no native host to move the window, so it owns the
+    // panel box itself through the same snap/undock policy (panel-drag.js).
+    this._panelDrag = null;
+    this._previewDockBox = null;
+    // The host's completion message carries this id, so a late reply cannot
+    // reset a gesture that started after it.
+    this._dockDragSeq = 0;
+    this._activeDockDragId = null;
     this._suppressDockClickUntil = 0;
     this._dismiss = createPopupDismissMachine({
       closeDelayMs: this.prefs.hoverCloseDelayMs,
@@ -241,6 +260,11 @@ export class ShavinApp {
     // Backup health (P8-03): the host owns the snapshot; this controller only
     // keeps the last one and repaints the settings line from it.
     this._backupHealth = null;
+    // Theme motion: the swap class runs only after the first paint and only
+    // when the theme value actually changes.
+    this._appliedTheme = null;
+    this._themeMotionReady = false;
+    this._themeSwitchTimer = null;
   }
 
   async init() {
@@ -274,6 +298,8 @@ export class ShavinApp {
     this.applyPin(this.prefs.popupPinSticky ? 'sticky' : 'none');
     this.applyFocusRecovery();
     this.refresh();
+    // The first paint is done; a later theme change may animate.
+    this._themeMotionReady = true;
     this.startClock();
     this.startFocusTicker();
     this.startReminders();
@@ -375,7 +401,18 @@ export class ShavinApp {
     document.documentElement.dir = this.locale === 'fa' ? 'rtl' : 'ltr';
     document.body.dir = this.locale === 'fa' ? 'rtl' : 'ltr';
     const theme = this.prefs.theme || 'dark';
+    // Only a real theme change animates, and only after the first paint: the
+    // document the host delivers may differ from the pre-handshake default, so
+    // the startup swap must stay instant.
+    if (this._themeMotionReady && this._appliedTheme && this._appliedTheme !== theme) {
+      this.beginThemeSwitch(this._appliedTheme, theme);
+    }
+    this._appliedTheme = theme;
     document.body.dataset.theme = theme;
+    // Keep the root colour scheme in step with the page theme so native
+    // surfaces WebView2 draws outside the CSS (overlay scrollbars, select
+    // popups) pick the light palette in the light theme.
+    document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark';
     bridge.theme(theme);
     const dockSize = this.prefs.dockSize || 'medium';
     document.body.dataset.dockSize = dockSize;
@@ -388,6 +425,47 @@ export class ShavinApp {
     this.applyAppearance(theme);
     document.body.classList.toggle('show-week-numbers', Boolean(this.prefs.weekNumbers));
     document.body.classList.toggle('reduced-motion', Boolean(this.prefs.reducedMotion));
+    // Turning reduced motion on mid-swap must also drop the running class.
+    if (this.prefs.reducedMotion) this.cancelThemeSwitch();
+  }
+
+  // Theme switching is the one place a colour transition runs.  The class is
+  // added for the swap and removed afterwards, so a normal click, hover or
+  // scroll never pays for it.  Reduced motion (stored preference or the OS
+  // query) and high contrast keep the instant swap they ask for.
+  themeSwitchAnimated(previousTheme, nextTheme) {
+    if (previousTheme === 'high-contrast' || nextTheme === 'high-contrast') return false;
+    if (this.prefs.reducedMotion) return false;
+    if (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    return true;
+  }
+
+  beginThemeSwitch(previousTheme, nextTheme) {
+    if (!this.themeSwitchAnimated(previousTheme, nextTheme)) {
+      this.cancelThemeSwitch();
+      return false;
+    }
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    // Force one style recalculation with the class applied, so the browser has
+    // a "before" colour to interpolate from when the theme attribute changes
+    // in the caller's next statement.
+    void getComputedStyle(document.body).color;
+    if (this._themeSwitchTimer) clearTimeout(this._themeSwitchTimer);
+    this._themeSwitchTimer = setTimeout(() => {
+      this._themeSwitchTimer = null;
+      root.classList.remove('theme-switching');
+    }, THEME_SWITCH_CLEAR_MS);
+    return true;
+  }
+
+  cancelThemeSwitch() {
+    if (this._themeSwitchTimer) {
+      clearTimeout(this._themeSwitchTimer);
+      this._themeSwitchTimer = null;
+    }
+    document.documentElement.classList.remove('theme-switching');
   }
 
   // Appearance (P7-01).  The accent keeps its contrast floor, the font, text
@@ -819,6 +897,10 @@ export class ShavinApp {
       this.render(payload);
     } else if (type === 'window-state') {
       this.applyWindowState(payload);
+    } else if (type === 'dock-drag-end') {
+      // A native move can swallow the pointerup, so the host is the authority
+      // on when the gesture is over (and whether the window actually moved).
+      this.finishDockDrag(payload?.dragId ?? null, payload?.accepted !== false);
     }
   }
 
@@ -1095,7 +1177,7 @@ export class ShavinApp {
         ]),
         this.taskLinks(task)
       ]),
-      h('button', { type: 'button', class: 'del', style: { color: 'var(--red)' }, title: this.t('delete'), 'aria-label': this.t('delete'), onclick: () => this.deleteTask(task) }, '×')
+      h('button', { type: 'button', class: 'del', style: { color: 'var(--red)' }, title: this.t('delete'), 'aria-label': this.t('delete'), onclick: () => this.deleteTask(task) }, [createIcon('trash')])
     ]);
   }
 
@@ -1524,10 +1606,29 @@ export class ShavinApp {
     this.applyMode(document.body.dataset.mode || 'dock');
     this.paintActiveSurface();
     this.updateNotes();
+    this.updatePanelScrollAffordance();
     this.syncStaticLabels();
     this.syncCaptureLabels();
     this.applyCaptureVisibility();
     this.renderHotkeyState();
+  }
+
+  // Both note fields start compact and grow to their CSS max-height. A hidden
+  // field is skipped and fitted when its surface becomes active.
+  fitNoteFields() {
+    fitTextarea(byId('popupNote'));
+    fitTextarea(byId('fullNote'));
+  }
+
+  // The day panel body stays scrollable, but the bottom fade only appears
+  // while there is more content below the fold.
+  updatePanelScrollAffordance() {
+    const panel = byId('dayPanel');
+    const body = byId('dayPanelBody');
+    if (!panel || !body) return;
+    const scrollable = body.scrollHeight > body.clientHeight + 1;
+    panel.classList.toggle('is-scrollable', scrollable);
+    panel.classList.toggle('at-end', body.scrollTop + body.clientHeight >= body.scrollHeight - 1);
   }
 
   applyMode(mode) {
@@ -1560,10 +1661,17 @@ export class ShavinApp {
 
   // The host owns the real window flags. The page only paints the controls and
   // exposes the state on <body> so CSS can make the fullscreen surface opaque.
+  // The flags only mean something on the full surface: a late message from a
+  // previous fullscreen session must not mark the dock or popup as fullscreen.
   applyWindowState(state = {}) {
-    this._fullscreen = Boolean(state.fullscreen);
-    this._maximized = Boolean(state.maximized);
-    this._minimized = Boolean(state.minimized);
+    const next = normalizeWindowState(state, this._mode);
+    // A window-state snapshot carries the host mode as well; apply it when it
+    // differs so a lost or reordered mode message cannot leave the page on a
+    // surface the native window no longer shows.
+    if (next.mode !== this._mode) this.applyMode(next.mode);
+    this._fullscreen = next.fullscreen;
+    this._maximized = next.maximized;
+    this._minimized = next.minimized;
     document.body.dataset.fullscreen = this._fullscreen ? 'true' : 'false';
     document.body.dataset.maximized = this._maximized ? 'true' : 'false';
     this.syncWindowControls();
@@ -1571,16 +1679,19 @@ export class ShavinApp {
 
   syncWindowControls() {
     if (!this.i18n) return;
-    const set = (id, key, pressed) => {
+    const set = (id, key, pressed, icon) => {
       const el = byId(id);
       if (!el) return;
       const label = this.t(key);
       el.title = label;
       el.setAttribute('aria-label', label);
       if (pressed !== undefined) el.setAttribute('aria-pressed', String(Boolean(pressed)));
+      if (icon) setIcon(el, icon);
     };
-    set('fullFullscreen', this._fullscreen ? 'exitFullscreen' : 'enterFullscreen', this._fullscreen);
-    set('fullMaximize', this._maximized ? 'restoreWindow' : 'maximize', this._maximized);
+    set('fullFullscreen', this._fullscreen ? 'exitFullscreen' : 'enterFullscreen', this._fullscreen,
+      this._fullscreen ? 'exit-fullscreen' : 'fullscreen');
+    set('fullMaximize', this._maximized ? 'restoreWindow' : 'maximize', this._maximized,
+      this._maximized ? 'restore' : 'maximize');
     set('fullMinimize', 'minimize');
     // Fullscreen already owns the monitor; a maximize control would be a second
     // meaning for the same box, so it is disabled until fullscreen ends.
@@ -1609,8 +1720,22 @@ export class ShavinApp {
     bridge.mode('popup', { activate, source });
   }
 
-  // The host owns DragMove; the UI only decides when the gesture is a drag.
-  beginDockDrag() {
+  // One pointer position feeds both the click/drag threshold and the portable
+  // panel box, so the two cannot disagree about where the gesture is.
+  trackDockPointer(event) {
+    this._dockDrag.pointerMove({
+      x: event.clientX, y: event.clientY, pointerId: event.pointerId, buttons: event.buttons
+    });
+    if (this._panelDrag) {
+      this._panelDrag.pointerMove({
+        x: event.clientX, y: event.clientY, pointerId: 1, buttons: event.buttons
+      });
+    }
+  }
+
+  // The host owns the native move; the UI only decides when the gesture is a
+  // drag. The portable build has no host, so it moves the dock box itself.
+  beginDockDrag(detail = {}) {
     this._hoverOpen.cancel();
     // The orb travels with the pointer, so hover may only arm again after a
     // fresh approach, and the click the browser may synthesize on release must
@@ -1618,15 +1743,117 @@ export class ShavinApp {
     // the native drag can swallow the pointerup that would otherwise report it.
     this._hoverReopenBlocked = true;
     this._suppressDockClickUntil = Date.now() + DOCK_CLICK_SUPPRESS_MS;
-    bridge.drag();
+    const dragId = ++this._dockDragSeq;
+    this._activeDockDragId = dragId;
+    if (bridge.isHost) bridge.drag(dragId);
+    else this.beginPreviewDockDrag(detail);
   }
 
   // The gesture ended: refresh the click window (a native drag can outlast the
   // one set at drag start) and keep hover blocked until a fresh approach.
   afterDockGesture({ drag = false } = {}) {
+    this.finishPreviewDockDrag({ drag });
     if (!drag) return;
+    this._activeDockDragId = null;
     this._hoverReopenBlocked = true;
     this._suppressDockClickUntil = Date.now() + DOCK_CLICK_SUPPRESS_MS;
+  }
+
+  // The host reports the end of a native move because it can swallow the
+  // pointerup that would otherwise end the gesture. The tracker is always
+  // released here, so the next press starts from a clean state. A reply for an
+  // older gesture is ignored: the id only matches the one still waiting.
+  finishDockDrag(dragId = null, accepted = true) {
+    if (dragId !== null && dragId !== this._activeDockDragId) return;
+    const wasDragging = this._dockDrag.dragging;
+    this._dockDrag.reset();
+    this.finishPreviewDockDrag({ drag: wasDragging && accepted });
+    if (wasDragging) this.afterDockGesture({ drag: true });
+    this._activeDockDragId = null;
+  }
+
+  // ---------- portable dock panel (browser build only) ----------
+  previewWorkArea() {
+    const width = window.innerWidth || document.documentElement?.clientWidth || 0;
+    const height = window.innerHeight || document.documentElement?.clientHeight || 0;
+    return { left: 0, top: 0, right: width, bottom: height };
+  }
+
+  // The browser viewport is the whole page, so the dock gets its own
+  // window-sized box around the orb; the orb and its badge then travel together
+  // exactly like the native dock window.
+  beginPreviewDockDrag({ x, y, originX, originY } = {}) {
+    const view = byId('dockView');
+    const orb = byId('dockBtn');
+    if (!view || !orb) return;
+    const rect = orb.getBoundingClientRect();
+    const width = orb.offsetWidth || rect.width;
+    const height = orb.offsetHeight || rect.height;
+    // The resting box is the drag origin: the orb carries a hover lift, so
+    // measuring it again would start every later gesture a few pixels off.
+    // Only the first gesture (or a dock-size change) measures the layout box.
+    const resting = this._previewDockBox;
+    const box = resting && Math.abs(resting.width - width) <= 1 && Math.abs(resting.height - height) <= 1
+      ? resting
+      : {
+        left: rect.left + ((rect.width - width) / 2),
+        top: rect.top + ((rect.height - height) / 2),
+        width,
+        height
+      };
+    this._previewDockBox = box;
+    view.style.position = 'fixed';
+    view.style.inset = 'auto';
+    this.applyPreviewDockBox(box);
+    this._panelDrag = createPanelDrag({
+      box,
+      workAreas: [this.previewWorkArea()],
+      snapDistance: this.prefs.dockSnapDistance,
+      thresholdPx: 1,
+      onMove: (next) => this.applyPreviewDockBox(next),
+      onDrop: (result) => {
+        this._previewDockBox = result.box;
+        this.applyPreviewDockBox(result.box);
+      },
+      onCancel: (restored) => {
+        this._previewDockBox = restored;
+        this.applyPreviewDockBox(restored);
+      }
+    });
+    this._panelDrag.pointerDown({
+      x: Number.isFinite(originX) ? originX : x,
+      y: Number.isFinite(originY) ? originY : y,
+      pointerId: 1
+    });
+    this._panelDrag.pointerMove({ x, y, pointerId: 1, buttons: 1 });
+  }
+
+  applyPreviewDockBox(box) {
+    const view = byId('dockView');
+    if (!view || !box) return;
+    view.style.left = `${Math.round(box.left)}px`;
+    view.style.top = `${Math.round(box.top)}px`;
+    view.style.width = `${Math.round(box.width)}px`;
+    view.style.height = `${Math.round(box.height)}px`;
+  }
+
+  finishPreviewDockDrag({ drag = false } = {}) {
+    if (!this._panelDrag) return;
+    if (drag) this._panelDrag.pointerUp({ pointerId: 1 });
+    else this._panelDrag.pointerCancel();
+    this._panelDrag = null;
+  }
+
+  // A viewport change must not leave the preview dock outside the page.
+  clampPreviewDock() {
+    if (!this._previewDockBox) return;
+    const area = this.previewWorkArea();
+    // A resize in the middle of a gesture must clamp the drop against the new
+    // viewport, not the box that was captured when the press started.
+    this._panelDrag?.setWorkAreas([area]);
+    const box = clampPanelBox(this._previewDockBox, area);
+    this._previewDockBox = box;
+    this.applyPreviewDockBox(box);
   }
 
   // ---------- popup dismiss (DCK-03/DCK-04) ----------
@@ -1789,7 +2016,7 @@ export class ShavinApp {
       dataset: { action: item.id },
       onclick: () => this.activateQuickMenuItem(item.id)
     }, [
-      h('span', { class: 'quick-menu-icon', 'aria-hidden': 'true' }, item.icon),
+      h('span', { class: 'quick-menu-icon', 'aria-hidden': 'true' }, [createIcon(item.icon)]),
       h('span', { class: 'quick-menu-label' }, item.label)
     ])));
   }
@@ -1863,6 +2090,10 @@ export class ShavinApp {
   render(mode) {
     this.applyMode(mode ?? document.body.dataset.mode ?? 'dock');
     this.paintActiveSurface();
+    // A mode change is also a resize of the one native window, so the note
+    // fields and the panel fade follow the new box.
+    this.fitNoteFields();
+    this.updatePanelScrollAffordance();
   }
 
   // Body-level state every mode depends on: the focus ring is a body attribute
@@ -3891,6 +4122,7 @@ export class ShavinApp {
     ])));
     const note = byId('popupNote');
     if (note && document.activeElement !== note) note.value = this.getNote(this.selectedISO);
+    fitTextarea(note);
   }
 
   monthGridFor(iso, weeks) {
@@ -4049,9 +4281,9 @@ export class ShavinApp {
         ])
       ]),
       h('div', { class: 'event-actions' }, [
-        h('button', { type: 'button', title: this.t('edit'), 'aria-label': this.t('edit'), onclick: () => this.openEvent(item.event, item.occurrence) }, '✎'),
-        h('button', { type: 'button', title: this.t('duplicate'), 'aria-label': this.t('duplicate'), onclick: () => this.duplicateEvent(item.event) }, '⧉'),
-        h('button', { type: 'button', class: 'del', title: this.t('delete'), 'aria-label': this.t('delete'), onclick: () => this.confirmDeleteEvent(item.event, item.occurrence, Boolean(item.event.recurrence)) }, '×')
+        h('button', { type: 'button', title: this.t('edit'), 'aria-label': this.t('edit'), onclick: () => this.openEvent(item.event, item.occurrence) }, [createIcon('edit')]),
+        h('button', { type: 'button', title: this.t('duplicate'), 'aria-label': this.t('duplicate'), onclick: () => this.duplicateEvent(item.event) }, [createIcon('duplicate')]),
+        h('button', { type: 'button', class: 'del', title: this.t('delete'), 'aria-label': this.t('delete'), onclick: () => this.confirmDeleteEvent(item.event, item.occurrence, Boolean(item.event.recurrence)) }, [createIcon('trash')])
       ])
     ])) : [h('div', { class: 'muted' }, this.t('noEvents'))]);
     this.syncTaskFilters();
@@ -4061,6 +4293,7 @@ export class ShavinApp {
       : [h('div', { class: 'muted' }, info.tasks.length ? this.t('taskFilterEmpty') : this.t('noTasks'))]);
     const note = byId('fullNote');
     if (note && document.activeElement !== note) note.value = this.getNote(this.selectedISO);
+    fitTextarea(note);
   }
 
   updateNotes() {
@@ -4076,6 +4309,7 @@ export class ShavinApp {
       const el = byId(id);
       if (el) el.textContent = this.t('autoSave');
     }
+    this.fitNoteFields();
   }
 
   // ---------- clocks and reminders ----------
@@ -4444,7 +4678,39 @@ export class ShavinApp {
     });
     const dockOrb = byId('dockBtn');
     if (dockOrb) {
-      // A native DragMove owns the mouse until it ends and can swallow the
+      let windowDragBound = false;
+      // A refused setPointerCapture (or a capture the window move drops) must
+      // not end the gesture, so the window keeps receiving the move and the
+      // release until the tracker reports the end.
+      const onWindowPointerMove = (event) => {
+        if (!this._dockDrag.tracking) return;
+        if (dockOrb.contains(event.target)) return;
+        if (endDockGesture(event)) return;
+        this.trackDockPointer(event);
+      };
+      const onWindowPointerEnd = (event) => {
+        if (!this._dockDrag.tracking) return;
+        endDockGesture(event);
+      };
+      const onWindowPointerCancel = () => {
+        if (!this._dockDrag.tracking) return;
+        cancelDockGesture();
+      };
+      const bindWindowDragFallback = () => {
+        if (windowDragBound) return;
+        windowDragBound = true;
+        window.addEventListener('pointermove', onWindowPointerMove, true);
+        window.addEventListener('pointerup', onWindowPointerEnd, true);
+        window.addEventListener('pointercancel', onWindowPointerCancel, true);
+      };
+      const unbindWindowDragFallback = () => {
+        if (!windowDragBound) return;
+        windowDragBound = false;
+        window.removeEventListener('pointermove', onWindowPointerMove, true);
+        window.removeEventListener('pointerup', onWindowPointerEnd, true);
+        window.removeEventListener('pointercancel', onWindowPointerCancel, true);
+      };
+      // A native drag owns the mouse until it ends and can swallow the
       // pointerup, so the gesture is also ended by a boundary event or a move
       // that arrives with no button pressed.
       const endDockGesture = (event) => {
@@ -4454,21 +4720,35 @@ export class ShavinApp {
         // A boundary event can carry no id or another pointer's; the gesture
         // still ends so the tracker cannot stay armed and block hover forever.
         if (this._dockDrag.tracking) this._dockDrag.reset();
+        unbindWindowDragFallback();
         this.afterDockGesture(result);
         return true;
       };
       const cancelDockGesture = () => {
+        unbindWindowDragFallback();
         if (!this._dockDrag.tracking) return;
-        this.afterDockGesture({ drag: this._dockDrag.pointerCancel(), tap: false });
+        const wasDragging = this._dockDrag.dragging;
+        // A cancel restores the portable panel instead of dropping it at the
+        // point where the capture was lost.
+        this.finishPreviewDockDrag({ drag: false });
+        this._dockDrag.pointerCancel();
+        this.afterDockGesture({ drag: wasDragging, tap: false });
       };
       dockOrb.addEventListener('pointerdown', (event) => {
         if (this._mode !== 'dock' || event.button !== 0 || event.isPrimary === false) return;
-        // A new press is a new gesture; it may legitimately be a click.
+        // The orb is a button; a press that becomes a drag must not start a
+        // text selection or the browser's own drag.
+        event.preventDefault();
+        // A new press is a new gesture; it may legitimately be a click. A
+        // previous gesture whose pointerup was swallowed settles where it
+        // stopped instead of rewinding to its start.
         this._suppressDockClickUntil = 0;
         this._hoverOpen.cancel();
+        this.finishPreviewDockDrag({ drag: true });
         // Without capture a move that leaves the orb before the threshold is
         // delivered to whatever is under the cursor, so a fast drag is lost.
         try { dockOrb.setPointerCapture(event.pointerId); } catch { /* capture is best effort */ }
+        bindWindowDragFallback();
         this._dockDrag.pointerDown({
           x: event.clientX, y: event.clientY, pointerId: event.pointerId,
           button: event.button, primary: event.isPrimary
@@ -4476,13 +4756,15 @@ export class ShavinApp {
       });
       dockOrb.addEventListener('pointermove', (event) => {
         if (endDockGesture(event)) return;
-        this._dockDrag.pointerMove({
-          x: event.clientX, y: event.clientY, pointerId: event.pointerId, buttons: event.buttons
-        });
+        this.trackDockPointer(event);
       });
       dockOrb.addEventListener('pointerup', endDockGesture);
       dockOrb.addEventListener('pointercancel', cancelDockGesture);
-      dockOrb.addEventListener('lostpointercapture', cancelDockGesture);
+      dockOrb.addEventListener('lostpointercapture', () => {
+        // Capture is also released implicitly after a plain click; only a drag
+        // that lost it needs the gesture cancelled, so a tap still clicks.
+        if (this._dockDrag.dragging) cancelDockGesture();
+      });
       dockOrb.addEventListener('dragstart', (event) => event.preventDefault());
       dockOrb.addEventListener('pointerenter', (event) => {
         // After a hover-close the pointer can still be on the orb; a fresh
@@ -4493,12 +4775,17 @@ export class ShavinApp {
         this._hoverOpen.enter({ enabled: hoverOpenAllowed(this.hoverGate()) });
       });
       dockOrb.addEventListener('pointerleave', (event) => {
-        // A drag moves the orb with the pointer; leaving it is not a fresh
-        // approach and must not lift the reopen block.
-        if (endDockGesture(event)) return;
+        // A leave is the fresh-approach boundary even when it also ends a
+        // gesture whose pointerup a native drag swallowed. While the button is
+        // still down the orb travels with the pointer, so it is not an approach.
+        endDockGesture(event);
+        if (event && (event.buttons & 1) === 1) return;
         this._hoverReopenBlocked = false;
         this._hoverOpen.leave();
       });
+      if (!bridge.isHost) {
+        window.addEventListener('resize', () => this.clampPreviewDock());
+      }
     }
 
     // Crossing the dock -> popup gap: entering the popup cancels the grace
@@ -4508,7 +4795,10 @@ export class ShavinApp {
     const popupView = byId('popupView');
     if (popupView) {
       const enterPopup = () => {
-        if (this._modalClosing) return;
+        // Detaching a dialog can deliver a late boundary event for the surface
+        // underneath even after the frame that removed it, so a modal close
+        // keeps the guard for a short settle window.
+        if (this._modalClosing || performance.now() - this._modalClosedAt < 250) return;
         this._dismiss.enter();
       };
       popupView.addEventListener('pointerenter', enterPopup);
@@ -4571,6 +4861,7 @@ export class ShavinApp {
     // for the surface underneath; ignore them until the frame settles.
     document.addEventListener('shavin:modal-closing', () => { this._modalClosing = true; });
     document.addEventListener('shavin:modal-closed', () => {
+      this._modalClosedAt = performance.now();
       requestAnimationFrame(() => {
         this._modalClosing = false;
         this.syncDismissSuppression();
@@ -4609,7 +4900,7 @@ export class ShavinApp {
         }
       });
     }
-    click('popupClearNote', () => { byId('popupNote').value = ''; this.setNote(this.selectedISO, ''); this.renderPopupSummaryOnly(); });
+    click('popupClearNote', () => { byId('popupNote').value = ''; fitTextarea(byId('popupNote')); this.setNote(this.selectedISO, ''); this.renderPopupSummaryOnly(); });
     click('fullClose', () => bridge.close());
     click('fullPopup', () => this.openPopup());
     click('fullFullscreen', () => bridge.fullscreen(!this._fullscreen));
@@ -4653,9 +4944,11 @@ export class ShavinApp {
       });
     }
     const popupNote = byId('popupNote');
-    if (popupNote) popupNote.addEventListener('input', () => this._noteDebounced(this.selectedISO, popupNote.value));
+    if (popupNote) popupNote.addEventListener('input', () => { fitTextarea(popupNote); this._noteDebounced(this.selectedISO, popupNote.value); });
     const fullNote = byId('fullNote');
-    if (fullNote) fullNote.addEventListener('input', () => this._noteDebounced(this.selectedISO, fullNote.value));
+    if (fullNote) fullNote.addEventListener('input', () => { fitTextarea(fullNote); this._noteDebounced(this.selectedISO, fullNote.value); });
+    const dayPanelBody = byId('dayPanelBody');
+    if (dayPanelBody) dayPanelBody.addEventListener('scroll', () => this.updatePanelScrollAffordance(), { passive: true });
     // The task filters only change what the day list shows; they never touch
     // the document, so no save is scheduled.
     for (const [id, key] of [['taskStatusFilter', 'status'], ['taskPriorityFilter', 'priority']]) {
@@ -4735,6 +5028,14 @@ export class ShavinApp {
     window.addEventListener('online', () => {});
     // The host resizes the one native window between the dock, popup and full
     // boxes, so a resize is also the moment a queued notice becomes readable.
-    window.addEventListener('resize', () => this.flushDeferredOverlays());
+    // The note fields and the panel fade follow the new box. A live resize
+    // raises far more events than frames, so the layout reads are coalesced to
+    // one run per animation frame instead of one forced reflow per event.
+    const onResize = createResizeCoalescer(() => {
+      this.flushDeferredOverlays();
+      this.fitNoteFields();
+      this.updatePanelScrollAffordance();
+    });
+    window.addEventListener('resize', onResize);
   }
 }
