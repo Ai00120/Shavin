@@ -208,7 +208,7 @@ dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj \
 
 - `node --test tests-js/render-plan.test.js` — ۶ تست: تنها یک سطح در هر حالت، fallback حالت ناشناخته، خالص بودن ماژول، و اینکه `refresh()`/`render()` نمی‌توانند به مسیر «هر سه سطح» برگردند.
 - `node tests-js/browser/perf-profile.mjs` (Chromium): شمارش render در سه حالت، دست‌نخورده ماندن درخت پنهان، تازگی popup/full در لحظه‌ی فعال شدن، و زنده ماندن حلقه‌ی فوکوس در حالت پنهان.
-- `dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj --filter Saving_a_large_document_stays_inside_the_documented_budget` — بودجه‌ی ذخیره‌ی ۲ و ۵ مگابایت روی `DataFileStore` واقعی (۳۵۸ تست Core، همه پاس).
+- `dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj --filter Saving_a_large_document_stays_inside_the_documented_budget` — بودجه‌ی ذخیره‌ی ۲ و ۵ مگابایت روی `DataFileStore` واقعی (تست فیلترشده پاس می‌شود؛ تعداد کل تست‌های Core در CI گزارش می‌شود).
 - اعداد خام: `docs/evidence/perf-baseline.json` و `docs/evidence/perf-after.json`.
 
 ## تست‌نشده

@@ -11,7 +11,7 @@
 | اجرای WPF/WebView2 | **انجام نشده** |
 | اجرای Setup/Uninstall | **انجام نشده** |
 | Authenticode | **انجام نشده** |
-| Windows CI | workflow موجود؛ در این محیط اجرا نشده |
+| Windows CI | GitHub Actions `windows-latest`؛ build و تست خودکار سبز (run `51396768610`)؛ Runtime ویندوز اجرا نشده |
 
 ## چه چیزی ساخته شد
 
@@ -37,7 +37,7 @@
 5. تأیید داده migration با فایل واقعی v2.
 6. تأیید iCalendar با fixtureهای خارجی.
 7. امضای Authenticode با certificate واقعی.
-8. اجرای Windows CI و ثبت artifact/log.
+8. تأیید Runtime و نصب‌کننده روی Windows؛ jobهای build/تست خودکار CI سبز هستند (run `51396768610`) اما WPF/WebView2 و Setup را اجرا نمی‌کنند.
 
 ## دروازه‌های ماشین‌خوان (P8-08)
 

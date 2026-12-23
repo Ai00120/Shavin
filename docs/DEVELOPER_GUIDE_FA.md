@@ -148,12 +148,12 @@ makensis installer/ShavinCalendar.nsi
 
 | Tier | فایل | تریگر | کار |
 |---|---|---|---|
-| A — اعتبارسنجی PR | `.github/workflows/pr-validation.yml` | `pull_request` | restore یک‌بار، build با `--no-restore`، تست .NET با `--no-restore`، تست واحد JS، بررسی syntax JS |
+| A — اعتبارسنجی PR | `.github/workflows/pr-validation.yml` | `pull_request` | job `build` روی `windows-latest`: restore یک‌بار، build با `--no-restore`، تست .NET با `--no-restore`، تست واحد JS، بررسی syntax JS؛ job `browser` روی `ubuntu-24.04`: سوئیت‌های Chromium |
 | B — پس از merge | — | `push` به `main` | هیچ اجرای دوباره‌ای ندارد؛ پوشش کامل به Tier C سپرده شده است |
-| C — شبانه/انتشار | `.github/workflows/nightly-validation.yml`، `.github/workflows/release-windows.yml` | `schedule`، `workflow_dispatch`، تگ `v*` | npm ci، Playwright Chromium، تست‌های browser/host-bridge/handshake، publish، NSIS، installer، Portable ZIP، manifest، artifacts |
+| C — شبانه/انتشار | `.github/workflows/nightly-validation.yml`، `.github/workflows/release-windows.yml` | `schedule`، `workflow_dispatch`، تگ `v*` | npm ci، Playwright Chromium، همه‌ی سوئیت‌های Chromium (`node scripts/run-browser-suites.mjs`، شامل browser/host-bridge/handshake)، publish، NSIS، installer، Portable ZIP، manifest، artifacts |
 
 - نام job در Tier A همان `build` است تا status check اجباری branch protection بدون تغییر بماند.
-- دانلود Chromium، نصب NSIS، publish و ساخت installer/ZIP فقط در Tier C اجرا می‌شود.
+- در Tier A، job `browser` فقط Chromium را نصب می‌کند؛ publish، NSIS و ساخت installer/ZIP فقط در Tier C اجرا می‌شود.
 - Tier C برای انتشار، همان مجموعه Tier C شبانه را به‌صورت `workflow_call` اجرا می‌کند و سپس بسته‌بندی می‌کند.
 
-این workflowها در محیط Linux اجرا نشده‌اند؛ فقط دستورهای Tier A (restore/build/test/JS) به‌صورت محلی روی Linux اجرا شده‌اند. برای تأیید نهایی باید روی GitHub Actions ویندوزی اجرا شوند.
+این workflowها روی GitHub Actions اجرا می‌شوند: آخرین اجرای PR (run `51396768610`، ۲۰۲۶-۱۲-۲۳، commit `6d757566`) job `build` را روی `windows-latest` و job `browser` را روی `ubuntu-24.04` سبز گذراند. در محیط محلی Linux فقط Tier A (restore/build/test/JS) اجرا شده است. هیچ‌کدام از این اجراها WPF/WebView2، Tray، Startup یا نصب‌کننده را اجرا نمی‌کند؛ آن تأیید به `WINDOWS_VALIDATION_CHECKLIST_FA.md` روی Windows واقعی نیاز دارد.

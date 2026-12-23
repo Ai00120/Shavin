@@ -110,15 +110,18 @@
 
 | مورد | نتیجه | شاهد |
 |---|---|---|
-| تست واحد موتور تقویم (JavaScript) | **۶۹ / ۶۹ موفق** | `docs/evidence/js-tests.log` |
-| تست واحد Core دات‌نت | **۲۳ / ۲۳ موفق** | `docs/evidence/dotnet-tests.log` |
-| تست رابط در Chromium (Playwright) | **موفق؛ ۱۲ اسکرین‌شات** | `docs/evidence/browser-integration.log` و `docs/screenshots/` |
-| تست پروتکل پل JS↔Host با Mock | **موفق** | `docs/evidence/host-bridge.log` |
+| تست واحد موتور تقویم (JavaScript) | **۱۰۳۷ تست: ۱۰۳۶ موفق، ۱ اسکیپ، ۰ ناموفق** | `node --test tests-js/*.test.js`؛ CI run `51396768610` |
+| تست واحد Core دات‌نت | **۴۲۱ / ۴۲۱ موفق** | `dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj`؛ CI run `51396768610` |
+| سوئیت‌های رابط در Chromium (Playwright) | **۵۷ / ۵۷ سوئیت موفق؛ ۰ ناموفق** | `node scripts/run-browser-suites.mjs`؛ CI run `51396768610` و `docs/screenshots/` |
+| بررسی سینتکس JavaScript | **۱۳۰ فایل، موفق** | `npm run check`؛ CI run `51396768610` |
+| تست پروتکل پل JS↔Host با Mock | **موفق (در مجموعه‌ی Chromium)** | `tests-js/browser/host-bridge.mjs` |
 | Build و Publish ویندوز x64 self-contained | **موفق (cross-compile)** | `docs/evidence/publish.log` |
 | ساخت نصب‌کننده NSIS | **موفق (cross-build)** | `docs/evidence/installer-build.log` |
 | اجرای واقعی WPF/WebView2 روی Windows | **تأیید تیم: انجام نشده؛ گزارش کاربر: اجرا شده** | نیازمند `WINDOWS_VALIDATION_CHECKLIST_FA.md` |
 | اجرای واقعی Setup/Uninstall روی Windows | **تأیید تیم: انجام نشده؛ گزارش کاربر: نصب موفق** | نیازمند چک‌لیست ویندوز |
 | امضای Authenticode | **انجام نشده؛ گواهی موجود نیست** | `SIGNING_FA.md` |
+
+> اعداد بالا از CI run [`51396768610`](https://github.com/Ai00120/Shavin/actions/runs/51396768610) روی commit `6d757566` (merge در `b59ffa9`، ۲۰۲۶-۱۲-۲۳) هستند. job `build` روی `windows-latest` و job `browser` روی `ubuntu-24.04` اجرا شد. شمارش تست با افزودن تست تغییر می‌کند؛ CI مرجع است. لاگ‌های `docs/evidence/*.log` خروجی تاریخی ۲۰۲۶-۱۲-۱۳ هستند و شمارش فعلی نیستند. موفقیت این مجموعه‌ها اجرای واقعی WPF/WebView2 یا نصب‌کننده روی Windows را تأیید نمی‌کند.
 
 > نتیجه: این بسته یک **پیش‌نمایش قابل نصب و قابل بررسی** است، نه یک انتشار Stable. نصب موفق گزارش‌شده توسط کاربر، شاهد میدانی ارزشمندی است اما جایگزین تأیید کامل تیم روی Windows نمی‌شود. خروجی EXE و Setup واقعی ساخته شده‌اند و فایل‌هایشان با SHA-256 قابل بررسی است، اما اجرای آن‌ها باید روی یک ماشین/CI ویندوزی طبق چک‌لیست انجام شود.
 
