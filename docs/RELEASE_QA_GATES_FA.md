@@ -5,6 +5,8 @@
 > تاریخ اجرا: ۲۰۲۶-۱۲-۱۸ · commit مبنا: `a561818` · محیط: Linux x86_64 (بدون Windows، بدون .NET SDK، بدون گواهی امضا)
 > گزارش ماشین‌خوان: `docs/evidence/release-gate.json` (تولیدی، gitignore شده، در CI به‌عنوان artifact بارگذاری می‌شود)
 
+> **به‌روزرسانی شواهد خودکار (۲۰۲۶-۱۲-۲۳):** جدول‌ها و اعداد تاریخ‌دار پایین snapshot اجرای ۲۰۲۶-۱۲-۱۸ روی `a561818` هستند و بازنویسی نشده‌اند. آخرین اجرای CI روی کد `main` (`b59ffa9`، از PR #72 با head `6d757566`، run [`51396768610`](https://github.com/Ai00120/Shavin/actions/runs/51396768610)): job `build` روی `windows-latest` — .NET ۴۲۱/۴۲۱، JS ۱۰۳۷ (۱۰۳۶ pass، ۱ skip، ۰ fail)، syntax ۱۳۰ فایل؛ job `browser` روی `ubuntu-24.04` — ۵۷/۵۷ سوئیت. این‌ها build و تست خودکارند، نه اجرای WPF/WebView2 یا installer؛ دروازه‌های `windows-runtime`، `windows-installer`، `windows-accessibility`، `windows-backup-restore` و `windows-performance` همچنان `not-run` هستند.
+
 این سند «منبع حقیقت» وضعیت انتشار است. هر ادعای وضعیت باید به یک دروازه در
 `src/ShavinCalendar.App/Web/js/core/release-gate.js` و یک شاهد قابل مشاهده نگاشت شود.
 هیچ دروازه‌ای بدون شاهد `pass` نمی‌شود و هیچ برچسبی به‌صورت دستی بالاتر از نتیجه‌ی
@@ -44,7 +46,8 @@ P8-08 فقط یک کار دارد: اجرای همه‌ی دروازه‌های 
 | Windows runtime (WPF/WebView2) | — | **NOT RUN** | `docs/evidence/windows/README_FA.md` |
 | Windows installer | `installer/tests/Invoke-InstallerScenarios.ps1` | **NOT RUN** | `docs/INSTALLER_LIFECYCLE_FA.md` |
 | Authenticode | — | **NOT RUN** — گواهی موجود نیست | `docs/SIGNING_FA.md` |
-| CI ویندوزی (`pr-validation`، job `build`) | GitHub Actions، `windows-latest` | success — .NET ۳۵۸ pass / ۰ fail، JS ۸۸۰ تست (۸۷۹ pass، ۱ skip، ۰ fail)، syntax OK | run `50231787047` |
+| CI ویندوزی (snapshot ۲۰۲۶-۱۲-۱۸، `pr-validation` job `build`) | GitHub Actions، `windows-latest` | success — .NET ۳۵۸ pass / ۰ fail، JS ۸۸۰ تست (۸۷۹ pass، ۱ skip، ۰ fail)، syntax OK | run `50231787047` |
+| CI ویندوزی (آخرین اجرا ۲۰۲۶-۱۲-۲۳، `pr-validation`) | GitHub Actions، job `build` روی `windows-latest`؛ job `browser` روی `ubuntu-24.04` | success — .NET ۴۲۱/۴۲۱، JS ۱۰۳۷ تست (۱۰۳۶ pass، ۱ skip، ۰ fail)، syntax ۱۳۰ فایل، browser ۵۷/۵۷ سوئیت | run `51396768610` |
 
 > CI ویندوزی فقط build و تست خودکار است، نه اجرای WPF/WebView2. بنابراین دروازه‌های
 > `windows-runtime`، `windows-installer`، `windows-accessibility`،
@@ -172,9 +175,10 @@ node scripts/release-gate.mjs --strict   # چک بسته‌بندی: artifact گ
    است؛ این محدودیت صریحاً ثبت می‌شود تا به‌اشتباه «pass» خوانده نشود.
 5. **لاگ‌های تعهدشده‌ی `docs/evidence/*.log`** مربوط به اجرای ۲۰۲۶-۱۲-۱۳ هستند و
    تعداد تست آن‌ها با suite فعلی نمی‌خواند (مثلاً `js-tests.log` عدد ۵۶۰ را نشان
-   می‌دهد در حالی که suite فعلی ۸۸۰ تست دارد). این سند به آن‌ها به‌عنوان شاهد اجرای
-   جاری استناد نمی‌کند؛ شاهد جاری خروجی همین PR و `docs/evidence/suites.json` است
-   که در هر commit دوباره تولید می‌شود.
+   می‌دهد در حالی که suite در snapshot ۲۰۲۶-۱۲-۱۸ عدد ۸۸۰ تست داشت و در اجرای
+   ۲۰۲۶-۱۲-۲۳ عدد ۱۰۳۷ است). این سند به آن‌ها به‌عنوان شاهد اجرای
+   جاری استناد نمی‌کند؛ شاهد جاری خروجی CI همان commit است و
+   `docs/evidence/suites.json` است که در هر commit دوباره تولید می‌شود.
 
 ---
 
