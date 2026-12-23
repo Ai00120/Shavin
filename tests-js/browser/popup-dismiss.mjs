@@ -14,6 +14,8 @@ const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
 fs.mkdirSync(OUT, { recursive: true });
 const CLOSE_DELAY = 300;
+// Mirrors DOCK_HOVER_CROSSING_MIN_MS; the host region replaces it on Windows.
+const CROSSING = 1500;
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
@@ -33,12 +35,27 @@ const dismiss = () => page.evaluate(() => ({
   pinned: window.ShavinApp._dismiss.pinned,
   pointerInside: window.ShavinApp._dismiss.pointerInside,
   suppressed: window.ShavinApp._dismiss.suppressed,
+  region: window.ShavinApp._dismiss.region,
+  hostTracked: window.ShavinApp._dismiss.hostTracked,
+  deadlineMs: window.ShavinApp._dismiss.deadlineMs,
   reopenBlocked: window.ShavinApp._hoverReopenBlocked
 }));
 const pinAttribute = () => page.getAttribute('#popupPin', 'data-pin');
 const leavePopup = () => page.evaluate(() => document.getElementById('popupView').dispatchEvent(new PointerEvent('pointerleave')));
 const enterPopup = () => page.evaluate(() => document.getElementById('popupView').dispatchEvent(new PointerEvent('pointerenter')));
 const clickId = (id) => page.evaluate((target) => document.getElementById(target).click(), id);
+// UX-DOCK-01: the host reports dock/crossing/popup/outside while a hover popup
+// is open. The browser build has no native cursor, so the sample is delivered
+// through the same bridge event the host uses.
+const sendRegion = (region, seq) =>
+  page.evaluate((payload) => window.ShavinApp.onBridgeEvent('hover-pointer-region', payload), { region, seq });
+const forceHoverSession = () => page.evaluate(() => {
+  const machine = window.ShavinApp._dismiss;
+  machine.closed();
+  machine.setPin('none');
+  machine.setSuppressed(false);
+  return machine.opened({ source: 'hover' });
+});
 const hoverOrb = async () => {
   const box = await page.locator('#dockBtn').boundingBox();
   assert.ok(box, 'the dock orb must be laid out');
@@ -202,6 +219,89 @@ assert.equal(await mode(), 'popup', 'the context menu blocks the hover close');
 await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
 await page.waitForTimeout(CLOSE_DELAY + 250);
 assert.equal(await mode(), 'dock', 'the next interaction resumes the close');
+
+// UX-DOCK-01: the Windows host samples the real cursor and reports the region
+// while a hover-opened popup is crossing the desktop gap. A safe region (dock,
+// corridor, popup) removes the layout budget; only "outside" arms the user's
+// close delay. The browser build receives the same samples through the bridge.
+await clickId('dockBtn');
+await page.waitForTimeout(150);
+assert.equal(await mode(), 'popup');
+await forceHoverSession();
+assert.equal((await dismiss()).pending, true, 'the layout crossing budget is the fallback');
+await sendRegion('dock', 1);
+let state = await dismiss();
+assert.equal(state.region, 'dock');
+assert.equal(state.hostTracked, true);
+assert.equal(state.pending, false, 'a pointer on the dock arms no close');
+await page.waitForTimeout(CROSSING + 250);
+assert.equal(await mode(), 'popup', 'the popup stays open while the pointer rests on the dock');
+
+await sendRegion('crossing', 2);
+assert.equal((await dismiss()).pending, false, 'the gap between the two boxes is a safe region');
+await sendRegion('outside', 3);
+state = await dismiss();
+assert.equal(state.pending, true, 'a real leave arms the close');
+assert.equal(state.deadlineMs, CLOSE_DELAY, 'the user delay owns the leave, not the crossing budget');
+await sendRegion('popup', 4);
+state = await dismiss();
+assert.equal(state.pending, false, 'arriving in the popup cancels the deadline');
+assert.equal(state.pointerInside, true);
+await sendRegion('dock', 5);
+assert.equal((await dismiss()).pending, false, 'moving back from the popup to the dock stays open');
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'popup');
+await leavePopup();
+assert.equal((await dismiss()).pending, false, 'the host sample decides, a page leave does not race it');
+await sendRegion('outside', 6);
+assert.equal((await dismiss()).pending, true);
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'dock', 'leaving both boxes closes after the configured delay');
+
+// A sample queued before a close cannot arm the next session.
+await clickId('dockBtn');
+await page.waitForTimeout(150);
+await forceHoverSession();
+await sendRegion('dock', 20);
+assert.equal((await dismiss()).region, 'dock');
+await sendRegion('outside', 10);
+state = await dismiss();
+assert.equal(state.region, 'dock', 'an older sample is ignored');
+assert.equal(state.pending, false, 'the stale sample cannot arm a close');
+// A fast move with no corridor sample must not arm anything either.
+await sendRegion('popup', 21);
+assert.equal((await dismiss()).pending, false, 'a direct dock -> popup jump is safe');
+await sendRegion('outside', 22);
+assert.equal((await dismiss()).pending, true, 'the next real leave still arms the close');
+await toDock();
+
+// Escape still dismisses while a host session is tracking.
+await clickId('dockBtn');
+await page.waitForTimeout(150);
+await forceHoverSession();
+await sendRegion('dock', 40);
+assert.equal((await dismiss()).pending, false);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(200);
+assert.equal(await mode(), 'dock', 'Escape keeps its dismissal path');
+assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 0);
+
+// An open modal still suspends a host-reported leave.
+await clickId('dockBtn');
+await page.waitForTimeout(150);
+await clickId('popupSettings');
+await page.waitForTimeout(250);
+assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 1);
+await sendRegion('outside', 50);
+state = await dismiss();
+assert.equal(state.suppressed, true);
+assert.equal(state.pending, false, 'an active dialog blocks the host leave too');
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'popup');
+await page.evaluate(() => document.querySelector('#modalRoot .modal-close').click());
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'dock', 'closing the dialog resumes the host leave');
+await toDock();
 
 assert.deepEqual(errors, []);
 console.log('dock popup dismiss browser validation OK');

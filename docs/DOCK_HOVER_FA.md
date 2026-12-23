@@ -31,8 +31,8 @@
 ## قرارداد Host و UI
 
 - `bridge.mode(mode, { activate, source })` پیام `{ action: 'mode', mode, activate, source }` را می‌فرستد؛ `activate` و `source` فیلدهای اضافه و سازگار با نسخه قبلی هستند و action جدیدی به `BridgeMessageValidator.AllowedActions` اضافه نشده است.
-- `MainWindow.SetMode(mode, force, activate)` مقدار `ShowActivated` را برابر `next != "dock" && activate` می‌گذارد و فقط وقتی `activate` درست است `Activate()` را صدا می‌زند. در نتیجه Hover، پنجره را فعال نمی‌کند و فوکوس برنامه‌ی دیگر گرفته نمی‌شود (کاهش ریسک R-08).
-- `OnDeactivated` رفتار بستن با از دست دادن فوکوس را حفظ می‌کند و از P2-03 به بعد Popup سنجاق‌شده را نمی‌بندد. پنجره‌ای که با Hover باز شده هرگز فعال نشده، پس رویداد Deactivated برای آن رخ نمی‌دهد؛ بستن آن با تایمر Hover در UI انجام می‌شود.
+- `MainWindow.SetMode(mode, force, activate, animate, source)` مقدار `ShowActivated` را برابر `next != "dock" && activate` می‌گذارد و فقط وقتی `activate` درست است `Activate()` را صدا می‌زند. در نتیجه Hover، پنجره را فعال نمی‌کند و فوکوس برنامه‌ی دیگر گرفته نمی‌شود (کاهش ریسک R-08). از UX-DOCK-01، `source: 'hover'` با `activate: false` ردیابی اشاره‌گر Host را هم شروع می‌کند (`docs/DOCK_POPUP_DISMISS_FA.md`).
+- `OnDeactivated` رفتار بستن با از دست دادن فوکوس را حفظ می‌کند و از P2-03 به بعد Popup سنجاق‌شده را نمی‌بندد. پنجره‌ای که با Hover باز شده هرگز فعال نشده، پس رویداد Deactivated برای آن رخ نمی‌دهد؛ تصمیم بستن در UI گرفته می‌شود و Host از UX-DOCK-01 ناحیه‌ی واقعی اشاره‌گر (`dock`/`crossing`/`popup`/`outside`) را برای همان تایمر می‌فرستد.
 - دسترس‌پذیری: `dockBtn` صفت‌های `aria-haspopup="dialog"` و `aria-expanded` را دارد و `applyMode` مقدار `aria-expanded` را هم‌زمان با تغییر سطح به‌روز می‌کند.
 
 ## تست

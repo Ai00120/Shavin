@@ -165,6 +165,17 @@ if (HOST) {
         accepted: accepted !== false
       });
     },
+    // The host samples the real cursor while a hover-opened popup is open,
+    // because the page receives no pointer event while the pointer crosses the
+    // desktop between the dock and the popup boxes (UX-DOCK-01). The sequence
+    // number increases for every sample the host sends, so a sample queued
+    // before a close/reopen cannot arm the new session.
+    hoverPointerRegion(region, seq = 0) {
+      notifyListeners('hover-pointer-region', {
+        region: typeof region === 'string' ? region : 'unknown',
+        seq: Number.isInteger(seq) ? seq : 0
+      });
+    },
     saveConfirmed(ok, info) {
       notifyListeners('save', { ok, info });
     },

@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   createPopupDismissMachine, dismissSuppressed, nextPinState, normalizePin,
-  clampCloseDelay, PIN_STATES, DOCK_HOVER_CROSSING_MIN_MS
+  clampCloseDelay, PIN_STATES, DOCK_HOVER_CROSSING_MIN_MS,
+  normalizePointerRegion, POINTER_REGIONS
 } from '../src/ShavinCalendar.App/Web/js/ui/popup-dismiss.js';
 import {
   defaultPreferences, normalizePreferences, describePreferenceIssues,
@@ -93,6 +94,173 @@ test('entering the popup cancels the crossing budget and the final leave uses th
   assert.equal(timers.pending(), 0);
   assert.equal(machine.leave(), true, 'the final leave arms a new deadline');
   assert.deepEqual(timers.delays(), [800], 'the final leave uses the configured delay');
+  timers.runAll();
+  assert.equal(closed.length, 1);
+});
+
+test('the host keeps the popup open while the pointer is still on the dock', () => {
+  // UX-DOCK-01 root cause: the crossing budget started when the popup opened,
+  // so a pointer resting on the orb for longer than that closed the popup
+  // before the user even started moving. A host sample supersedes the budget.
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  assert.deepEqual(timers.delays(), [DOCK_HOVER_CROSSING_MIN_MS], 'the layout budget is the fallback');
+  assert.equal(machine.setPointerRegion('dock'), 'dock');
+  assert.equal(machine.region, 'dock');
+  assert.equal(machine.hostTracked, true);
+  assert.equal(machine.pending(), false, 'a pointer on the dock arms no deadline');
+  timers.runAll();
+  assert.equal(closed.length, 0, 'the cancelled crossing budget cannot close the popup');
+  assert.equal(machine.open, true);
+});
+
+test('the crossing corridor and the popup are safe host regions', () => {
+  const { machine, timers } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('crossing');
+  assert.equal(machine.pending(), false, 'the gap between the two boxes is a safe region');
+  machine.setPointerRegion('popup');
+  assert.equal(machine.pending(), false, 'the popup box is a safe region');
+  assert.equal(machine.entered, true);
+  assert.equal(machine.pointerInside, true);
+  assert.equal(timers.pending(), 0);
+});
+
+test('a host outside sample arms the configured close delay, not the crossing budget', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 1200 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('dock');
+  assert.equal(machine.setPointerRegion('outside'), 'outside');
+  assert.equal(machine.pending(), true);
+  assert.equal(machine.deadlineMs, 1200, 'the user delay owns a real leave');
+  timers.runAll();
+  assert.equal(closed.length, 1);
+});
+
+test('a page leave does not race the host with a second deadline', () => {
+  const { machine } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('popup');
+  machine.enter();
+  assert.equal(machine.leave(), false, 'the host sample decides while it is tracking');
+  assert.equal(machine.pending(), false);
+  machine.setPointerRegion('outside');
+  assert.equal(machine.pending(), true, 'the final host region arms the close');
+  assert.equal(machine.deadlineMs, 800);
+});
+
+test('rapid host regions keep a single deadline and no stale close', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  for (const region of ['dock', 'crossing', 'outside', 'popup', 'outside', 'dock', 'outside']) {
+    machine.setPointerRegion(region);
+    assert.ok(timers.pending() <= 1, 'never more than one dismissal deadline');
+  }
+  assert.equal(machine.pending(), true);
+  timers.runAll();
+  assert.equal(closed.length, 1, 'a cancelled deadline never closes a later region');
+});
+
+test('an unknown host region falls back to the layout crossing budget', () => {
+  const { machine } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('dock');
+  assert.equal(machine.setPointerRegion('unknown'), 'unknown');
+  assert.equal(machine.hostTracked, false);
+  assert.equal(machine.pending(), true);
+  assert.equal(machine.deadlineMs, DOCK_HOVER_CROSSING_MIN_MS, 'the browser-style budget returns');
+});
+
+test('a region sample after the session closed arms nothing and the next open resets it', () => {
+  const { machine, timers } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.closed();
+  machine.setPointerRegion('outside');
+  assert.equal(machine.pending(), false, 'a closed machine never arms');
+  assert.equal(timers.pending(), 0);
+  machine.opened({ source: 'hover' });
+  assert.equal(machine.region, 'unknown', 'a new session starts without a stale region');
+  assert.deepEqual(timers.delays(), [DOCK_HOVER_CROSSING_MIN_MS]);
+});
+
+test('a click-opened popup ignores an outside sample the pointer never entered', () => {
+  const { machine } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'click' });
+  machine.setPointerRegion('outside');
+  assert.equal(machine.pending(), false, 'a deliberate open is only closed after a real visit');
+  machine.setPointerRegion('popup');
+  machine.setPointerRegion('outside');
+  assert.equal(machine.pending(), true, 'once visited, a real leave still closes it');
+});
+
+test('the pointer region input is validated', () => {
+  assert.deepEqual([...POINTER_REGIONS], ['unknown', 'dock', 'crossing', 'popup', 'outside']);
+  assert.equal(normalizePointerRegion('dock'), 'dock');
+  assert.equal(normalizePointerRegion('POPUP'), 'unknown');
+  assert.equal(normalizePointerRegion(null), 'unknown');
+  assert.equal(normalizePointerRegion(42), 'unknown');
+});
+
+test('a host region keeps a pinned popup closed only while the pin lasts', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('dock');
+  machine.setPin('temp');
+  machine.setPointerRegion('outside');
+  assert.equal(machine.pending(), false, 'a pin suspends a real leave');
+  timers.runAll();
+  assert.equal(closed.length, 0);
+  machine.setPin('none');
+  assert.equal(machine.pending(), false, 'unpinning does not invent a close without a region change');
+  // The click on the pin button is inside the panel, so the next samples are
+  // "popup" and then a real leave.
+  machine.setPointerRegion('popup');
+  machine.setPointerRegion('outside');
+  assert.equal(machine.pending(), true, 'a real leave after the pin is lifted closes again');
+  timers.runAll();
+  assert.equal(closed.length, 1);
+});
+
+test('a host popup region stays safe against a page leave and a resumed suppression', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('popup');
+  machine.setSuppressed(true);
+  machine.leave();
+  assert.equal(machine.pointerInside, false);
+  machine.setSuppressed(false);
+  assert.equal(machine.pending(), false, 'the host still sees the pointer on the popup');
+  timers.runAll();
+  assert.equal(closed.length, 0);
+});
+
+test('moving from the popup back to the dock keeps the popup open', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('popup');
+  assert.equal(machine.pointerInside, true);
+  machine.setPointerRegion('crossing');
+  assert.equal(machine.pending(), false);
+  machine.setPointerRegion('dock');
+  assert.equal(machine.pending(), false, 'the dock is a safe region on the way back too');
+  assert.equal(machine.region, 'dock');
+  timers.runAll();
+  assert.equal(closed.length, 0);
+});
+
+test('a fast jump from the dock straight into the popup arms nothing', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('dock');
+  // No corridor sample: the pointer crossed faster than the 100 ms host poll.
+  machine.setPointerRegion('popup');
+  assert.equal(machine.pending(), false, 'the destination region is enough');
+  assert.equal(machine.entered, true);
+  timers.runAll();
+  assert.equal(closed.length, 0);
+  // A jump from the popup straight outside still arms exactly once.
+  machine.setPointerRegion('outside');
+  assert.equal(machine.pending(), true);
   timers.runAll();
   assert.equal(closed.length, 1);
 });
@@ -245,6 +413,28 @@ test('the UI owns the dismiss machine and the crossing pointer events', () => {
   assert.match(appJs, /this\.openPopup\(\{ source: 'hover', activate: false \}\)/);
   assert.match(appJs, /click\('popupPin', \(\) => this\.cyclePin\(\)\)/);
   assert.match(appJs, /this\._dismiss\.setDelay\(this\.prefs\.hoverCloseDelayMs\)/);
+});
+
+test('the host cursor sample reaches the dismiss machine (UX-DOCK-01)', () => {
+  // The Windows host is the only layer that can see the pointer in the desktop
+  // gap, so its region has to override the layout budget, and a sample number
+  // keeps a region queued before a close from arming the next session.
+  assert.match(appJs, /else if \(type === 'hover-pointer-region'\) \{\s*\n\s*this\.applyHoverPointerRegion\(payload\);/);
+  assert.match(appJs, /applyHoverPointerRegion\(payload\) \{/);
+  assert.match(appJs, /seq > 0 && seq <= this\._hoverRegionSeq/);
+  assert.match(appJs, /this\._dismiss\.setPointerRegion\(payload\?\.region\)/);
+  assert.match(bridgeJs, /hoverPointerRegion\(region, seq = 0\)/);
+  assert.match(bridgeJs, /notifyListeners\('hover-pointer-region', \{/);
+  assert.match(mainWindow, /HoverCrossing\.RegionName\(HoverCrossing\.Classify\(/);
+  assert.match(mainWindow, /NativeMethods\.TryGetCursorPosition\(out var x, out var y\)/);
+  assert.match(mainWindow, /window\.ShavinHost && window\.ShavinHost\.hoverPointerRegion\('\{region\}', \{seq\}\)/);
+  assert.match(mainWindow, /source: GetString\(message\.Root, "source"\) \?\? "user"/);
+  assert.match(mainWindow, /previousMode == "dock" && IsVisible && TryReadWindowPixels\(out hoverDockRect\)/);
+  assert.match(mainWindow, /_mode != "popup" \|\| !IsLoaded \|\| _nativeDragActive/);
+  assert.match(mainWindow, /_nativeDragActive \|\| _overlayOpen \|\| _dialogOpen/);
+  assert.match(mainWindow, /StopHoverPointerTracking\(\);/);
+  // Dragging the dock is not a hover sample: the gesture cancels hover first.
+  assert.match(appJs, /beginDockDrag\(detail = \{\}\) \{\s*\n\s*this\._hoverOpen\.cancel\(\)/);
 });
 
 test('a move or a press inside the panel counts as arriving in it', () => {
