@@ -340,7 +340,7 @@ test('the CSS token layer covers every font size and both multipliers', () => {
   assert.match(css, /:root\[data-density="compact"\]\{--density:\.85\}/);
   assert.ok(css.includes('calc(8px * var(--density))'), 'density must drive real spacing');
   // The dock keeps its own scale (DCK-01) and is not rescaled by text size.
-  assert.match(css, /\.dock\{--dock-orb:80px;--dock-clock:15\.5px;/);
+  assert.match(css, /\.dock\{--dock-orb:80px;--dock-clock:16\.5px;/);
   assert.doesNotMatch(css, /--dock-clock:calc\(/);
 });
 

@@ -249,18 +249,20 @@ button:disabled{cursor:not-allowed;opacity:.5}
 /* Three dock scales. The native window sizes live in MainWindow.xaml.cs and
    must stay 8px larger than --dock-orb; tests-js/dock-readability.test.js
    compares both declarations. Clock > day > month is the visual hierarchy. */
-.dock{--dock-orb:80px;--dock-clock:15.5px;--dock-day:13px;--dock-month:11px;--dock-badge:18px;display:grid;place-items:center;background:transparent}
-body[data-dock-size="small"] .dock{--dock-orb:68px;--dock-clock:12.5px;--dock-day:11px;--dock-month:10px;--dock-badge:15px}
-body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:18px;--dock-day:15px;--dock-month:12px;--dock-badge:20px}
-.dock-orb{width:var(--dock-orb);height:var(--dock-orb);padding:0 1px;border-radius:calc(var(--dock-orb)*.33);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:radial-gradient(circle at 32% 20%,rgba(255,255,255,.5),transparent 58%),linear-gradient(150deg,var(--accent),var(--accent-2));border:1px solid rgba(255,255,255,.4);box-shadow:0 14px 32px var(--accent-glow),0 3px 10px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -10px 20px rgba(0,0,0,.14);color:var(--on-accent);text-shadow:0 1px 0 rgba(255,255,255,.28);transition:transform .16s ease,box-shadow .16s ease;user-select:none;-webkit-user-drag:none;touch-action:none}
+.dock{--dock-orb:80px;--dock-clock:16.5px;--dock-day:13px;--dock-month:11px;--dock-badge:18px;display:grid;place-items:center;background:transparent}
+body[data-dock-size="small"] .dock{--dock-orb:68px;--dock-clock:13.5px;--dock-day:11px;--dock-month:10px;--dock-badge:15px}
+body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:19px;--dock-day:15px;--dock-month:12px;--dock-badge:20px}
+.dock-orb{width:var(--dock-orb);height:var(--dock-orb);padding:0;border-radius:calc(var(--dock-orb)*.33);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:radial-gradient(circle at 32% 20%,rgba(255,255,255,.5),transparent 58%),linear-gradient(150deg,var(--accent),var(--accent-2));border:1px solid rgba(255,255,255,.4);box-shadow:0 14px 32px var(--accent-glow),0 3px 10px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -10px 20px rgba(0,0,0,.14);color:var(--on-accent);text-shadow:0 1px 0 rgba(255,255,255,.28);transition:transform .16s ease,box-shadow .16s ease;user-select:none;-webkit-user-drag:none;touch-action:none}
 .dock-orb:hover{transform:translateY(-3px) scale(1.035);box-shadow:0 20px 42px var(--accent-glow),0 4px 12px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.6),inset 0 -10px 20px rgba(0,0,0,.14)}
 .dock-orb:active{transform:scale(.97)}
 .dock-day{font-size:var(--dock-day);font-weight:600;line-height:1.1;white-space:nowrap}
 .dock-month{font-size:var(--dock-month);font-weight:500;opacity:.92;line-height:1.1;white-space:nowrap}
 /* The scale fits the widest reading, not the current one: the Persian
    afternoon suffix (ب.ظ) is wider than the morning one (ق.ظ) and medium is the
-   tightest size, so a scale tuned in the morning clips the orb after noon. */
-.dock-clock{font-size:var(--dock-clock);font-weight:700;opacity:.82;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap;letter-spacing:-.02em;transform:scaleX(.88)}
+   tightest size, so a scale tuned in the morning clips the orb after noon.
+   The clock paints at full opacity: the old .82 multiplied the on-accent text
+   into the gradient and took the light theme to 4.41:1, below the 4.5 floor. */
+.dock-clock{font-size:var(--dock-clock);font-weight:700;opacity:1;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap;letter-spacing:normal;transform:scaleX(.88)}
 .dock-badge{position:absolute;top:2px;inset-inline-end:2px;min-width:var(--dock-badge);height:var(--dock-badge);padding:0 5px;border-radius:calc(var(--dock-badge)/2);background:var(--red);color:var(--on-red);font-size:calc(var(--dock-badge)*.58);font-weight:700;display:grid;place-items:center;border:2px solid rgba(0,0,0,.35);box-shadow:0 4px 10px rgba(0,0,0,.3)}
 
 /* ---------- Shared controls ---------- */
