@@ -187,6 +187,50 @@ public static class DockGeometry
         return new WindowPlacement(ToPhysical(left, scale), ToPhysical(top, scale), width, height);
     }
 
+    /// <summary>
+    /// The popup box at a user-chosen position, or the default dock-relative
+    /// placement when no usable position is stored. A saved box is assigned to
+    /// the monitor that owns it (largest overlap, else nearest) and clamped into
+    /// that work area, so a taskbar move, a resolution change or a removed
+    /// display can never leave the popup off-screen. The stored value stays
+    /// untouched here; only a real drag persists a new one.
+    /// </summary>
+    public static WindowPlacement ResolvePopup(
+        bool hasStoredPosition, double storedLeftPx, double storedTopPx,
+        double dockLeftPx, double dockTopPx, double dockSizeDip,
+        double widthDip, double heightDip,
+        IReadOnlyList<MonitorWorkArea> monitors, MonitorWorkArea dockArea)
+    {
+        if (!hasStoredPosition || !double.IsFinite(storedLeftPx) || !double.IsFinite(storedTopPx) ||
+            monitors is null || monitors.Count == 0)
+        {
+            return PlacePopup(dockLeftPx, dockTopPx, dockSizeDip, widthDip, heightDip, dockArea);
+        }
+
+        var index = FindMonitorIndexForPlacement(
+            monitors, new WindowPlacement(storedLeftPx, storedTopPx, widthDip, heightDip));
+        var area = monitors[Math.Max(0, index)];
+        return PlacePopupAt(storedLeftPx, storedTopPx, widthDip, heightDip, area);
+    }
+
+    /// <summary>
+    /// The popup box at a canonical position on one monitor. The size shrinks
+    /// exactly like <see cref="PlacePopup"/> when the work area is smaller than
+    /// the popup, and the final position keeps the documented DIP margin.
+    /// </summary>
+    public static WindowPlacement PlacePopupAt(
+        double leftPx, double topPx, double widthDip, double heightDip, MonitorWorkArea area)
+    {
+        var scale = SafeScale(area.Scale);
+        var work = area.InDip();
+        var margin = DockSnap.EdgeMargin;
+        var width = Math.Max(1, Math.Min(widthDip, work.Width - PopupShrink));
+        var height = Math.Max(1, Math.Min(heightDip, work.Height - PopupShrink));
+        var left = Clamp(ToDip(leftPx, scale), work.Left + margin, work.Right - width - margin);
+        var top = Clamp(ToDip(topPx, scale), work.Top + margin, work.Bottom - height - margin);
+        return new WindowPlacement(ToPhysical(left, scale), ToPhysical(top, scale), width, height);
+    }
+
     /// <summary>The full window box, centred on the dock monitor.</summary>
     public static WindowPlacement PlaceFull(
         double preferredWidthDip, double preferredHeightDip,

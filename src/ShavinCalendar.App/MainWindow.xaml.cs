@@ -44,6 +44,9 @@ public partial class MainWindow : Window
     private const int FullMinHeight = 600;
     // Gap between the dock and the work-area corner when no position is stored.
     private const double DockDefaultInsetDip = 16;
+    // The popup keeps its own registry value so a dock move never rewrites the
+    // popup choice.
+    private const string PopupPositionValueName = "PopupPosition";
 
     private readonly DataFileStore _store = new();
     // Attachment copies live in their own store; the document only keeps the
@@ -92,6 +95,13 @@ public partial class MainWindow : Window
     private double _dockLeftPx = double.NaN;
     private double _dockTopPx = double.NaN;
     private bool _hasDockPosition;
+    // A popup the user dragged has its own canonical device-pixel position. It
+    // is only written by a real drag, so programmatic placement never turns
+    // into a user choice; a missing or damaged value keeps the dock-relative
+    // default placement.
+    private double _popupLeftPx = double.NaN;
+    private double _popupTopPx = double.NaN;
+    private bool _hasPopupPosition;
     private bool _settingMode;
     // A display/DPI re-placement that arrived while the window was minimized is
     // applied when Windows restores it, because a minimized window has no
@@ -170,6 +180,7 @@ public partial class MainWindow : Window
         Height = _dockSize;
         LoadDockPosition();
         LoadFullPlacement();
+        LoadPopupPosition();
         ApplyDockPlacement();
         _dockSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         _dockSaveTimer.Tick += (_, _) => { _dockSaveTimer!.Stop(); SaveDockPosition(); };
@@ -687,6 +698,43 @@ public partial class MainWindow : Window
         }
     }
 
+    // A popup position is a user choice only when a real drag saved it. The
+    // value is parsed with the same invariant canonical form as the dock, so a
+    // damaged or newer value falls back to the dock-relative default instead of
+    // moving the popup to an unusable point.
+    private void LoadPopupPosition()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\ShavinCalendar", writable: false);
+            if (key?.GetValue(PopupPositionValueName) is string canonical &&
+                DockPosition.TryParseCanonical(canonical, out var leftPx, out var topPx))
+            {
+                _popupLeftPx = leftPx;
+                _popupTopPx = topPx;
+                _hasPopupPosition = true;
+            }
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("LoadPopupPosition", error);
+        }
+    }
+
+    private void SavePopupPosition()
+    {
+        if (!_hasPopupPosition) return;
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(@"Software\ShavinCalendar", writable: true);
+            key?.SetValue(PopupPositionValueName, DockPosition.FormatCanonical(_popupLeftPx, _popupTopPx), RegistryValueKind.String);
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("SavePopupPosition", error);
+        }
+    }
+
     private void ClampDockPosition()
     {
         if (!_hasDockPosition) return;
@@ -1061,6 +1109,29 @@ public partial class MainWindow : Window
         SaveFullPlacement();
     }
 
+    // A popup drag has no edge snapping, but the dropped box is clamped into
+    // the work area that owns it and then persisted, so the next open restores
+    // the same place and an off-screen release can never strand the popup.
+    private void CompletePopupDrag()
+    {
+        if (_mode != "popup" || !IsLoaded) return;
+        if (WindowState != WindowState.Normal) return;
+        if (!TryReadWindowPixels(out var rect)) return;
+        var area = GetDockMonitor();
+        var (dockLeftPx, dockTopPx) = DockPointPx(area);
+        var placement = DockGeometry.ResolvePopup(
+            true, rect.Left, rect.Top, dockLeftPx, dockTopPx, _dockSize,
+            _popupWidth, _popupHeight, GetMonitors(), area);
+        ApplyPlacement(placement);
+        UpdateLayout();
+        ApplyWindowRegion();
+        _popupLeftPx = placement.LeftPx;
+        _popupTopPx = placement.TopPx;
+        _hasPopupPosition = true;
+        SavePopupPosition();
+        AppLog.Info("Popup position saved.");
+    }
+
     private void ApplyDeferredDragReplacement()
     {
         if (!_pendingReplacementAfterDrag) return;
@@ -1311,6 +1382,7 @@ public partial class MainWindow : Window
                     if (accepted)
                     {
                         if (_mode == "dock") CompleteDockDrag();
+                        else if (_mode == "popup") CompletePopupDrag();
                         else CompleteWindowDrag();
                     }
                     ApplyDeferredDragReplacement();
@@ -2178,9 +2250,14 @@ public partial class MainWindow : Window
         ShowInTaskbar = next == "full";
         if (!keepMinimized) WindowState = WindowState.Normal;
 
+        // A saved popup box is the user's choice for every open, including the
+        // hover preview; the hover transition itself (activate:false, source and
+        // pointer tracking) is unchanged.
         var placement = next switch
         {
-            "popup" => DockGeometry.PlacePopup(dockLeftPx, dockTopPx, _dockSize, _popupWidth, _popupHeight, area),
+            "popup" => DockGeometry.ResolvePopup(
+                _hasPopupPosition, _popupLeftPx, _popupTopPx,
+                dockLeftPx, dockTopPx, _dockSize, _popupWidth, _popupHeight, monitors, area),
             "full" => fullPlacement,
             _ => DockGeometry.PlaceDock(dockLeftPx, dockTopPx, _dockSize, area, DockSnap.EdgeMargin)
         };
