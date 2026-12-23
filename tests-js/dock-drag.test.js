@@ -181,7 +181,7 @@ test('the dock has exactly one pointercancel handler with one meaning', () => {
 
 test('the host snaps only after a real dock drag and persists the result', () => {
   const dragCase = mainWindow.match(/case "drag":([\s\S]*?)break;/)?.[1] ?? '';
-  assert.match(dragCase, /var accepted = TryNativeDrag\(\);\s*if \(accepted\)\s*\{\s*if \(_mode == "dock"\) CompleteDockDrag\(\);\s*else CompleteWindowDrag\(\);\s*\}/);
+  assert.match(dragCase, /var accepted = TryNativeDrag\(\);\s*if \(accepted\)\s*\{\s*if \(_mode == "dock"\) CompleteDockDrag\(\);\s*else if \(_mode == "popup"\) CompletePopupDrag\(\);\s*else CompleteWindowDrag\(\);\s*\}/);
   assert.doesNotMatch(dragCase, /finally \{ CompleteDockDrag\(\); \}/);
   assert.match(dragCase, /window\.ShavinHost\.dockDragEnded/);
   assert.match(mainWindow, /private bool TryNativeDrag\(\)[\s\S]*?var moved = RunDragLoop\(\);[\s\S]*?return moved;[\s\S]*?catch \(Exception error\)/);
