@@ -282,19 +282,32 @@ python3 scripts/make_manifest.py --final
   still NOT RUN on Windows.
 - Dock→Popup dismiss is a second pure machine (`ui/popup-dismiss.js`): a
   hover-opened popup arms a crossing budget of
-  `max(hoverCloseDelayMs, DOCK_HOVER_CROSSING_MIN_MS)` — a layout constant,
-  because the dock and the popup are two native window boxes and the gap
-  delivers no pointer event to the page — entering the panel
-  (`pointerenter`, `pointermove` or `pointerdown`, since the window can move
-  under a stationary pointer) cancels it, and only a final leave re-arms the
-  user's `hoverCloseDelayMs` (200–3000 ms, default 800) and closes. A `temp`
-  pin (this session) or persisted `popupPinSticky` pin suspends the close. An
-  open modal, the platform context menu or a focused text field also suspend
-  the close; Escape blurs a text field before it dismisses, outside-click is
-  host `Deactivated` (skipped while pinned, reported through
+  `max(hoverCloseDelayMs, DOCK_HOVER_CROSSING_MIN_MS)` as the fallback, and the
+  Windows host then supersedes it by sampling the real cursor. The dock and the
+  popup are two boxes of one native window, so the desktop gap between them
+  delivers no page event; while a popup opened by `dock → popup` with
+  `activate:false, source:'hover'` is open, `MainWindow` polls `GetCursorPos`
+  every 100 ms, classifies it with the pure `HoverCrossing.Classify` in Core
+  against the real dock and popup rectangles (`dock`/`crossing`/`popup`/
+  `outside`), and posts `window.ShavinHost.hoverPointerRegion(region, seq)`;
+  the UI cancels on `dock`/`crossing`/`popup` and arms the user's
+  `hoverCloseDelayMs` (200–3000 ms, default 800) only on `outside`, while an
+  older `seq` is ignored so a sample queued before a close cannot arm the next
+  session. Entering the panel (`pointerenter`, `pointermove` or `pointerdown`,
+  since the window can move under a stationary pointer) also cancels it, and
+  `pointerleave` never arms a second deadline while the host is tracking. A
+  `temp` pin (this session) or persisted `popupPinSticky` pin suspends the
+  close. An open modal, a native file dialog, the platform context menu or a
+  focused text field also suspend the close and the host keeps the last region
+  instead of sampling; Escape blurs a text field before it dismisses,
+  outside-click is host `Deactivated` (skipped while pinned, reported through
   `uiState.popupPinned`), and a hover close requires a fresh orb approach
-  before hover can reopen (R-08). Guarded by `tests-js/popup-dismiss.test.js`,
-  `tests-js/browser/popup-dismiss.mjs` and `tests-js/browser/host-bridge.mjs`.
+  before hover can reopen (R-08). Tracking stops on any non-popup mode, a
+  native drag, minimize and window close, and the browser build (no host) keeps
+  the layout budget. Guarded by `tests-js/popup-dismiss.test.js`,
+  `tests-js/browser/popup-dismiss.mjs`, `tests-js/browser/host-bridge.mjs` and
+  the Core `HoverCrossingTests`; docs live in `docs/DOCK_POPUP_DISMISS_FA.md`.
+  Real WPF/WebView2 pointer behaviour is still NOT RUN on Windows.
 - Event edits must only rewrite what the editor shows: build the payload with
   `buildEventEditPayload` from `model.js` so duration, every reminder, RRULE
   details (`byMonth`/`byMonthDay`/`wkst`/`unsupported` raw parts), `exdates`,

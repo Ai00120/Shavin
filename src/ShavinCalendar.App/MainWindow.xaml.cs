@@ -150,6 +150,17 @@ public partial class MainWindow : Window
     private int _hotkeyErrorCode;
     private bool _hotkeyFailureReported;
     private bool _pendingQuickCapture;
+    // Hover crossing (UX-DOCK-01). The dock and the popup are two boxes of the
+    // same native window, so a pointer travelling over the desktop between
+    // them delivers no page event. While a hover-opened popup is open the host
+    // samples the real cursor and reports the region, which is the only way to
+    // tell "still on the dock" and "in the gap" from "left both".
+    private const int HoverPointerPollMs = 100;
+    private DispatcherTimer? _hoverPointerTimer;
+    private NativeMethods.WindowRect _hoverDockRect;
+    private bool _hoverDockRectValid;
+    private int _hoverPointerSeq;
+    private string _hoverPointerRegion = string.Empty;
 
     public MainWindow()
     {
@@ -1271,9 +1282,12 @@ public partial class MainWindow : Window
                     break;
                 case "mode":
                     // Hover-open passes activate:false so the popup appears
-                    // without stealing focus from the foreground window.
+                    // without stealing focus from the foreground window; the
+                    // source lets the host start cursor tracking only for that
+                    // gesture (UX-DOCK-01).
                     SetMode(GetString(message.Root, "mode") ?? "dock",
-                        activate: GetBool(message.Root, "activate", true));
+                        activate: GetBool(message.Root, "activate", true),
+                        source: GetString(message.Root, "source") ?? "user");
                     break;
                 case "uiState":
                     // Both fields are optional so an older payload that only
@@ -2039,7 +2053,7 @@ public partial class MainWindow : Window
 
     private static string? GetRequestId(JsonElement root) => GetString(root, "requestId");
 
-    private void SetMode(string? mode, bool force = false, bool activate = true, bool animate = true)
+    private void SetMode(string? mode, bool force = false, bool activate = true, bool animate = true, string source = "user")
     {
         var next = mode is "dock" or "popup" or "full" ? mode : "dock";
         var previousMode = _mode;
@@ -2176,6 +2190,13 @@ public partial class MainWindow : Window
             _dockLeftPx = placement.LeftPx;
             _dockTopPx = placement.TopPx;
         }
+        // Capture the dock box before the placement turns this one window into
+        // the popup box; the tracker needs both rectangles to tell the safe
+        // crossing from a real leave.
+        NativeMethods.WindowRect hoverDockRect = default;
+        var trackHoverCrossing = next == "popup" && !activate &&
+            string.Equals(source, "hover", StringComparison.Ordinal) &&
+            previousMode == "dock" && IsVisible && TryReadWindowPixels(out hoverDockRect);
         ApplyPlacement(placement);
         if (keepMaximized && !keepMinimized) WindowState = WindowState.Maximized;
         _settingWindowState = false;
@@ -2200,6 +2221,11 @@ public partial class MainWindow : Window
         // dock -> popup transition can clip the popup to the dock's box.
         UpdateLayout();
         ApplyWindowRegion();
+        // A popup opened by hover is the only transition whose pointer path the
+        // page cannot observe; every other transition ends the sampling.
+        if (next != "popup") StopHoverPointerTracking();
+        else if (trackHoverCrossing) BeginHoverPointerTracking(hoverDockRect);
+        else if (previousMode != "popup") StopHoverPointerTracking();
         if (!_effectsApplied)
         {
             _effectsApplied = true;
@@ -2221,6 +2247,63 @@ public partial class MainWindow : Window
         _ = ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostModeChanged('{next}');");
         NotifyWindowState();
         AppLog.Info($"Mode changed. Mode={next}; Size={Width}x{Height}; Activated={activate}");
+    }
+
+    // The popup above the dock is one box of this window, so no page event
+    // exists while the pointer is on the desktop between the two boxes. The
+    // host samples the real cursor only for a hover-opened popup and reports
+    // the region; the UI then owns the close delay and every suppression.
+    private void BeginHoverPointerTracking(NativeMethods.WindowRect dockRect)
+    {
+        StopHoverPointerTracking();
+        if (dockRect.Right <= dockRect.Left || dockRect.Bottom <= dockRect.Top) return;
+        _hoverDockRect = dockRect;
+        _hoverDockRectValid = true;
+        var timer = new DispatcherTimer(DispatcherPriority.Normal)
+        {
+            Interval = TimeSpan.FromMilliseconds(HoverPointerPollMs)
+        };
+        timer.Tick += (_, _) => OnHoverPointerTick();
+        _hoverPointerTimer = timer;
+        timer.Start();
+        // Report at once so the UI does not keep the layout crossing budget
+        // running while the pointer is still resting on the orb.
+        OnHoverPointerTick();
+    }
+
+    private void StopHoverPointerTracking()
+    {
+        _hoverPointerTimer?.Stop();
+        _hoverPointerTimer = null;
+        _hoverDockRectValid = false;
+        _hoverPointerRegion = string.Empty;
+    }
+
+    private void OnHoverPointerTick()
+    {
+        if (_mode != "popup")
+        {
+            StopHoverPointerTracking();
+            return;
+        }
+        // A native drag owns the mouse, and a modal or a native file dialog is
+        // not part of the dock/popup crossing; keeping the last region leaves
+        // the UI's own suppression in charge instead of reporting "outside".
+        if (!IsLoaded || _nativeDragActive || _overlayOpen || _dialogOpen ||
+            WindowState == WindowState.Minimized) return;
+        if (!_hoverDockRectValid || !TryReadWindowPixels(out var popupRect)) return;
+        if (!NativeMethods.TryGetCursorPosition(out var x, out var y)) return;
+
+        var region = HoverCrossing.RegionName(HoverCrossing.Classify(
+            x, y,
+            _hoverDockRect.Left, _hoverDockRect.Top, _hoverDockRect.Right, _hoverDockRect.Bottom,
+            popupRect.Left, popupRect.Top, popupRect.Right, popupRect.Bottom));
+        if (string.Equals(region, _hoverPointerRegion, StringComparison.Ordinal)) return;
+        _hoverPointerRegion = region;
+        // Each sample gets a new number, so a region that was queued before the
+        // popup closed can never arm the next session.
+        var seq = ++_hoverPointerSeq;
+        _ = ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hoverPointerRegion('{region}', {seq});");
     }
 
     // Windows can leave a window minimized when a second launch, a tray entry
@@ -2738,6 +2821,7 @@ public partial class MainWindow : Window
         if (_fullSaveTimer?.IsEnabled == true) SaveFullPlacement();
         _dockSaveTimer?.Stop();
         _fullSaveTimer?.Stop();
+        StopHoverPointerTracking();
         // No new scheduled backup starts after the window closes; a backup that
         // is already writing finishes or leaves a .partial that the next start
         // removes (RecoverIncomplete).

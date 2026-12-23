@@ -174,6 +174,10 @@ export class ShavinApp {
     this._minimized = false;
     this._lastOpenSource = 'user';
     this._hoverReopenBlocked = false;
+    // The host numbers every cursor sample while a hover-opened popup is open
+    // (UX-DOCK-01), so a region queued before the popup closed is ignored by
+    // the next session instead of arming its dismissal.
+    this._hoverRegionSeq = 0;
     this._contextMenuOpen = false;
     this._modalClosing = false;
     this._modalClosedAt = 0;
@@ -901,6 +905,8 @@ export class ShavinApp {
       // A native move can swallow the pointerup, so the host is the authority
       // on when the gesture is over (and whether the window actually moved).
       this.finishDockDrag(payload?.dragId ?? null, payload?.accepted !== false);
+    } else if (type === 'hover-pointer-region') {
+      this.applyHoverPointerRegion(payload);
     }
   }
 
@@ -1876,6 +1882,19 @@ export class ShavinApp {
 
   syncDismissSuppression() {
     this._dismiss.setSuppressed(dismissSuppressed(this.dismissGate()));
+  }
+
+  // The host can see the real cursor while it travels over the desktop between
+  // the dock and the popup, where this page gets no pointer event at all. Only
+  // a live hover session accepts a sample; the host numbers every sample, so a
+  // region queued before a close cannot arm the next session.
+  applyHoverPointerRegion(payload) {
+    const seq = Number.isInteger(payload?.seq) ? payload.seq : 0;
+    if (seq > 0 && seq <= this._hoverRegionSeq) return false;
+    if (seq > 0) this._hoverRegionSeq = seq;
+    if (this._mode !== 'popup' || !this._dismiss.open) return false;
+    this._dismiss.setPointerRegion(payload?.region);
+    return true;
   }
 
   // The host decides window deactivation, so it needs the pin state to keep a

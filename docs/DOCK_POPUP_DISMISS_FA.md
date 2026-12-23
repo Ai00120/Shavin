@@ -2,7 +2,10 @@
 
 این سند قرارداد بستن Popup را ثبت می‌کند: عبور موس از Dock به Popup، بستن پس از خروج نهایی،
 Pin موقت و پایدار، و مهار dismiss هنگام باز بودن modal، منوی context یا فوکوس در فیلد متنی.
-باز شدن با Hover و fallback کلیک در P2-02 ثبت شده و بدون تغییر مانده است (`docs/DOCK_HOVER_FA.md`).
+باز شدن با Hover و fallback کلیک در P2-02 ثبت شده است (`docs/DOCK_HOVER_FA.md`).
+از UX-DOCK-01، Host در حالت Popupِ بازشده با Hover موقعیت واقعی اشاره‌گر را نمونه‌برداری می‌کند و
+ناحیه‌ی `dock`/`crossing`/`popup`/`outside` را گزارش می‌دهد؛ مهلت زمانی قبلی فقط fallback build
+مرورگری و لایه‌ی دفاعی است.
 
 ## تنظیمات پایدار
 
@@ -18,10 +21,28 @@ Pin موقت و پایدار، و مهار dismiss هنگام باز بودن mo
 تغییر نکرده است (همچنان v3). هر دو در تنظیمات (بخش Dock) قابل تغییر هستند.
 
 **چرا مهلت عبور جداست (FI-02):** Popup در ۱۲ DIP بالای Dock و با لبه‌ی راست هم‌تراز آن قرار می‌گیرد،
-پس لبه‌ی نزدیک Popup از مرکز Orb حدود ۵۶ DIP فاصله دارد. Dock و Popup دو کادر پنجره‌ی بومی جداگانه‌اند؛
+پس لبه‌ی نزدیک Popup از مرکز Orb حدود ۵۶ DIP فاصله دارد. Dock و Popup دو کادر از یک پنجره‌ی بومی‌اند؛
 در فاصله‌ی بین آن‌ها اشاره‌گر روی دسکتاپ است و صفحه هیچ `pointerenter`/`pointermove` ای نمی‌گیرد.
-مهلت عبور از تأخیر بستن کاربر جدا شد و حداقل ۱۵۰۰ms است تا عبور آرام هم Popup را نبندد؛ پس از ورود
-به Popup، خروج نهایی همان `hoverCloseDelayMs` کاربر را استفاده می‌کند.
+Host این فاصله را می‌بیند: هر ۱۰۰ms تا وقتی Popupِ Hover باز است `GetCursorPos` را با مستطیل واقعی
+Dock و Popup مقایسه می‌کند (`HoverCrossing.Classify` در Core). تا ناحیه امن است (Dock، راهروی بین دو
+کادر، یا Popup) هیچ مهلتی شلیک نمی‌شود؛ با `outside` همان `hoverCloseDelayMs` کاربر آغاز می‌شود.
+مهلت `DOCK_HOVER_CROSSING_MIN_MS` فقط وقتی می‌ماند که Host ناحیه را گزارش نکند (build مرورگری)
+یا نمونه‌ی معتبری نداشته باشد (`unknown`).
+
+## ردیابی اشاره‌گر در Host (UX-DOCK-01)
+
+- فقط گذار `dock → popup` با `activate: false` و `source: 'hover'` ردیابی را شروع می‌کند؛ باز شدن با
+  کلیک، tray، hotkey یا full ردیابی ندارد.
+- مستطیل Dock پیش از `ApplyPlacement` خوانده می‌شود (همان کادر واقعی Orb) و مستطیل Popup در هر نمونه
+  از `GetWindowRect` تازه خوانده می‌شود، بنابراین جابه‌جایی دوباره‌ی Popup (تغییر DPI/نمایشگر یا اندازه)
+  باعث مستطیل کهنه نمی‌شود.
+- `crossing` راهروی بین دو کادر است: باند عمودی بین لبه‌ی Popup و لبه‌ی Dock، فقط روی هم‌پوشانی افقی
+  دو مستطیل؛ یک مستطیل بزرگ «امن» ساخته نمی‌شود.
+- هر نمونه‌ی تغییر یافته یک شماره‌ی یکتا (`seq`) دارد و UI نمونه‌ای با `seq` قدیمی‌تر را دور
+  می‌ریزد؛ بنابراین نمونه‌ای که پیش از بسته شدن Popup صف شده نمی‌تواند نشست بعدی را ببندد.
+- ردیابی در Drag بومی، حالت minimize، modal باز (`_overlayOpen`) و دیالوگ بومی فایل (`_dialogOpen`)
+  نمونه نمی‌گیرد تا ناحیه‌ی قبلی حفظ شود و مهار خود UI حاکم بماند. با خروج از Popup یا بسته شدن
+  پنجره، تایمر متوقف می‌شود.
 
 ## ماشین حالت
 
@@ -30,14 +51,18 @@ Pin موقت و پایدار، و مهار dismiss هنگام باز بودن mo
 
 | رویداد | رفتار |
 |---|---|
-| باز شدن با Hover (`source: 'hover'`) | شروع مهلت عبور: `max(hoverCloseDelayMs, DOCK_HOVER_CROSSING_MIN_MS)` |
+| باز شدن با Hover (`source: 'hover'`) | شروع مهلت عبور به‌عنوان fallback: `max(hoverCloseDelayMs, DOCK_HOVER_CROSSING_MIN_MS)` |
 | باز شدن با کلیک/سیستم (`source: 'click'`/`'user'`) | بدون مهلت؛ Popup باز می‌ماند |
 | `pointerenter` / `pointermove` / `pointerdown` روی Popup | لغو مهلت (موس رسیده است)؛ از این پس «وارد شده» ثبت می‌شود |
-| `pointerleave` از Popup | شروع مهلت بستن؛ اگر اشاره‌گر قبلاً وارد شده باشد با `hoverCloseDelayMs`، وگرنه با مهلت عبور |
+| ناحیه‌ی Host `dock` یا `crossing` | لغو مهلت؛ اشاره‌گر در ناحیه‌ی عبور است |
+| ناحیه‌ی Host `popup` | لغو مهلت و ثبت «وارد شده»؛ اشاره‌گر روی پنل است |
+| ناحیه‌ی Host `outside` | شروع مهلت بستن با `hoverCloseDelayMs` (اگر نشست Hover باشد یا اشاره‌گر قبلاً وارد شده باشد) |
+| ناحیه‌ی Host `unknown` | بازگشت به مهلت عبور layout |
+| `pointerleave` از Popup | اگر Host در حال ردیابی باشد فقط حالت موس را پاک می‌کند (نمونه‌ی بعدی Host تصمیم می‌گیرد)؛ وگرنه مهلت بستن با `hoverCloseDelayMs` |
 | پایان مهلت در حالی که Pin/modal/context/input فعال است | بسته نمی‌شود |
 | Pin موقت | تا پایان همین نشست Popup، بستن Hover را مهار می‌کند |
 | Pin پایدار | در `popupPinSticky` ذخیره می‌شود و پس از اجرای مجدد هم فعال است |
-| `closed()` | مهلت، منبع باز شدن، حالت «وارد شده»، حالت موس و Pin موقت پاک می‌شوند |
+| `closed()` | مهلت، منبع باز شدن، حالت «وارد شده»، حالت موس، ناحیه و Pin موقت پاک می‌شوند |
 
 سه سیگنال ورود لازم است چون پنجره‌ی Popup زیر اشاره‌گرِ ثابت جابه‌جا می‌شود و Chromium همیشه
 `pointerenter` تولید نمی‌کند؛ بدون آن، مهلت عبور می‌توانست در حالی تمام شود که اشاره‌گر روی پنل است.
@@ -70,6 +95,11 @@ Pin موقت و پایدار، و مهار dismiss هنگام باز بودن mo
 
 ## قرارداد Host و UI
 
+- `bridge.mode('popup', { activate, source })` همان action موجود `mode` را می‌فرستد؛ Host فیلد
+  `source` را می‌خواند و فقط برای `hover` (با `activate: false`) ردیابی اشاره‌گر را شروع می‌کند.
+- Host ناحیه را با `window.ShavinHost.hoverPointerRegion(region, seq)` به صفحه می‌فرستد. این یک
+  فراخوانی اسکریپت از Host است، نه action جدید bridge؛ `BridgeMessageValidator.AllowedActions`
+  تغییر نکرده است.
 - `bridge.uiState({ overlayOpen, popupPinned })` روی همان action موجود `uiState` فرستاده می‌شود؛
   action جدیدی به `BridgeMessageValidator.AllowedActions` اضافه نشده است و Host فقط فیلدهایی را
   می‌خواند که دریافت کرده است (سازگار با پیام قدیمی که فقط `overlayOpen` داشت).
@@ -85,15 +115,20 @@ node --test tests-js/popup-dismiss.test.js
 python3 -m http.server 8099 --bind 127.0.0.1 --directory src/ShavinCalendar.App/Web &
 node tests-js/browser/popup-dismiss.mjs
 node tests-js/browser/dock-hover.mjs
+node tests-js/browser/dock-drag.mjs
 node tests-js/browser/host-bridge.mjs
 ```
 
 - تست واحد: گذارهای ماشین (مهلت عبور، enter/leave، Pin، مهار، clamp)، تفکیک مهلت عبور از
-  `hoverCloseDelayMs`، ورود با `pointermove`/`pointerdown`، اعتبارسنجی و ماندگاری دو کلید،
-  و قرارداد متنی Host/UI.
+  `hoverCloseDelayMs`، ورود با `pointermove`/`pointerdown`، ناحیه‌های Host (dock/crossing/popup/outside/unknown)،
+  لغو مهلت روی Dock و راهرو، مهلت کاربر روی `outside`، بی‌اثر بودن نمونه‌ی قدیمی، تک‌بودن تایمر در
+  حرکت سریع، اعتبارسنجی و ماندگاری دو کلید، و قرارداد متنی Host/UI.
 - تست Chromium: عبور از فاصله، خروج نهایی، ورود با حرکت/کلیک داخل پنل، Pin موقت و پایدار (با reload)،
-  مهار با modal، context menu و فیلد متنی، `pointercancel` بی‌اثر روی بلوک reopen، و semantics Escape.
+  مهار با modal، context menu و فیلد متنی، `pointercancel` بی‌اثر روی بلوک reopen، semantics Escape،
+  و مسیر پیام `hover-pointer-region` (ناحیه‌ی امن، `outside`، نمونه‌ی قدیمی، مهار modal).
 - تست Host Bridge (mock): پیام `uiState` با `popupPinned` در سه حالت Pin.
+- تست Core (`src/ShavinCalendar.Core.Tests/HoverCrossingTests.cs`): طبقه‌بندی ناحیه با هندسه‌ی واقعی
+  `DockGeometry.PlaceDock`/`PlacePopup`، راهروی بالا/پایین، مرزها، ورودی غیرمتناهی و نام‌گذاری ناحیه.
 
 ## رویه‌ی تست دستی روی Windows
 
@@ -101,20 +136,23 @@ node tests-js/browser/host-bridge.mjs
    Popup نباید در مسیر بسته شود.
 2. همان کار را با حرکت سریع تکرار کنید: Popup باید باز بماند و پس از ورود، با خروج نهایی و
    `hoverCloseDelayMs` بسته شود.
-3. Popup را باز کنید و موس را بیرون نگه دارید: پس از مهلت عبور بسته می‌شود و تا خروج/ورود دوباره‌ی
-   اشاره‌گر روی Orb بلافاصله باز نمی‌شود (بدون فلش).
-4. Popup را باز کنید و موس را مستقیم روی پنل ببرید بدون `pointerenter` طبیعی (مثلاً از لبه): پنل نباید بسته شود.
-5. یک بار Popup را با کلیک باز کنید و بدون ورود به پنل رها کنید: بلافاصله بسته نمی‌شود.
+3. موس را روی Orb نگه دارید و پس از باز شدن Popup چند ثانیه همان‌جا بمانید: Popup نباید بسته شود
+   (این مورد در نسخه‌ی قبلی با مهلت ۱۵۰۰ms زودتر بسته می‌شد).
+4. Popup را باز کنید و موس را بیرون نگه دارید: پس از `hoverCloseDelayMs` بسته می‌شود و تا خروج/ورود
+   دوباره‌ی اشاره‌گر روی Orb بلافاصله باز نمی‌شود (بدون فلش).
+5. Popup را باز کنید و موس را مستقیم روی پنل ببرید بدون `pointerenter` طبیعی (مثلاً از لبه): پنل نباید بسته شود.
+6. یک بار Popup را با کلیک باز کنید و بدون ورود به پنل رها کنید: بلافاصله بسته نمی‌شود.
 
 ## محدودیت‌های شناخته‌شده
 
 - تست واقعی Windows (focus، `Deactivated`، عبور موس روی دسکتاپ، منوی context بومی) در محیط
-  Linux قابل اجرا نیست و در گزارش PR «Windows tested: NO» ثبت شده است.
+  Linux قابل اجرا نیست و در گزارش PR «Windows tested: NO» ثبت شده است. هندسه و طبقه‌بندی ناحیه با
+  تست Core و پیام bridge شبیه‌سازی شده‌اند، اما رفتار واقعی WebView2/WPF هنوز تأیید نشده است.
 - در build مرورگری، Popup تمام viewport را می‌پوشاند؛ بنابراین خروج موس از Popup با
-  `dispatchEvent` شبیه‌سازی می‌شود و کلیک بیرون معادل Host ندارد.
-- مهلت عبور یک تقریب است، نه یک ناحیه‌ی تعاملی واحد: چون Dock و Popup دو پنجره‌ی بومی جدا هستند،
-  UI نمی‌تواند بداند اشاره‌گر در فاصله‌ی بین آن‌هاست. راه‌حل کامل، ردیابی موقعیت اشاره‌گر در Host
-  (`GetCursorPos` + مستطیل Dock/Popup) یا گسترش پنجره‌ی Popup تا ناحیه‌ی Dock است؛ هر دو خارج از
-  محدوده‌ی این فاز نگه داشته شدند و اینجا ثبت می‌شوند.
+  `dispatchEvent` شبیه‌سازی می‌شود و کلیک بیرون معادل Host ندارد. این build هیچ نمونه‌ی اشاره‌گر Host
+  ندارد، پس همان مهلت `DOCK_HOVER_CROSSING_MIN_MS` را به‌عنوان fallback نگه می‌دارد.
+- ردیابی Host یک نمونه‌برداری ۱۰۰ms با `GetCursorPos` است، نه mouse hook سراسری؛ عبور بسیار سریع
+  ممکن است بین دو نمونه دیده نشود، اما چون هر دو سر مسیر ناحیه‌ی امن‌اند Popup بسته نمی‌شود. این
+  نمونه‌برداری فقط تا وقتی Popupِ Hover باز است اجرا می‌شود.
 - منوی راست‌کلیک کامل (P2-05) هنوز وجود ندارد؛ در این وظیفه فقط وضعیت «منوی context باز است»
   برای مهار dismiss پیاده شده و P2-05 آن را به منوی واقعی وصل می‌کند.
