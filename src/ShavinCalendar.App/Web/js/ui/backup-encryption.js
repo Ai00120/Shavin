@@ -112,13 +112,14 @@ export function openEncryptedBackupCreate(state, { reopen } = {}) {
 
     // Captured once and cleared before the native save dialog opens, so the
     // secret is not left in a live field while the user is picking a file.
+    const acknowledged = acknowledge.checked;
     const passphrase = password.value;
     password.value = '';
     confirmation.value = '';
     submitButton.disabled = true;
     status.textContent = t('encryptedBackupWorking');
 
-    const result = await bridge.createEncryptedBackup(passphrase);
+    const result = await bridge.createEncryptedBackup(passphrase, acknowledged);
     submitButton.disabled = false;
     status.textContent = '';
 

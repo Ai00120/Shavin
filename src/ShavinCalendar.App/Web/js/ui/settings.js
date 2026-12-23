@@ -772,6 +772,18 @@ export function openSettings(state) {
   };
   refreshBackupHealth();
 
+  // Encrypted backup is a separate, clearly labelled group: the plaintext
+  // actions above stay the default and the recovery path.
+  const encryptedButtons = h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
+    button(t('encryptedBackupCreate'), 'subtle-btn', () => {
+      if (!bridge.isHost) { showToast(t('encryptedBackupUnsupported'), 'error'); return; }
+      openEncryptedBackupCreate(state, { reopen: () => openSettings(state) });
+    }, { dataset: { encryptedBackupCreate: '' } }),
+    button(t('encryptedBackupRestore'), 'subtle-btn', () => {
+      if (!bridge.isHost) { showToast(t('encryptedBackupUnsupported'), 'error'); return; }
+      openEncryptedBackupRestore(state, { reopen: () => openSettings(state) });
+    }, { dataset: { encryptedBackupRestore: '' } })
+  ]);
   const dataButtons = h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
     button(t('backupNow'), 'subtle-btn', async () => {
       const result = await bridge.backupNow();
@@ -789,16 +801,6 @@ export function openSettings(state) {
         showToast(t('saved'), 'success');
       } else showToast(result.error || t('unsupported'), 'error');
     }),
-    // Encrypted backup is a separate, clearly labelled choice: the plaintext
-    // backup above stays the default and the recovery path.
-    button(t('encryptedBackupCreate'), 'subtle-btn', () => {
-      if (!bridge.isHost) { showToast(t('encryptedBackupUnsupported'), 'error'); return; }
-      openEncryptedBackupCreate(state, { reopen: () => openSettings(state) });
-    }, { dataset: { encryptedBackupCreate: '' } }),
-    button(t('encryptedBackupRestore'), 'subtle-btn', () => {
-      if (!bridge.isHost) { showToast(t('encryptedBackupUnsupported'), 'error'); return; }
-      openEncryptedBackupRestore(state, { reopen: () => openSettings(state) });
-    }, { dataset: { encryptedBackupRestore: '' } }),
     button(t('exportData'), 'subtle-btn', () => state.exportJson()),
     button(t('importData'), 'subtle-btn', () => state.importJson()),
     button(t('diagnostics'), 'subtle-btn', async () => {
@@ -1098,8 +1100,9 @@ export function openSettings(state) {
       formRow(t('backupHealth'), backupHealthBox, { full: true }),
       formRow(t('dataPath'), dataPath, { full: true }),
       formRow(t('restore'), backupSelect, { full: true }),
+      dataButtons,
       h('p', { class: 'muted', id: 'encryptedBackupHint' }, t('encryptedBackupPlaintextHint')),
-      dataButtons
+      encryptedButtons
     ]),
     h('div', { class: 'settings-section' }, [
       h('h4', {}, t('about')),

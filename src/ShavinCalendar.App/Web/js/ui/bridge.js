@@ -407,9 +407,9 @@ export const bridge = {
   },
   // The passphrase is only ever a request field: it is not kept in this module
   // or in the browser storage, and the host answers with a code only.
-  async createEncryptedBackup(passphrase) {
+  async createEncryptedBackup(passphrase, acknowledgeUnrecoverable) {
     return HOST
-      ? request('createEncryptedBackup', { passphrase, acknowledgeUnrecoverable: true }, 180000)
+      ? request('createEncryptedBackup', { passphrase, acknowledgeUnrecoverable: acknowledgeUnrecoverable === true }, 180000)
       : { ok: false, unsupported: true };
   },
   async restoreEncryptedBackup(passphrase) {

@@ -160,6 +160,15 @@ try {
   assert.equal(labels.restore, FA.encryptedBackupRestore);
   assert.equal(labels.hint, FA.encryptedBackupPlaintextHint);
   assert.match(labels.hint, /پیوست/, 'the hint names the attachments exclusion');
+  // The backup section sits below the fold of the settings dialog; the
+  // screenshot is evidence of how the two actions read beside the plaintext one.
+  await page.evaluate(() => {
+    const card = document.querySelector('.modal-card');
+    const target = document.getElementById('encryptedBackupHint');
+    if (card) card.scrollTop = target ? target.offsetTop : card.scrollHeight;
+  });
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: path.join(OUT, 'backup-encryption-00-settings.png') });
 
   // ---------- the create dialog explains the scope and the password rule ----------
   await openCreate(page);

@@ -169,7 +169,9 @@ test('nothing in the UI stores, logs, or renders a passphrase', () => {
     assert.doesNotMatch(source, /persist\(/, 'the workflow never saves the document itself');
   }
   // The bridge only posts the passphrase as a request field.
-  assert.match(bridgeJs, /request\('createEncryptedBackup', \{ passphrase, acknowledgeUnrecoverable: true \}/);
+  // The host receives the acknowledgement the user gave, not a hardcoded one.
+  assert.match(bridgeJs, /request\('createEncryptedBackup', \{ passphrase, acknowledgeUnrecoverable: acknowledgeUnrecoverable === true \}/);
+  assert.match(dialogJs, /bridge\.createEncryptedBackup\(passphrase, acknowledged\)/);
   assert.match(bridgeJs, /request\('restoreEncryptedBackup', \{ passphrase \}/);
   // The document and its defaults never gain a passphrase field.
   const preferences = defaultPreferences();
@@ -186,9 +188,10 @@ test('the host never logs a passphrase and only allow-lists the two actions', ()
     validator.indexOf('};', validator.indexOf('AllowedActions = new HashSet<string>')));
   assert.match(allowed, /"createEncryptedBackup"/);
   assert.match(allowed, /"restoreEncryptedBackup"/);
-  // The host validates the passphrase and the acknowledgement before creating.
+  // The host validates the passphrase, the acknowledgement and the enable plan
+  // before creating anything.
   assert.match(mainWindow, /BackupEncryptionPolicy\.PassphraseProblem\(passphrase\)/);
-  assert.match(mainWindow, /acknowledgeUnrecoverable: true\)/);
+  assert.match(mainWindow, /PlanEnable\(acknowledgeUnrecoverable: true\)/);
 });
 
 test('a restore is confirmed before the live document is replaced', () => {
@@ -204,7 +207,7 @@ test('a restore is confirmed before the live document is replaced', () => {
 });
 
 test('the browser build reports the feature as unavailable instead of pretending', () => {
-  assert.match(bridgeJs, /createEncryptedBackup\(passphrase\) \{[\s\S]*?\{ ok: false, unsupported: true \}/);
+  assert.match(bridgeJs, /createEncryptedBackup\(passphrase, acknowledgeUnrecoverable\) \{[\s\S]*?\{ ok: false, unsupported: true \}/);
   assert.match(bridgeJs, /restoreEncryptedBackup\(passphrase\) \{[\s\S]*?\{ ok: false, unsupported: true \}/);
   assert.ok(hasBoth('encryptedBackupUnsupported'));
   // The settings buttons refuse before opening a dialog without a host.

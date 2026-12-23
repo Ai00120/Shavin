@@ -607,6 +607,7 @@ public sealed class BackupService
         byte[] bytes, CancellationToken cancellationToken = default)
     {
         if (bytes is null || bytes.Length == 0) return BackupRestoreResult.Failure("invalid-document");
+        if (bytes.LongLength > AppPaths.MaxJsonImportBytes) return BackupRestoreResult.Failure("too-large");
         if (!await _gate.WaitAsync(0, cancellationToken)) return BackupRestoreResult.Failure("busy");
         try
         {
@@ -627,9 +628,6 @@ public sealed class BackupService
     private async Task<BackupRestoreResult> PrepareRestoreCoreAsync(
         byte[] bytes, BackupRecord? record, CancellationToken cancellationToken)
     {
-        if (bytes.LongLength > AppPaths.MaxJsonImportBytes)
-            return BackupRestoreResult.Failure("too-large");
-
         JsonElement data;
         try
         {

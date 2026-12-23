@@ -2054,7 +2054,19 @@ public partial class MainWindow : Window
             }
 
             // The dialog just collected the explicit acknowledgement the switch
-            // requires, so enabling here records that one decision only.
+            // requires, so enabling here records that one decision only.  The
+            // plan is checked first because EnableAsync is a no-op when refused,
+            // and a silent no-op would surface later as "disabled".
+            var plan = _encryption.PlanEnable(acknowledgeUnrecoverable: true);
+            if (!plan.Allowed)
+            {
+                await RespondAsync(requestId, new
+                {
+                    ok = false,
+                    error = plan.Error ?? BackupEncryptionErrors.EncryptionDisabled
+                });
+                return;
+            }
             await _encryption.EnableAsync(acknowledgeUnrecoverable: true);
             var created = await _encryption.CreateAsync(source.Name, passphrase, acknowledgeUnrecoverable: true);
             if (!created.Ok || created.Record is null)
@@ -2119,7 +2131,8 @@ public partial class MainWindow : Window
         if (!created.Ok || created.Record is null)
             return (null, created.Busy ? BackupEncryptionErrors.Busy : created.Error ?? "backup-failed");
         await PushBackupHealthAsync();
-        return (NewestVerified(await Task.Run(() => _backups.Inspect())), null);
+        var verified = NewestVerified(await Task.Run(() => _backups.Inspect()));
+        return (verified, verified is null ? BackupEncryptionErrors.SourceNotVerified : null);
     }
 
     /// <summary>

@@ -944,8 +944,11 @@ python3 scripts/make_manifest.py --final
   `[data-encrypted-backup-create]` / `[data-encrypted-backup-restore]`
   (`js/ui/backup-encryption.js` around the pure `js/core/backup-encryption.js`,
   bridge actions `createEncryptedBackup`/`restoreEncryptedBackup`). Create asks
-  for the passphrase twice plus an explicit acknowledgement (the same
-  five-warning set), enables the switch with that acknowledgement, seals the
+  for the passphrase twice plus an explicit acknowledgement (the dialog states
+  the three consequences that matter there: the passphrase is the only key, a
+  lost passphrase means the file never opens, and the plaintext backup stays the
+  recovery path), sends that acknowledgement to the host, which checks
+  `PlanEnable` and then enables the switch, seals the
   newest **verified** plaintext backup (creating one first when none exists) and
   copies the container out with `ExportContainerAsync`: a verbatim ciphertext
   copy, absolute target outside the data/backup folders, never overwriting,
