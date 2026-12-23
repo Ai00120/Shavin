@@ -240,8 +240,8 @@ python3 scripts/make_manifest.py --final
   the widest reading, because the afternoon suffix `ب.ظ` is wider than the
   morning `ق.ظ` and medium is the tightest size, and
   `tests-js/browser/dock-readability.mjs` measures that widest reading and the
-  composited contrast at every size so the check does not depend on the hour it
-  runs at. No
+  composited contrast at every size, in both locales and both numbering systems
+  (`arabext`/`latn`), so the check does not depend on the hour it runs at. No
   schema change and no locale-driven data write. Guarded by
   `tests-js/a11y.test.js`, `tests-js/browser/accessibility.mjs` and the
   existing browser suite; docs live in `docs/ACCESSIBILITY_FA.md`. NVDA/
