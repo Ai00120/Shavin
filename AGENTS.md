@@ -232,12 +232,16 @@ python3 scripts/make_manifest.py --final
   meaning is also carried by an underline and a `◆` mark, not colour alone.
   `prefers-reduced-motion` and the stored `reducedMotion` both cancel
   transitions, animations and hover transforms, and `forced-colors` keeps a
-  system-colour focus ring. The dock clock keeps its 15.5/18 px typography and
-  uses a slight horizontal scale (`scaleX(.88)`) so Persian 12-hour text fits
-  the orb; the scale is sized for the widest reading, because the afternoon
-  suffix `ب.ظ` is wider than the morning `ق.ظ` and medium is the tightest size,
-  and `tests-js/browser/dock-readability.mjs` measures that widest reading at
-  every size so the check does not depend on the hour it runs at. No
+  system-colour focus ring. The dock clock is 13.5/16.5/19 px (small/medium/
+  large), paints at full opacity and keeps normal tracking, so its `--on-accent`
+  text clears the 4.5:1 floor on both accent stops in every theme (dark 6.27:1,
+  light 5.57:1, high contrast 14.67:1). It keeps a slight horizontal scale
+  (`scaleX(.88)`) so Persian 12-hour text fits the orb; the scale is sized for
+  the widest reading, because the afternoon suffix `ب.ظ` is wider than the
+  morning `ق.ظ` and medium is the tightest size, and
+  `tests-js/browser/dock-readability.mjs` measures that widest reading and the
+  composited contrast at every size, in both locales and both numbering systems
+  (`arabext`/`latn`), so the check does not depend on the hour it runs at. No
   schema change and no locale-driven data write. Guarded by
   `tests-js/a11y.test.js`, `tests-js/browser/accessibility.mjs` and the
   existing browser suite; docs live in `docs/ACCESSIBILITY_FA.md`. NVDA/
