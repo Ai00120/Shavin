@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseRRule, buildRRule, expandOccurrences, eventDurationMinutes, recurrenceSummary
+  parseRRule, buildRRule, expandOccurrences, eventDurationMinutes, recurrenceSummary,
+  maxOccurrenceSpanDays, OCCURRENCE_LOOKBACK_DAYS, addDaysToISO
 } from '../src/ShavinCalendar.App/Web/js/core/recurrence.js';
 import { wallTimeToInstant } from '../src/ShavinCalendar.App/Web/js/core/timezone.js';
 
@@ -240,4 +241,96 @@ test('long daily series expansion stays fast', () => {
 test('human readable recurrence summary is localised', () => {
   assert.equal(recurrenceSummary(parseRRule('FREQ=WEEKLY'), 'fa'), 'هفتگی');
   assert.match(recurrenceSummary(parseRRule('FREQ=MONTHLY;INTERVAL=2'), 'en'), /every 2 month/);
+});
+
+// PERF-01: a window query used to expand every occurrence from DTSTART even
+// though it discards the ones before the window. DAILY/WEEKLY now start at the
+// window edge when the rule has no COUNT. These tests pin the produced set to
+// the full-history expansion so the fast-forward cannot change a date.
+test('windowed expansion matches the full-history expansion', () => {
+  const historyStart = '1900-01-01';
+  const rules = [
+    'FREQ=DAILY',
+    'FREQ=DAILY;INTERVAL=3',
+    'FREQ=DAILY;UNTIL=20240110',
+    'FREQ=DAILY;COUNT=10',
+    'FREQ=WEEKLY',
+    'FREQ=WEEKLY;INTERVAL=2',
+    'FREQ=WEEKLY;BYDAY=MO,WE,FR',
+    'FREQ=WEEKLY;BYDAY=TU;WKST=SU;INTERVAL=3',
+    'FREQ=WEEKLY;UNTIL=20240120',
+    'FREQ=WEEKLY;COUNT=5',
+    'FREQ=MONTHLY;BYDAY=2TU',
+    'FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=10'
+  ];
+  const windows = [['2023-12-20', '2024-01-15'], ['2024-02-01', '2024-02-29'], ['2024-01-04', '2024-01-05']];
+  const shape = (occurrences) => occurrences.map((o) => [o.date, o.time, o.recurrenceId, Boolean(o.isOverride)]);
+  for (const text of rules) {
+    const event = { ...base, start: { date: '2024-01-01', time: '09:00', tz: 'UTC' }, recurrence: parseRRule(text) };
+    for (const [from, to] of windows) {
+      const windowed = expandOccurrences(event, from, to);
+      const full = expandOccurrences(event, historyStart, to, { maxOccurrences: 100000 })
+        .filter((occurrence) => occurrence.date >= from);
+      assert.deepEqual(shape(windowed), shape(full), `${text} in ${from}..${to}`);
+    }
+  }
+});
+
+test('a late window of a long weekly series returns only its tail', () => {
+  const event = { ...base, start: { date: '2000-01-03', time: '09:00', tz: 'UTC' }, recurrence: parseRRule('FREQ=WEEKLY') };
+  const occurrences = expandOccurrences(event, '2024-01-01', '2024-01-31');
+  assert.deepEqual(occurrences.map((o) => o.date), ['2024-01-01', '2024-01-08', '2024-01-15', '2024-01-22', '2024-01-29']);
+});
+
+test('maxOccurrenceSpanDays measures the longest occurrence and caps at the lookback bound', () => {
+  const hourly = { ...base, durationMinutes: 60 };
+  const allDayThree = { id: 'a', allDay: true, start: { date: '2024-05-01', tz: 'UTC' }, durationMinutes: 3 * 1440 };
+  const timedTwoDays = { ...base, durationMinutes: 2000 };
+  assert.equal(maxOccurrenceSpanDays([]), 1);
+  assert.equal(maxOccurrenceSpanDays([hourly]), 1);
+  assert.equal(maxOccurrenceSpanDays([hourly, allDayThree]), 3);
+  assert.equal(maxOccurrenceSpanDays([hourly, timedTwoDays]), 2);
+
+  const withOverride = {
+    ...hourly,
+    overrides: [{ id: 'o', recurrenceId: '2024-01-02', start: { date: '2024-01-02', time: '09:00', tz: 'UTC' }, durationMinutes: 5 * 1440, allDay: false }]
+  };
+  assert.equal(maxOccurrenceSpanDays([hourly, withOverride]), 5);
+
+  const huge = { ...base, durationMinutes: 400 * 1440 };
+  assert.equal(maxOccurrenceSpanDays([huge]), OCCURRENCE_LOOKBACK_DAYS);
+});
+
+test('the computed lookback keeps every multi-day occurrence the 370-day lookback kept', () => {
+  const multiDayWeekly = {
+    id: 'weekly-span', allDay: false,
+    start: { date: '2024-01-01', time: '09:00', tz: 'UTC' },
+    durationMinutes: 5 * 1440,
+    recurrence: parseRRule('FREQ=WEEKLY')
+  };
+  const longSingle = {
+    id: 'single-span', allDay: false,
+    start: { date: '2024-03-01', time: '09:00', tz: 'UTC' },
+    durationMinutes: 10 * 1440
+  };
+  const events = [multiDayWeekly, longSingle];
+  const from = '2024-03-07';
+  const to = '2024-03-12';
+  const collect = (lookback) => {
+    const out = [];
+    for (const event of events) {
+      for (const occurrence of expandOccurrences(event, addDaysToISO(from, -lookback), to)) {
+        if (occurrence.endDate < from) continue;
+        if (occurrence.date > to) continue;
+        out.push([event.id, occurrence.date, occurrence.endDate]);
+      }
+    }
+    return out.sort((a, b) => String(a).localeCompare(String(b)));
+  };
+  const tight = collect(maxOccurrenceSpanDays(events));
+  assert.deepEqual(tight, collect(OCCURRENCE_LOOKBACK_DAYS));
+  // The 2024-03-04 occurrence spans into 2024-03-07, so a one-day lookback
+  // would drop it; the computed lookback keeps it.
+  assert.ok(tight.some((row) => row[0] === 'weekly-span' && row[1] === '2024-03-04'));
+  assert.ok(!collect(1).some((row) => row[0] === 'weekly-span' && row[1] === '2024-03-04'));
 });

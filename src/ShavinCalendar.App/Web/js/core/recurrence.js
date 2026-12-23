@@ -155,7 +155,12 @@ function yearlyOrdinalWeekdayDays(year, dayIndex, ordinal) {
   return days[days.length + ordinal] ? [days[days.length + ordinal]] : [];
 }
 
-function candidateDates(rule, startDate, rangeEndISO) {
+// `rangeStartISO` is an optional lower bound. When the caller knows that the
+// series has no COUNT, every occurrence before it is discarded later anyway, so
+// DAILY/WEEKLY can start at the first interval step that can still reach it
+// instead of walking the whole history from DTSTART. The phase is unchanged:
+// the step index is still a multiple of `interval` from DTSTART.
+function candidateDates(rule, startDate, rangeEndISO, rangeStartISO = null) {
   const { y: sy, m: sm, d: sd } = splitISO(startDate);
   const dates = [];
   const interval = Math.max(1, rule.interval || 1);
@@ -166,7 +171,12 @@ function candidateDates(rule, startDate, rangeEndISO) {
 
   if (rule.freq === 'DAILY') {
     const maxDays = Math.min(MAX_ITERATIONS, isoToJDN(horizon) - isoToJDN(startDate));
-    for (let k = 0; k <= Math.max(0, maxDays); k += interval) {
+    let first = 0;
+    if (rangeStartISO) {
+      const offset = isoToJDN(rangeStartISO) - isoToJDN(startDate);
+      if (offset > 0) first = Math.ceil(offset / interval) * interval;
+    }
+    for (let k = first; k <= Math.max(0, maxDays); k += interval) {
       dates.push(addDaysToISO(startDate, k));
     }
   } else if (rule.freq === 'WEEKLY') {
@@ -174,7 +184,12 @@ function candidateDates(rule, startDate, rangeEndISO) {
     const firstWeek = weekStart(startDate, wkst);
     const days = byDay.length ? byDay.map((d) => WEEKDAYS[d.day]) : [weekdayIndex(startDate)];
     const maxWeeks = Math.min(MAX_ITERATIONS, Math.ceil((isoToJDN(horizon) - isoToJDN(firstWeek)) / 7) + 1);
-    for (let k = 0; k <= Math.max(0, maxWeeks); k += interval) {
+    let first = 0;
+    if (rangeStartISO) {
+      const offsetWeeks = Math.round((isoToJDN(weekStart(rangeStartISO, wkst)) - isoToJDN(firstWeek)) / 7);
+      if (offsetWeeks > 0) first = Math.ceil(offsetWeeks / interval) * interval;
+    }
+    for (let k = first; k <= Math.max(0, maxWeeks); k += interval) {
       const week = addDaysToISO(firstWeek, k * 7);
       const weekDates = [];
       for (const dayIndex of days) {
@@ -274,6 +289,28 @@ export function eventDurationMinutes(event) {
   return Math.max(0, Math.round((b - a) / 60000));
 }
 
+// The historical lookback bound: a window query never reaches further back
+// than this, even if a record claims a longer span.
+export const OCCURRENCE_LOOKBACK_DAYS = 370;
+
+// The longest number of days any occurrence of `events` can span. A window
+// query only has to look back this far: an occurrence that started earlier
+// ends before the window. Capped at OCCURRENCE_LOOKBACK_DAYS so the result
+// never reaches further back than the fixed lookback it replaces.
+export function maxOccurrenceSpanDays(events) {
+  let span = 1;
+  const consider = (item) => {
+    if (!item) return;
+    const days = Math.ceil(eventDurationMinutes(item) / 1440);
+    if (days > span) span = days;
+  };
+  for (const event of events || []) {
+    consider(event);
+    for (const override of event.overrides || []) consider(override);
+  }
+  return Math.min(OCCURRENCE_LOOKBACK_DAYS, span);
+}
+
 function exdateMatches(exdates, date, time) {
   if (!exdates?.length) return false;
   return exdates.some((value) => {
@@ -326,7 +363,11 @@ export function expandOccurrences(event, rangeStartISO, rangeEndISO, options = {
   if (!rule) {
     push(start.date);
   } else {
-    const candidates = candidateDates(rule, start.date, rangeEndISO)
+    // A COUNT series must be walked from DTSTART so the skipped occurrences
+    // still consume their slot; without COUNT the earlier dates are dropped by
+    // the window filter below, so generation can begin at the window edge.
+    const generateFrom = rule.count == null ? rangeStartISO : null;
+    const candidates = candidateDates(rule, start.date, rangeEndISO, generateFrom)
       .sort(compareISO)
       .filter((date, index, list) => index === 0 || list[index - 1] !== date);
     // RFC 5545 3.8.5.3: DTSTART defines the first instance of the set, even

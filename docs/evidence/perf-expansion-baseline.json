@@ -1,0 +1,144 @@
+{
+  "label": "baseline-wt",
+  "generatedAt": "2026-12-23T17:18:01.122Z",
+  "environment": {
+    "node": "v24.22.3",
+    "platform": "linux 6.8.0-1055-gke",
+    "cpu": "AMD EPYC 9B14",
+    "cores": 4,
+    "runs": 5,
+    "chromium": "141.0.7390.37"
+  },
+  "storage": [
+    {
+      "label": "500 events",
+      "bytes": 569212,
+      "megabytes": 0.54,
+      "events": 500,
+      "validateMs": 1.93,
+      "serializeMs": 5.92,
+      "parseMs": 13.91,
+      "heapMb": 28.48
+    },
+    {
+      "label": "2000 events (~2 MB)",
+      "bytes": 2080349,
+      "megabytes": 1.98,
+      "events": 2000,
+      "validateMs": 5.16,
+      "serializeMs": 14.79,
+      "parseMs": 40.49,
+      "heapMb": 31.62
+    },
+    {
+      "label": "5000 events (~5 MB cap)",
+      "bytes": 5124759,
+      "megabytes": 4.89,
+      "events": 5000,
+      "validateMs": 12.52,
+      "serializeMs": 45.9,
+      "parseMs": 107.87,
+      "heapMb": 37.72
+    }
+  ],
+  "browser": [
+    {
+      "dataset": "500",
+      "events": 500,
+      "coldStartMs": 343.46,
+      "popupOpenMs": 23.5,
+      "monthChangeMs": 20,
+      "dockRefreshMs": 10,
+      "popupRefreshMs": 18.7,
+      "fullRefreshMs": 41.7,
+      "searchColdMs": 26.8,
+      "searchWarmMs": 7.7,
+      "searchHits": 0,
+      "saveMs": 29.8,
+      "renders": {
+        "dockRefresh": {
+          "dock": 5,
+          "popup": 0,
+          "full": 0
+        },
+        "popupRefresh": {
+          "dock": 0,
+          "popup": 5,
+          "full": 0
+        },
+        "popupMonthChange": {
+          "dock": 0,
+          "popup": 5,
+          "full": 0
+        },
+        "fullRefresh": {
+          "dock": 0,
+          "popup": 0,
+          "full": 5
+        }
+      },
+      "cpu": {
+        "taskSeconds": 1.65,
+        "scriptSeconds": 0.06,
+        "layoutSeconds": 0.25,
+        "styleSeconds": 0.13
+      },
+      "heapMb": 5.14,
+      "heapAfterLoadMb": 3.04,
+      "nodes": 2644,
+      "errors": []
+    },
+    {
+      "dataset": "5000",
+      "events": 5000,
+      "coldStartMs": 915.29,
+      "popupOpenMs": 73.3,
+      "monthChangeMs": 90.1,
+      "dockRefreshMs": 54.8,
+      "popupRefreshMs": 73.5,
+      "fullRefreshMs": 72.4,
+      "searchColdMs": 53.2,
+      "searchWarmMs": 19.1,
+      "searchHits": 0,
+      "saveMs": 83.4,
+      "renders": {
+        "dockRefresh": {
+          "dock": 5,
+          "popup": 0,
+          "full": 0
+        },
+        "popupRefresh": {
+          "dock": 0,
+          "popup": 5,
+          "full": 0
+        },
+        "popupMonthChange": {
+          "dock": 0,
+          "popup": 5,
+          "full": 0
+        },
+        "fullRefresh": {
+          "dock": 0,
+          "popup": 0,
+          "full": 5
+        }
+      },
+      "cpu": {
+        "taskSeconds": 3.72,
+        "scriptSeconds": 0.09,
+        "layoutSeconds": 0.3,
+        "styleSeconds": 0.14
+      },
+      "heapMb": 13.73,
+      "heapAfterLoadMb": 7.65,
+      "nodes": 5221,
+      "errors": []
+    }
+  ],
+  "stress": {
+    "events": 50000,
+    "popupOpenMs": 115.6,
+    "monthChangeMs": 123.5,
+    "fullOpenMs": 103.2
+  }
+}
