@@ -27,12 +27,11 @@ test('the popup position is one canonical registry value, separate from the dock
   assert.match(position, /public static bool TryParseCanonical\(string\? text, out double leftPx, out double topPx\)/);
 });
 
-test('an explicit popup open restores the saved box; hover keeps the dock-adjacent corridor', () => {
+test('every popup open restores the saved box, including the hover preview', () => {
   const source = setMode();
-  assert.match(source, /var useStoredPopup = _hasPopupPosition &&\s*!string\.Equals\(source, "hover", StringComparison\.Ordinal\);/);
-  assert.match(source, /"popup" => DockGeometry\.ResolvePopup\(\s*useStoredPopup, _popupLeftPx, _popupTopPx,/);
+  assert.match(source, /"popup" => DockGeometry\.ResolvePopup\(\s*_hasPopupPosition, _popupLeftPx, _popupTopPx,/);
   const popupArm = source.match(/"popup" => DockGeometry\.ResolvePopup\([\s\S]*?\),/)?.[0] ?? '';
-  assert.doesNotMatch(popupArm, /SavePopupPosition|_hasPopupPosition = true/);
+  assert.doesNotMatch(popupArm, /source|hover|SavePopupPosition|_hasPopupPosition = true/);
 });
 
 test('only a real popup drag persists the position', () => {

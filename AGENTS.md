@@ -382,9 +382,10 @@ python3 scripts/make_manifest.py --final
   user-dragged popup keeps its own atomic `PopupPosition` value in the same
   canonical form: `DockGeometry.ResolvePopup` restores it inside the monitor
   that owns the saved box (nearest when that display is gone) and falls back to
-  the dock-relative `PlacePopup` when the value is absent or invalid, while a
-  hover-open keeps the dock-adjacent default so the pointer crossing corridor
-  stays valid. Display changes, taskbar moves (`SystemParameters.WorkArea`) and
+  the dock-relative `PlacePopup` when the value is absent or invalid. Every
+  popup open, including the hover preview, uses the saved box; the hover
+  transition itself (`activate:false`, `source` and pointer tracking) is
+  unchanged. Display changes, taskbar moves (`SystemParameters.WorkArea`) and
   resume all funnel through one re-clamp. Guarded by the Core
   `DockGeometryTests`/`PopupPositionTests`,
   `tests-js/dock-drag.test.js` and `tests-js/popup-position.test.js`; docs live

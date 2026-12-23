@@ -2250,14 +2250,13 @@ public partial class MainWindow : Window
         ShowInTaskbar = next == "full";
         if (!keepMinimized) WindowState = WindowState.Normal;
 
-        // Hover-open keeps the dock-adjacent default so the pointer crossing
-        // corridor stays valid; every explicit open restores the dragged box.
-        var useStoredPopup = _hasPopupPosition &&
-            !string.Equals(source, "hover", StringComparison.Ordinal);
+        // A saved popup box is the user's choice for every open, including the
+        // hover preview; the hover transition itself (activate:false, source and
+        // pointer tracking) is unchanged.
         var placement = next switch
         {
             "popup" => DockGeometry.ResolvePopup(
-                useStoredPopup, _popupLeftPx, _popupTopPx,
+                _hasPopupPosition, _popupLeftPx, _popupTopPx,
                 dockLeftPx, dockTopPx, _dockSize, _popupWidth, _popupHeight, monitors, area),
             "full" => fullPlacement,
             _ => DockGeometry.PlaceDock(dockLeftPx, dockTopPx, _dockSize, area, DockSnap.EdgeMargin)
