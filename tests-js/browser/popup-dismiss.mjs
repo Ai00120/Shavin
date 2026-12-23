@@ -247,9 +247,13 @@ await sendRegion('popup', 4);
 state = await dismiss();
 assert.equal(state.pending, false, 'arriving in the popup cancels the deadline');
 assert.equal(state.pointerInside, true);
+await sendRegion('dock', 5);
+assert.equal((await dismiss()).pending, false, 'moving back from the popup to the dock stays open');
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'popup');
 await leavePopup();
 assert.equal((await dismiss()).pending, false, 'the host sample decides, a page leave does not race it');
-await sendRegion('outside', 5);
+await sendRegion('outside', 6);
 assert.equal((await dismiss()).pending, true);
 await page.waitForTimeout(CLOSE_DELAY + 250);
 assert.equal(await mode(), 'dock', 'leaving both boxes closes after the configured delay');
@@ -264,7 +268,23 @@ await sendRegion('outside', 10);
 state = await dismiss();
 assert.equal(state.region, 'dock', 'an older sample is ignored');
 assert.equal(state.pending, false, 'the stale sample cannot arm a close');
+// A fast move with no corridor sample must not arm anything either.
+await sendRegion('popup', 21);
+assert.equal((await dismiss()).pending, false, 'a direct dock -> popup jump is safe');
+await sendRegion('outside', 22);
+assert.equal((await dismiss()).pending, true, 'the next real leave still arms the close');
 await toDock();
+
+// Escape still dismisses while a host session is tracking.
+await clickId('dockBtn');
+await page.waitForTimeout(150);
+await forceHoverSession();
+await sendRegion('dock', 40);
+assert.equal((await dismiss()).pending, false);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(200);
+assert.equal(await mode(), 'dock', 'Escape keeps its dismissal path');
+assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 0);
 
 // An open modal still suspends a host-reported leave.
 await clickId('dockBtn');
@@ -272,7 +292,7 @@ await page.waitForTimeout(150);
 await clickId('popupSettings');
 await page.waitForTimeout(250);
 assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 1);
-await sendRegion('outside', 30);
+await sendRegion('outside', 50);
 state = await dismiss();
 assert.equal(state.suppressed, true);
 assert.equal(state.pending, false, 'an active dialog blocks the host leave too');

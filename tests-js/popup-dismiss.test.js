@@ -234,6 +234,37 @@ test('a host popup region stays safe against a page leave and a resumed suppress
   assert.equal(closed.length, 0);
 });
 
+test('moving from the popup back to the dock keeps the popup open', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('popup');
+  assert.equal(machine.pointerInside, true);
+  machine.setPointerRegion('crossing');
+  assert.equal(machine.pending(), false);
+  machine.setPointerRegion('dock');
+  assert.equal(machine.pending(), false, 'the dock is a safe region on the way back too');
+  assert.equal(machine.region, 'dock');
+  timers.runAll();
+  assert.equal(closed.length, 0);
+});
+
+test('a fast jump from the dock straight into the popup arms nothing', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('dock');
+  // No corridor sample: the pointer crossed faster than the 100 ms host poll.
+  machine.setPointerRegion('popup');
+  assert.equal(machine.pending(), false, 'the destination region is enough');
+  assert.equal(machine.entered, true);
+  timers.runAll();
+  assert.equal(closed.length, 0);
+  // A jump from the popup straight outside still arms exactly once.
+  machine.setPointerRegion('outside');
+  assert.equal(machine.pending(), true);
+  timers.runAll();
+  assert.equal(closed.length, 1);
+});
+
 test('a click open arms no deadline, and a later leave still schedules the close', () => {
   const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
   assert.equal(machine.opened({ source: 'click' }), false);

@@ -121,11 +121,12 @@ node tests-js/browser/host-bridge.mjs
 
 - تست واحد: گذارهای ماشین (مهلت عبور، enter/leave، Pin، مهار، clamp)، تفکیک مهلت عبور از
   `hoverCloseDelayMs`، ورود با `pointermove`/`pointerdown`، ناحیه‌های Host (dock/crossing/popup/outside/unknown)،
-  لغو مهلت روی Dock و راهرو، مهلت کاربر روی `outside`، بی‌اثر بودن نمونه‌ی قدیمی، تک‌بودن تایمر در
-  حرکت سریع، اعتبارسنجی و ماندگاری دو کلید، و قرارداد متنی Host/UI.
+  لغو مهلت روی Dock و راهرو، بازگشت Popup→Dock، پرش مستقیم Dock→Popup، مهلت کاربر روی `outside`،
+  بی‌اثر بودن نمونه‌ی قدیمی، تک‌بودن تایمر در حرکت سریع، اعتبارسنجی و ماندگاری دو کلید، و قرارداد متنی Host/UI.
 - تست Chromium: عبور از فاصله، خروج نهایی، ورود با حرکت/کلیک داخل پنل، Pin موقت و پایدار (با reload)،
   مهار با modal، context menu و فیلد متنی، `pointercancel` بی‌اثر روی بلوک reopen، semantics Escape،
-  و مسیر پیام `hover-pointer-region` (ناحیه‌ی امن، `outside`، نمونه‌ی قدیمی، مهار modal).
+  و مسیر پیام `hover-pointer-region` (ناحیه‌ی امن، Back به Dock، پرش سریع، `outside`، نمونه‌ی قدیمی،
+  مهار modal، و Escape در حال ردیابی Host).
 - تست Host Bridge (mock): پیام `uiState` با `popupPinned` در سه حالت Pin.
 - تست Core (`src/ShavinCalendar.Core.Tests/HoverCrossingTests.cs`): طبقه‌بندی ناحیه با هندسه‌ی واقعی
   `DockGeometry.PlaceDock`/`PlacePopup`، راهروی بالا/پایین، مرزها، ورودی غیرمتناهی و نام‌گذاری ناحیه.
