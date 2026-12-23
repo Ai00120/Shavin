@@ -341,10 +341,10 @@ Native پاسخ را با `window.ShavinHost.hostEvent({requestId, ...})` برم
 
 ## ۸. چرخه پنجره
 
-- Dock: ۷۲×۷۲، بدون فعال‌سازی، Topmost.
-- Popup: ۴۰۰×۶۵۰، بالای Dock، با از دست دادن فوکوس بسته می‌شود (مگر modal باز باشد).
+- Dock: ۷۶/۸۸/۱۰۰ DIP بر اساس `dockSize`، بدون فعال‌سازی، Topmost.
+- Popup: ۳۶۰×۶۰۰ / ۴۰۰×۶۵۰ / ۴۶۰×۷۲۰ بر اساس `popupSize`؛ پیش‌فرض بالای Dock، و پس از Drag همان `PopupPosition` ذخیره‌شده (در صورت معتبر بودن) بازیابی می‌شود. با از دست دادن فوکوس بسته می‌شود (مگر modal باز باشد).
 - Full: ۱۱۰۰×۷۸۰، مرکز مانیتور، قابل تغییر اندازه.
-- جای‌گذاری با `Screen.FromHandle` و تبدیل DPI.
+- جای‌گذاری با `DockGeometry` و `MonitorMap` در مختصات canonical پیکسل دستگاه انجام می‌شود؛ `DockPosition`/`PopupPosition` در Registry نگهداری می‌شوند و Clamp چند‌مانیتوری/DPI دارند.
 - Region گرد با `CreateRoundRectRgn`.
 - Acrylic/DWM best-effort؛ در صورت پشتیبانی نشدن، پس‌زمینه جایگزین.
 

@@ -58,7 +58,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 
 - [ ] EXE بدون نیاز به .NET SDK اجرا می‌شود.
 - [ ] WebView2 initialize می‌شود و صفحه سفید نمی‌ماند.
-- [ ] Dock ۷۲×۷۲ در گوشه پایین‌راست ظاهر می‌شود.
+- [ ] Dock با اندازه‌ی `dockSize` (پیش‌فرض ۸۸ DIP) در گوشه پایین‌راست ظاهر می‌شود.
 - [ ] Dock روز/ماه/ساعت را نشان می‌دهد.
 - [ ] کلیک Dock نمای سریع را باز می‌کند.
 - [ ] «نمای کامل» باز می‌شود.
@@ -69,7 +69,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 
 - [ ] شفافیت/گوشه گرد درست است.
 - [ ] Acrylic یا fallback بدون آرتیفکت نمایش داده می‌شود.
-- [ ] Popup بالای Dock و داخل WorkArea است.
+- [ ] Popup با اندازه‌ی `popupSize`؛ بدون موقعیت ذخیره‌شده بالای Dock و با موقعیت ذخیره‌شده در همان نقطه، و همیشه داخل WorkArea است.
 - [ ] Full در مرکز مانیتور است.
 - [ ] در DPI 100%، 125%، 150%، 200% اندازه و متن درست است.
 - [ ] در دو مانیتور با DPI مختلط، پنجره روی مانیتور درست و بدون پرش است.
@@ -115,7 +115,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 | ۹ | Drag به مانیتور دوم با DPI مختلط و رها کردن نزدیک لبه | Snap به لبه‌ی همان مانیتور؛ بدون پرش یا مختصات منفی | |
 | ۱۰ | Drag تا نزدیک لبه، سپس بستن و اجرای دوباره | همان موقعیت Snap‌شده بازگردانده می‌شود | |
 | ۱۱ | مقدار خراب `DockLeft`/`DockTop` در Registry (`NaN`/متن) | برنامه کرش نمی‌کند؛ مکان پیش‌فرض امن استفاده می‌شود | |
-| ۱۲ | Drag از هدر Popup | رفتار قبلی Popup حفظ می‌شود؛ Snap مخصوص Dock اجرا نمی‌شود | |
+| ۱۲ | Drag از هدر Popup | Popup جابه‌جا می‌شود، داخل WorkArea Clamp و در `PopupPosition` ذخیره می‌شود؛ Snap مخصوص Dock اجرا نمی‌شود | |
 | ۱۳ | Hover پس از Drag بدون خروج موس از Orb | Popup به‌طور ناخواسته باز نمی‌شود؛ پس از خروج و ورود دوباره Hover عادی است | |
 | ۱۴ | ژست بسیار سریع: فشردن Orb و حرکت بیش از ۱۰۰px در یک حرکت | پنجره همراه اشاره‌گر می‌آید؛ Popup باز نمی‌شود (FI-01) | |
 | ۱۵ | Drag با رها کردن خیلی سریع (کمتر از چند فریم) | یا جابه‌جا می‌شود یا در لاگ `Native window drag was refused` ثبت می‌شود؛ هیچ Snap ناخواسته‌ای رخ نمی‌دهد (FI-04) | |
@@ -140,6 +140,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 | ۱۲ | مقدار قدیمی `DockLeft`/`DockTop` در Registry (نسخه‌ی قبل از P2-06) | بدون کرش و بدون خطا؛ موقعیت نزدیک به قبل و داخل WorkArea | |
 | ۱۳ | مقدار خراب `DockPosition` در Registry (`NaN`/متن/نسخه‌ی ناشناس) | مکان پیش‌فرض امن؛ بدون کرش | |
 | ۱۴ | Log پس از تغییر نمایشگر | خط `Display environment changed` با مقدار canonical نوشته می‌شود | |
+| ۱۵ | Drag از هدر Popup روی مانیتور دوم، بستن و باز کردن دوباره | همان نقطه‌ی فیزیکی Popup بازگردانده می‌شود | |
+| ۱۶ | همان Drag و سپس restart برنامه | `PopupPosition` خوانده می‌شود و Popup در همان نقطه باز می‌شود | |
+| ۱۷ | قطع مانیتورِ Popup و باز کردن دوباره | Popup داخل WorkArea نزدیک‌ترین مانیتور باقی‌مانده Clamp می‌شود؛ بیرون از صفحه نمی‌ماند | |
+| ۱۸ | تغییر `popupSize`/DPI بدون Drag | موقعیت ذخیره‌شده بازنویسی نمی‌شود؛ فقط Clamp می‌شود | |
+| ۱۹ | Hover روی Orb پس از Drag دور از Dock | Popup در موقعیت ذخیره‌شده باز می‌شود؛ اگر راهروی عبور نباشد با قاعده‌ی `outside` بسته می‌شود | |
 
 ## ۴. قابلیت‌های تقویم — Critical
 

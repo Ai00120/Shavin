@@ -86,7 +86,7 @@ bash scripts/test-all.sh
 - تست واحد .NET (`DockGeometryTests`): مقیاس خراب، تبدیل px↔DIP روی ۱۰۰/۱۲۵/۱۵۰/۲۰۰٪، انتخاب مالک مانیتور (نقطه، مستطیل روی مرز، مانیتور حذف‌شده، لیست خالی)، Clamp با حاشیه‌ی DIP، Dock در لبه‌ی راست نمایشگر مقیاس‌دار، Taskbar بالای صفحه، Popup بالا/پایین و داخل WorkArea مانیتور دوم، WorkArea کوچک‌تر از Popup، Full در مرکز، و یک تست جاروب که هیچ موقعیت Dock (بر حسب پیکسل دستگاه) از WorkArea بیرون نمی‌زند.
 - تست واحد .NET (`DockSnapTests`): round-trip قالب canonical، رد قالب‌های خراب/نسخه‌ی ناشناس/غیرمتناهی، و خوانایی جفت DIP قدیمی برای مهاجرت.
 - تست واحد .NET (`PopupPositionTests`): رفتار پیش‌فرض بدون مقدار، بازیابی روی مانیتور ۱۰۰٪/۱۵۰٪، Clamp موقعیت بیرون از WorkArea، مانیتور حذف‌شده، WorkArea کوچک‌شده، مختصات نامتناهی، لیست خالی مانیتور و کوچک‌شدن Popup.
-- تست Node (`popup-position.test.js`): ذخیره‌ی فقط از Drag واقعی در `PopupPosition`، بازیابی در بازکردن صریح، حفظ جای مجاور Dock در Hover، و این‌که جای‌گذاری برنامه‌ای/`OnLocationChanged` مقدار ذخیره‌شده را بازنویسی نمی‌کند.
+- تست Node (`popup-position.test.js`): ذخیره‌ی فقط از Drag واقعی در `PopupPosition`، بازیابی در همه‌ی بازکردن‌ها از جمله Hover، و این‌که جای‌گذاری برنامه‌ای/`OnLocationChanged` مقدار ذخیره‌شده را بازنویسی نمی‌کند.
 - تست Node (`dock-drag.test.js`): قرارداد متنی Host/UI به‌روز شده و تست‌های جدیدی که مطمئن می‌شوند Host فقط `DockPosition` canonical را می‌نویسد، جفت قدیمی را می‌خواند، و روی `DisplaySettingsChanged`/`WorkArea`/`Resume` دوباره Clamp می‌کند.
 
 ## محدودیت‌های شناخته‌شده
