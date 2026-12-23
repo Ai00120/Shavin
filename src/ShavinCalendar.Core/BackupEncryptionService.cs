@@ -481,6 +481,151 @@ public sealed class BackupEncryptionService
         }
     }
 
+    // ------------------------------------------------------- container export
+
+    /// <summary>
+    /// Copies one managed container to a path the user chose.  Every byte is
+    /// ciphertext: nothing is decrypted, no key is derived, and the managed
+    /// container stays beside the plaintext backups.  The destination must be
+    /// absolute, outside the managed data and backup folders, and must not exist
+    /// yet, so an export never overwrites a file the user already has.  The
+    /// written copy is read back and compared with SHA-256 before it is
+    /// reported, and a partial file is removed on any failure.
+    /// </summary>
+    public async Task<ContainerExportResult> ExportContainerAsync(
+        string containerName, string targetPath, CancellationToken cancellationToken = default)
+    {
+        if (!BackupEncryptionPolicy.IsSafeContainerName(containerName))
+            return ContainerExportResult.Failure(BackupEncryptionErrors.InvalidContainerName);
+        if (string.IsNullOrWhiteSpace(targetPath) || !Path.IsPathFullyQualified(targetPath))
+            return ContainerExportResult.Failure(BackupEncryptionErrors.ExportTargetInvalid);
+        string target;
+        try
+        {
+            target = Path.GetFullPath(targetPath);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return ContainerExportResult.Failure(BackupEncryptionErrors.ExportTargetInvalid);
+        }
+        if (BackupService.IsInside(DataFolder, target) || BackupService.IsInside(BackupsFolder, target))
+            return ContainerExportResult.Failure(BackupEncryptionErrors.ExportTargetUnsafe);
+        if (File.Exists(target) || Directory.Exists(target))
+            return ContainerExportResult.Failure(BackupEncryptionErrors.ExportTargetExists);
+
+        if (!await _gate.WaitAsync(0, cancellationToken))
+            return ContainerExportResult.Failure(BackupEncryptionErrors.Busy);
+        try
+        {
+            var sourcePath = Path.Combine(BackupsFolder, containerName);
+            if (!BackupService.IsInside(BackupsFolder, sourcePath))
+                return ContainerExportResult.Failure(BackupEncryptionErrors.InvalidContainerName);
+            if (!File.Exists(sourcePath))
+                return ContainerExportResult.Failure(BackupEncryptionErrors.ContainerNotFound);
+
+            byte[] container;
+            try
+            {
+                if (new FileInfo(sourcePath).Length > BackupEncryptionPolicy.MaxContainerBytes)
+                    return ContainerExportResult.Failure(BackupEncryptionErrors.TooLarge);
+                container = await File.ReadAllBytesAsync(sourcePath, cancellationToken);
+            }
+            catch (OperationCanceledException) { return ContainerExportResult.Failure(BackupEncryptionErrors.Cancelled); }
+            catch (UnauthorizedAccessException) { return ContainerExportResult.Failure(BackupEncryptionErrors.AccessDenied); }
+            catch (IOException) { return ContainerExportResult.Failure(BackupEncryptionErrors.IoError); }
+
+            // A copy of a file that is not a container would be a trap: the user
+            // would keep it as a backup that can never be opened.
+            if (EncryptedBackupContainer.ReadIterations(container) is null)
+                return ContainerExportResult.Failure(BackupEncryptionErrors.DamagedContainer);
+
+            try
+            {
+                await _writer.WriteAsync(target, container, cancellationToken);
+                var written = await File.ReadAllBytesAsync(target, cancellationToken);
+                if (written.LongLength != container.LongLength ||
+                    !string.Equals(
+                        BackupService.Sha256Hex(written), BackupService.Sha256Hex(container),
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeleteFile(target);
+                    return ContainerExportResult.Failure(BackupEncryptionErrors.WriteVerifyFailed);
+                }
+                return new ContainerExportResult(true, null, target, written.LongLength);
+            }
+            catch (OperationCanceledException) { TryDeleteFile(target); return ContainerExportResult.Failure(BackupEncryptionErrors.Cancelled); }
+            catch (UnauthorizedAccessException) { TryDeleteFile(target); return ContainerExportResult.Failure(BackupEncryptionErrors.AccessDenied); }
+            catch (IOException) { TryDeleteFile(target); return ContainerExportResult.Failure(BackupEncryptionErrors.IoError); }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    // ------------------------------------------------------ container restore
+
+    /// <summary>
+    /// Authenticates and validates a container file the user chose, then runs the
+    /// existing restore procedure: the decrypted document must parse, a newer
+    /// schema is refused, and a pre-restore safety backup is created and verified
+    /// before any data is returned.  Nothing is written over the live document
+    /// here and no decrypted byte is written to disk.  The container holds only
+    /// the document, so no attachment copy is restored.
+    /// </summary>
+    public async Task<EncryptedBackupRestoreResult> PrepareRestoreAsync(
+        string containerPath, string passphrase, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(containerPath) || !Path.IsPathFullyQualified(containerPath))
+            return EncryptedBackupRestoreResult.Failure(BackupEncryptionErrors.ContainerPathInvalid);
+        string path;
+        try
+        {
+            path = Path.GetFullPath(containerPath);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return EncryptedBackupRestoreResult.Failure(BackupEncryptionErrors.ContainerPathInvalid);
+        }
+
+        byte[] container;
+        try
+        {
+            if (!File.Exists(path)) return EncryptedBackupRestoreResult.Failure(BackupEncryptionErrors.ContainerNotFound);
+            if (new FileInfo(path).Length > BackupEncryptionPolicy.MaxContainerBytes)
+                return EncryptedBackupRestoreResult.Failure(BackupEncryptionErrors.TooLarge);
+            container = await File.ReadAllBytesAsync(path, cancellationToken);
+        }
+        catch (OperationCanceledException) { return EncryptedBackupRestoreResult.Failure(BackupEncryptionErrors.Cancelled); }
+        catch (UnauthorizedAccessException) { return EncryptedBackupRestoreResult.Failure(BackupEncryptionErrors.AccessDenied); }
+        catch (IOException) { return EncryptedBackupRestoreResult.Failure(BackupEncryptionErrors.IoError); }
+
+        if (!await _gate.WaitAsync(0, cancellationToken))
+            return EncryptedBackupRestoreResult.Failure(BackupEncryptionErrors.Busy);
+        try
+        {
+            var opened = EncryptedBackupContainer.Open(container, passphrase);
+            if (!opened.Ok || opened.Plaintext is null)
+                return EncryptedBackupRestoreResult.Failure(opened.Error!);
+            var plaintext = opened.Plaintext;
+            try
+            {
+                var restore = await _backups.PrepareRestoreFromBytesAsync(plaintext, cancellationToken);
+                return restore.Ok
+                    ? new EncryptedBackupRestoreResult(true, null, restore.Data, restore.SafetyBackup)
+                    : EncryptedBackupRestoreResult.Failure(restore.Error!);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plaintext);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     // -------------------------------------------------------------- inventory
 
     /// <summary>

@@ -586,44 +586,83 @@ public sealed class BackupService
                     return BackupRestoreResult.Failure("hash-mismatch");
             }
 
-            JsonElement data;
-            try
-            {
-                data = DataShapeValidator.Parse(Encoding.UTF8.GetString(bytes));
-            }
-            catch (JsonException) { return BackupRestoreResult.Failure("invalid-document"); }
-            catch (InvalidDataException) { return BackupRestoreResult.Failure("invalid-document"); }
-
-            if (data.TryGetProperty("schemaVersion", out var schema) &&
-                schema.ValueKind == JsonValueKind.Number &&
-                schema.TryGetInt32(out var version) &&
-                version > DataShapeValidator.CurrentSchemaVersion)
-                return BackupRestoreResult.Failure("future-schema");
-
-            // The safety backup is the rollback point of the operation, so a
-            // failure here stops the restore instead of risking the live data.
-            // A fresh install has no live document: nothing can be lost, so the
-            // restore is the first write and needs no rollback point.
-            string? safetyName = null;
-            if (File.Exists(DataPath))
-            {
-                var safety = await CreateCoreAsync(BackupPolicy.PreRestore, cancellationToken);
-                if (!safety.Ok || safety.Record is null)
-                    return BackupRestoreResult.Failure(safety.Error ?? "safety-backup-failed");
-                var verification = await VerifyAsync(safety.Record, cancellationToken);
-                if (!verification.Ok)
-                    return BackupRestoreResult.Failure("safety-backup-unverified");
-                _activeRecovery.Add(safety.Record.Name);
-                safetyName = safety.Record.Name;
-            }
-
-            var attachments = await RestoreAttachmentsAsync(record, _attachments, cancellationToken);
-            return new BackupRestoreResult(true, null, data, safetyName, attachments);
+            return await PrepareRestoreCoreAsync(bytes, record, cancellationToken);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// The same restore procedure for a document that did not come from a
+    /// managed backup file, such as the decrypted payload of an encrypted
+    /// container.  No manifest exists for those bytes, so the document shape and
+    /// the schema version are the integrity gate, and the pre-restore safety
+    /// backup is still created and verified before any data is returned.  The
+    /// container carries the document only, so no attachment copy is restored
+    /// (<c>record</c> is <c>null</c>).
+    /// </summary>
+    public async Task<BackupRestoreResult> PrepareRestoreFromBytesAsync(
+        byte[] bytes, CancellationToken cancellationToken = default)
+    {
+        if (bytes is null || bytes.Length == 0) return BackupRestoreResult.Failure("invalid-document");
+        if (!await _gate.WaitAsync(0, cancellationToken)) return BackupRestoreResult.Failure("busy");
+        try
+        {
+            return await PrepareRestoreCoreAsync(bytes, null, cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Validates a candidate restore document, creates and verifies the safety
+    /// backup of the live document when one exists, and only then returns the
+    /// data.  The caller performs the single replace; nothing here writes over
+    /// the source.  The gate is already held by the caller.
+    /// </summary>
+    private async Task<BackupRestoreResult> PrepareRestoreCoreAsync(
+        byte[] bytes, BackupRecord? record, CancellationToken cancellationToken)
+    {
+        if (bytes.LongLength > AppPaths.MaxJsonImportBytes)
+            return BackupRestoreResult.Failure("too-large");
+
+        JsonElement data;
+        try
+        {
+            data = DataShapeValidator.Parse(Encoding.UTF8.GetString(bytes));
+        }
+        catch (JsonException) { return BackupRestoreResult.Failure("invalid-document"); }
+        catch (InvalidDataException) { return BackupRestoreResult.Failure("invalid-document"); }
+
+        if (data.TryGetProperty("schemaVersion", out var schema) &&
+            schema.ValueKind == JsonValueKind.Number &&
+            schema.TryGetInt32(out var version) &&
+            version > DataShapeValidator.CurrentSchemaVersion)
+            return BackupRestoreResult.Failure("future-schema");
+
+        // The safety backup is the rollback point of the operation, so a
+        // failure here stops the restore instead of risking the live data.
+        // A fresh install has no live document: nothing can be lost, so the
+        // restore is the first write and needs no rollback point.
+        string? safetyName = null;
+        if (File.Exists(DataPath))
+        {
+            var safety = await CreateCoreAsync(BackupPolicy.PreRestore, cancellationToken);
+            if (!safety.Ok || safety.Record is null)
+                return BackupRestoreResult.Failure(safety.Error ?? "safety-backup-failed");
+            var verification = await VerifyAsync(safety.Record, cancellationToken);
+            if (!verification.Ok)
+                return BackupRestoreResult.Failure("safety-backup-unverified");
+            _activeRecovery.Add(safety.Record.Name);
+            safetyName = safety.Record.Name;
+        }
+
+        var attachments = await RestoreAttachmentsAsync(record, _attachments, cancellationToken);
+        return new BackupRestoreResult(true, null, data, safetyName, attachments);
     }
 
     /// <summary>

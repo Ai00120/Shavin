@@ -174,6 +174,9 @@ public static class BackupEncryptionErrors
     public const string ExportTargetUnsafe = "export-target-unsafe";
     public const string ExportTargetExists = "export-target-exists";
     public const string ExportTargetInvalid = "export-target-invalid";
+
+    /// <summary>The user-selected container file is not an absolute path or cannot be resolved.</summary>
+    public const string ContainerPathInvalid = "container-path-invalid";
 }
 
 /// <summary>Stable warning codes: the enable flow (<see cref="BackupEncryptionPolicy.EnableWarnings"/>) and the open path.</summary>

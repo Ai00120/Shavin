@@ -81,6 +81,30 @@ public sealed record PlaintextExportResult(bool Ok, string? Error, string? Path,
     public static PlaintextExportResult Failure(string error) => new(false, error, null, 0);
 }
 
+/// <summary>
+/// Outcome of copying one container to a location the user chose.  The file is
+/// ciphertext: no key is derived and no plaintext is produced.
+/// </summary>
+public sealed record ContainerExportResult(bool Ok, string? Error, string? Path, long SizeBytes)
+{
+    public static ContainerExportResult Failure(string error) => new(false, error, null, 0);
+}
+
+/// <summary>
+/// Outcome of restoring from a container file the user chose.  <see cref="Data"/>
+/// is the already authenticated and validated document, and <see cref="SafetyBackup"/>
+/// is the verified pre-restore backup the caller can point the user at.  Nothing
+/// is written over the live document until the caller applies the data.
+/// </summary>
+public sealed record EncryptedBackupRestoreResult(
+    bool Ok,
+    string? Error,
+    JsonElement Data,
+    string? SafetyBackup)
+{
+    public static EncryptedBackupRestoreResult Failure(string error) => new(false, error, default, null);
+}
+
 /// <summary>What the enable flow shows before the switch may move.</summary>
 public sealed record EncryptionEnablePlan(bool Allowed, IReadOnlyList<string> Warnings, string? Error)
 {

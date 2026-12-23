@@ -24,6 +24,10 @@ public static class BridgeMessageValidator
         "ready", "save", "mode", "uiState", "drag", "fullscreen", "maximize", "minimize",
         "close", "exit", "shutdownComplete",
         "pickFile", "saveFile", "backup", "backupHealth", "listBackups", "restoreBackup",
+        // Encrypted backup (BACKUP-UI-01).  Both actions carry a passphrase, so
+        // the host only ever answers with a result code: the payload is never
+        // logged, and the passphrase is not stored, sent or echoed back.
+        "createEncryptedBackup", "restoreEncryptedBackup",
         "attachFile", "attachmentStatus", "openAttachment",
         "openDataFolder", "diagnostics", "notify", "setStartup", "startupState", "theme", "dataPath",
         "dockSize", "dockSnap", "popupSize", "opacity", "quickCapture", "hotkey", "hotkeyState",

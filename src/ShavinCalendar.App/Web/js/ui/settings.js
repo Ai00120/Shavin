@@ -4,6 +4,7 @@ import { h, openModal, button, formRow, field, select, showToast, replace } from
 import { createIcon } from './icons.js';
 import { openConfirm } from './dialogs.js';
 import { bridge } from './bridge.js';
+import { openEncryptedBackupCreate, openEncryptedBackupRestore } from './backup-encryption.js';
 import { CALENDAR_IDS, HIJRI_PROVIDERS, localizeDigits, weekdayName, weekdayOrder } from '../core/calendar-system.js';
 import { COMMON_TIME_ZONES, resolveTimeZoneId } from '../core/timezone.js';
 import { SESSION_EXCEPTIONS_MAX, isValidSessionDate } from '../core/trading-sessions.js';
@@ -788,6 +789,16 @@ export function openSettings(state) {
         showToast(t('saved'), 'success');
       } else showToast(result.error || t('unsupported'), 'error');
     }),
+    // Encrypted backup is a separate, clearly labelled choice: the plaintext
+    // backup above stays the default and the recovery path.
+    button(t('encryptedBackupCreate'), 'subtle-btn', () => {
+      if (!bridge.isHost) { showToast(t('encryptedBackupUnsupported'), 'error'); return; }
+      openEncryptedBackupCreate(state, { reopen: () => openSettings(state) });
+    }, { dataset: { encryptedBackupCreate: '' } }),
+    button(t('encryptedBackupRestore'), 'subtle-btn', () => {
+      if (!bridge.isHost) { showToast(t('encryptedBackupUnsupported'), 'error'); return; }
+      openEncryptedBackupRestore(state, { reopen: () => openSettings(state) });
+    }, { dataset: { encryptedBackupRestore: '' } }),
     button(t('exportData'), 'subtle-btn', () => state.exportJson()),
     button(t('importData'), 'subtle-btn', () => state.importJson()),
     button(t('diagnostics'), 'subtle-btn', async () => {
@@ -1087,6 +1098,7 @@ export function openSettings(state) {
       formRow(t('backupHealth'), backupHealthBox, { full: true }),
       formRow(t('dataPath'), dataPath, { full: true }),
       formRow(t('restore'), backupSelect, { full: true }),
+      h('p', { class: 'muted', id: 'encryptedBackupHint' }, t('encryptedBackupPlaintextHint')),
       dataButtons
     ]),
     h('div', { class: 'settings-section' }, [

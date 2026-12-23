@@ -57,6 +57,7 @@
     "test:browser:reports": "node tests-js/browser/reports.mjs",
     "test:browser:ics": "node tests-js/browser/ics-import.mjs",
     "test:browser:backup": "node tests-js/browser/backup-health.mjs",
+    "test:browser:backupencryption": "node tests-js/browser/backup-encryption.mjs",
     "test:browser:perf": "node tests-js/browser/perf-profile.mjs",
     "test:browser:dayreadability": "node tests-js/browser/day-readability.mjs",
     "test:browser:uipolish": "node tests-js/browser/ui-polish.mjs",
