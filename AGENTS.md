@@ -979,6 +979,24 @@ python3 scripts/make_manifest.py --final
   5 MB through the real `DataFileStore`, 1 s ceiling).
   Windows WPF/WebView2 profiling is NOT RUN.
 
+- Recurrence expansion only walks the requested window (PERF-01 follow-up): in
+  `js/core/recurrence.js`, `candidateDates` takes an optional `rangeStartISO`
+  and, for `DAILY`/`WEEKLY`, starts at the first step at or after it; the step
+  index is still a multiple of `interval` from `DTSTART`, so the phase is
+  unchanged. `expandOccurrences` passes it only when `rule.count == null`
+  (a COUNT series must be counted from `DTSTART`); `UNTIL`, `EXDATE`,
+  `RECURRENCE-ID` overrides and `RDATE` are untouched. `maxOccurrenceSpanDays`
+  and `OCCURRENCE_LOOKBACK_DAYS` (370) are pure and exported, and
+  `occurrencesInRange`/`eventsForDate` use that span instead of a fixed 370-day
+  lookback, so a one-day query (the dock badge, a reminder poll) no longer
+  expands a year of history it would discard. Non-recurring events are pushed
+  regardless of `rangeStart`, so a long single event is still seen. Guarded by
+  the differential "windowed == full-history" and lookback tests in
+  `tests-js/recurrence.test.js` and the spanning-occurrence assertion in
+  `tests-js/browser/perf-profile.mjs`; measured before/after is in
+  `docs/PERFORMANCE_FA.md` and `docs/evidence/perf-expansion-*.json`.
+  Windows WPF/WebView2 timing is still NOT RUN.
+
 - Responsive layout and overlay stacking (Phase 4 / UI-01…UI-04, SET-06) is the
   visual contract for the three window boxes: `.popup-head` sizes its action
   track from its five 31 DIP buttons (`32px minmax(0,1fr) auto`, never a fixed

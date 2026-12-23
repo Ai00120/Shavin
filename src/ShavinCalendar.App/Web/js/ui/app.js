@@ -64,7 +64,7 @@ import {
   applyInboxConversionRevert as applyInboxConversionRevertToDocument,
   buildInboxConversionRevert, inboxConversionErrorKey
 } from '../core/inbox-convert.js';
-import { expandOccurrences, eventDurationMinutes } from '../core/recurrence.js';
+import { expandOccurrences, maxOccurrenceSpanDays } from '../core/recurrence.js';
 import { selectNowNext, NOW_NEXT_HORIZON_DAYS } from '../core/now-next.js';
 import { buildActivityMemory, activityRangeFor, ACTIVITY_DEFAULT_DAYS, ACTIVITY_MAX_DAYS } from '../core/activity.js';
 import { buildReview, planTaskMove, REVIEW_PERIODS } from '../core/review.js';
@@ -687,7 +687,9 @@ export class ShavinApp {
 
   eventsForDate(iso) {
     if (this._visibleIndex) return this._visibleIndex.get(iso) || [];
-    const from = addDaysToISO(iso, -370);
+    // Only an occurrence that starts within its own span before `iso` can still
+    // cover it, so a one-day question does not need the full 370-day history.
+    const from = addDaysToISO(iso, -maxOccurrenceSpanDays(this.data.events));
     const index = this.buildOccurrenceIndex(from, addDaysToISO(iso, 2));
     return index.get(iso) || [];
   }
@@ -733,9 +735,13 @@ export class ShavinApp {
     });
   }
 
+  // The lookback only has to reach the longest occurrence that can still
+  // overlap the requested window, capped at the historical 370-day bound. A
+  // one-day question (the dock badge, a reminder poll) therefore stops
+  // expanding a year of recurrence history it would filter out anyway.
   occurrencesInRange(fromISO, toISO, options = {}) {
     const max = options.max || 5000;
-    const lookback = 370;
+    const lookback = maxOccurrenceSpanDays(this.data.events);
     const out = [];
     for (const event of this.data.events) {
       if (event.status === 'cancelled') continue;

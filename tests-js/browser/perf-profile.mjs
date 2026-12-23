@@ -139,6 +139,59 @@ assert.deepEqual(await counts(), { dock: 3, popup: 0, full: 0 }, 'returning to t
 assert.ok(await page.evaluate(() => document.getElementById('dockDay').textContent.trim().length > 0),
   'the dock orb still shows its day');
 
+// ---- the narrowed single-day index still finds every spanning occurrence ----
+// PERF-01: a one-day question now builds a window as wide as the longest
+// occurrence instead of a fixed 370 days. A multi-day recurring event and a
+// multi-day single event that started earlier must both still be listed, and
+// the day's list must match a full 370-day expansion.
+const expansionCheck = await page.evaluate(async () => {
+  const app = window.ShavinApp;
+  const rec = await import('/js/core/recurrence.js');
+  const today = app.todayISO;
+  const addDays = (iso, n) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const original = app.data.events;
+  app.data.events = [...original,
+    window.ShavinCore.normalizeEvent({
+      id: 'evt_perf_span_recurring', title: 'synthetic multi-day weekly',
+      start: { date: addDays(today, -2), time: '09:00', tz: 'UTC' },
+      durationMinutes: 5 * 1440, recurrence: { freq: 'WEEKLY', interval: 1 }
+    }),
+    window.ShavinCore.normalizeEvent({
+      id: 'evt_perf_span_single', title: 'synthetic multi-day single',
+      start: { date: addDays(today, -3), time: '09:00', tz: 'UTC' },
+      durationMinutes: 10 * 1440
+    })
+  ];
+  app.invalidate();
+  const todayItems = app.eventsForDate(today);
+  const coversToday = (occurrence) => occurrence.date <= today
+    && (occurrence.endDate || occurrence.date) >= today;
+  const key = (eventId, date) => `${eventId}@${date}`;
+  const actual = todayItems.filter((item) => coversToday(item.occurrence))
+    .map((item) => key(item.event.id, item.occurrence.date)).sort();
+  const expected = [];
+  for (const event of app.data.events) {
+    if (event.status === 'cancelled') continue;
+    for (const occurrence of rec.expandOccurrences(event, addDays(today, -370), addDays(today, 2))) {
+      if (coversToday(occurrence)) expected.push(key(event.id, occurrence.date));
+    }
+  }
+  expected.sort();
+  const hasRecurring = todayItems.some((item) => item.event.id === 'evt_perf_span_recurring');
+  const hasSingle = todayItems.some((item) => item.event.id === 'evt_perf_span_single');
+  app.data.events = original;
+  app.invalidate();
+  return { actual, expected, hasRecurring, hasSingle };
+});
+assert.deepEqual(expansionCheck.actual, expansionCheck.expected,
+  'the narrowed single-day index still returns every occurrence that overlaps the day');
+assert.ok(expansionCheck.hasRecurring && expansionCheck.hasSingle,
+  'a multi-day recurring and a multi-day single event that span today are both listed');
+
 // A generous ceiling catches a pathological regression without making the
 // suite flaky; the exact before/after numbers come from scripts/perf-profile.mjs.
 assert.ok(dockRefreshMs < 250, `a dock repaint of 500 events took ${dockRefreshMs.toFixed(1)} ms`);
