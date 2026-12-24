@@ -16,7 +16,7 @@
 | `BUILD-VERIFIED` | Build و تست خودکار ویندوزی | `dotnet restore`، build اپ (فقط compile)، `dotnet test`، `node --test tests-js/*.test.js`، `npm run check` | GitHub Actions `windows-latest`، job `build` در `pr-validation` | [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581) (head `f162ab0`، همین PR) + artifact `pr-windows-test-evidence` (env + TRX)؛ پیش از این تغییر: [run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669) روی head `662fcd1` | PASS (کامپایل و تست خودکار؛ **نه** اجرای Runtime) |
 | `LINUX-CHROMIUM` | سوئیت‌های مرورگر | `node scripts/run-browser-suites.mjs` | GitHub Actions `ubuntu-24.04`، job `browser` در `pr-validation` | [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581)، artifact `pr-browser-suite-summary` (۵۸/۵۸) | PASS (Chromium در Linux؛ شاهد Windows نیست) |
 | `INSTALLER-COMPILED` | کامپایل NSIS | `makensis installer/ShavinCalendar.nsi` | Linux cross-build | `docs/evidence/installer-build.log` (خروجی تاریخی ۲۰۲۶-۱۲-۱۳) | PASS (فقط کامپایل؛ به این commit گره نخورده) |
-| `INSTALLER-COMPILED-WINDOWS` | کامپایل NSIS روی Windows | `node --test tests-js/installer-contract.test.js` با `makensis` نصب‌شده در nightly | GitHub Actions `windows-latest`، job `full-validation` | اولین اجرای nightly پس از merge این تغییر؛ artifact `full-validation-windows-evidence` | NOT RUN (در انتظار اولین اجرای nightly) |
+| `INSTALLER-COMPILED-WINDOWS` | کامپایل NSIS روی Windows | `node --test tests-js/installer-contract.test.js` با `makensis` نصب‌شده در nightly | GitHub Actions `windows-latest`، job `full-validation`، `workflow_dispatch` روی همین branch | [run 51608188714](https://github.com/Ai00120/Shavin/actions/runs/51608188714) + artifact `full-validation-windows-evidence` (`makensis=v3.13`) | PASS (کامپایل با NSIS 3.13 و ۰ warning؛ اجرای Setup همچنان NOT RUN) |
 | `INSTALLER-EXECUTED` | اجرای واقعی Setup (نصب تازه) | `installer/tests/Invoke-InstallerScenarios.ps1` | Windows 10/11 x64، VM تمیز، کاربر استاندارد | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
 | `UPGRADE-TESTED` | ارتقا از نسخه قبلی | همان هارنس، بخش upgrade + مقایسه hash داده | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
 | `REPAIR-TESTED` | Repair از Apps & features و `Setup.exe /repair` | همان هارنس، بخش repair | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
@@ -38,11 +38,15 @@
   `push` به `main` عمداً هیچ workflowی اجرا نمی‌کند. شاهد build برای همان محتوا،
   اجرای PR روی head `662fcd1` است که در همان merge وارد شد
   ([run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669)).
-- آخرین nightly ([run 51541043160](https://github.com/Ai00120/Shavin/actions/runs/51541043160)،
-  ۲۰۲۶-۱۲-۲۴، commit `9342293`) پیش از این merge اجرا شد: ۴۲۱ تست .NET، ۱۰۳۷
-  تست JS (۱۰۳۶ pass، ۱ skip)، ۱۳۰ فایل syntax و ۵۷/۵۷ سوئیت Chromium. این اعداد
-  **Chromium و build** هستند، نه اجرای Windows. کامپایل NSIS روی Windows در
-  nightly فقط از اجرای پس از merge این تغییر فعال می‌شود.
+- nightly برای همین تغییر با `workflow_dispatch` روی head `52547d1` اجرا شد:
+  [run 51608188714](https://github.com/Ai00120/Shavin/actions/runs/51608188714) —
+  `full-validation` روی `windows-latest` موفق: .NET ۴۳۴/۴۳۴، JS ۱۰۵۷/۱۰۵۷ با
+  **۰ skip** (یعنی تست کامپایل NSIS با `makensis` 3.13 واقعاً اجرا شد)، syntax
+  ۱۳۳ فایل و ۵۸/۵۸ سوئیت Chromium. artifact `full-validation-windows-evidence`
+  شامل env (`makensis=v3.13`) و TRX است. نصب/ارتقا/repair/uninstall اجرا نشد.
+  آخرین nightly زمان‌بندی‌شده روی `main` پیش از این merge:
+  [run 51541043160](https://github.com/Ai00120/Shavin/actions/runs/51541043160)
+  روی `9342293` با ۴۲۱/۴۲۱ .NET و ۱۰۳۷ تست JS؛ آن اجرا این گام را نداشت.
 - خروجی `docs/evidence/*.log` تاریخی است و به commit فعلی گره نخورده؛ فقط
   `INSTALLER-COMPILED` به آن استناد می‌کند و بقیه ردیف‌ها شاهد جاری ندارند.
 - رکورد شاهد ویندوز باید در `docs/evidence/windows/` با فیلدهای

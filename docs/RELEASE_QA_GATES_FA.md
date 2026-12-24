@@ -34,11 +34,16 @@
 >   build/تست است. شاهد محتوای `main` پیش از این تغییر:
 >   [run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669)
 >   روی head `662fcd1` (همان محتوایی که در merge `34b0668` وارد شد). merge commit
->   `34b0668` خودش هیچ check run ندارد چون `push` به `main` اجرایی ندارد. آخرین
->   nightly [run 51541043160](https://github.com/Ai00120/Shavin/actions/runs/51541043160)
->   روی `9342293` (پیش از این merge) سبز بود؛ کامپایل NSIS روی Windows فقط از
->   nightly پس از merge این تغییر فعال می‌شود و تا آن زمان
->   `INSTALLER-COMPILED-WINDOWS` = NOT RUN است.
+>   `34b0668` خودش هیچ check run ندارد چون `push` به `main` اجرایی ندارد.
+> - `nightly-validation` همین branch با `workflow_dispatch` روی head `52547d1`
+>   اجرا شد: [run 51608188714](https://github.com/Ai00120/Shavin/actions/runs/51608188714)
+>   — NSIS 3.13 روی `windows-latest` نصب و اسکریپت با تست موجود کامپایل شد
+>   (JS ۱۰۵۷/۱۰۵۷، ۰ skip، ۰ warning؛ .NET ۴۳۴/۴۳۴؛ browser ۵۸/۵۸)؛ پس
+>   `INSTALLER-COMPILED-WINDOWS` = PASS. اجرای Setup/Upgrade/Repair/Uninstall
+>   همچنان NOT RUN است، بنابراین دروازه `windows-installer` = `not-run` می‌ماند.
+> - آخرین nightly زمان‌بندی‌شده روی `main` پیش از این merge:
+>   [run 51541043160](https://github.com/Ai00120/Shavin/actions/runs/51541043160)
+>   روی `9342293` سبز بود (۴۲۱/۴۲۱ .NET، ۱۰۳۷ JS) و این گام کامپایل NSIS را نداشت.
 > - دروازه‌های ویندوزی تغییری نکرده‌اند: `windows-runtime`، `windows-installer`،
 >   `windows-accessibility`، `windows-backup-restore`، `windows-performance` و
 >   `signing` همچنان `not-run` هستند و وضعیت `developer-preview-unsigned` است.
