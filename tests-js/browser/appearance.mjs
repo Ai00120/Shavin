@@ -9,7 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createDefaultData, SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import {
-  THEME_ACCENTS, THEME_BACKGROUNDS, ACCENT_CONTRAST_MIN, contrastRatio, TEXT_SIZES, DENSITIES
+  THEME_ACCENTS, THEME_BACKGROUNDS, THEME_IDS, LIGHT_THEME_IDS, ACCENT_CONTRAST_MIN,
+  contrastRatio, TEXT_SIZES, DENSITIES
 } from '../../src/ShavinCalendar.App/Web/js/core/appearance.js';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
@@ -287,6 +288,27 @@ try {
   assert.equal(highContrast.prefs.accent, '#ff8800', 'the stored accent is kept for when the theme changes back');
   assert.equal(lastAction(highContrast.messages, 'opacity').value, 100, 'high contrast needs an opaque window');
   assert.deepEqual(restarted.errors, []);
+
+  // ---------- the premium identities paint every surface and keep the
+  // native colour scheme in step ----------
+  for (const theme of THEME_IDS) {
+    await restarted.page.evaluate((name) => window.ShavinApp.updatePrefs({ theme: name }), theme);
+    await restarted.page.waitForTimeout(260);
+    const painted = await restarted.page.evaluate(() => ({
+      theme: document.body.dataset.theme,
+      bodyBg: getComputedStyle(document.body).getPropertyValue('--bg').trim(),
+      colorScheme: document.documentElement.style.colorScheme,
+      cardBg: getComputedStyle(document.body).getPropertyValue('--card').trim()
+    }));
+    const background = painted.bodyBg.toLowerCase().replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+    assert.equal(painted.theme, theme, `${theme} reaches the rendered theme attribute`);
+    assert.equal(background, THEME_BACKGROUNDS[theme], `${theme} paints its own page background`);
+    assert.ok(painted.cardBg, `${theme} declares the shared card surface`);
+    assert.equal(painted.colorScheme, LIGHT_THEME_IDS.includes(theme) ? 'light' : 'dark',
+      `${theme} keeps the native colour scheme in step`);
+  }
+  await restarted.page.evaluate(() => window.ShavinApp.updatePrefs({ theme: 'high-contrast' }));
+  await restarted.page.waitForTimeout(220);
 
   // ---------- per-setting reset ----------
   await openSettingsFromPopup(restarted.page);

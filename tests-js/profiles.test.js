@@ -114,6 +114,11 @@ test('the allow-list is appearance only and matches the document validators', ()
   assert.deepEqual(normalizeProfileSnapshot(everyKey).preferences, everyKey);
   const stored = normalizePreferences(everyKey);
   for (const [key, value] of Object.entries(everyKey)) assert.deepEqual(stored[key], value, key);
+  // The premium identities are part of the same allow-list, so a profile can
+  // carry Obsidian, Midnight or Nordic without a second validator.
+  for (const theme of ['obsidian', 'midnight', 'nordic']) {
+    assert.deepEqual(normalizeProfileSnapshot({ theme }).preferences, { theme });
+  }
 });
 
 test('a snapshot keeps the allowed keys and reports every refused key by name', () => {

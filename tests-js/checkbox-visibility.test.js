@@ -27,7 +27,10 @@ function declarations(selector) {
 const THEMES = [
   ['dark', ':root{'],
   ['light', 'body[data-theme="light"]'],
-  ['high-contrast', 'body[data-theme="high-contrast"]']
+  ['high-contrast', 'body[data-theme="high-contrast"]'],
+  ['obsidian', 'body[data-theme="obsidian"]'],
+  ['midnight', 'body[data-theme="midnight"]'],
+  ['nordic', 'body[data-theme="nordic"]']
 ];
 
 test('one checkbox size token drives every box', () => {

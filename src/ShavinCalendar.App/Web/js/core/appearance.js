@@ -4,13 +4,36 @@
 // truth.  Every value has a documented safe default and the accent keeps a
 // contrast floor against the active theme background.
 
+// The shipped themes.  `dark` and `light` are the original Ember Dusk and Warm
+// Paper ids and stay stable so a document saved before the new identities
+// existed keeps rendering exactly the theme it named.
+export const THEME_IDS = Object.freeze([
+  'dark', 'light', 'high-contrast', 'obsidian', 'midnight', 'nordic'
+]);
+// The themes whose surfaces are painted on a light page background.  The
+// accent floor, the derived accent alphas and the native colour scheme all
+// branch on this, so a new light identity is one entry here.
+export const LIGHT_THEME_IDS = Object.freeze(['light', 'nordic']);
+export const THEME_DEFAULT = 'dark';
+
+export function isLightTheme(theme) {
+  return LIGHT_THEME_IDS.includes(theme);
+}
+
+export function isKnownTheme(theme) {
+  return THEME_IDS.includes(theme);
+}
+
 // The accent each theme ships with.  An empty preference means "follow the
 // theme", so a document written before the accent had a control keeps exactly
 // the colour it always rendered.
 export const THEME_ACCENTS = Object.freeze({
   dark: '#ff9e78',
   light: '#ab3f24',
-  'high-contrast': '#ffd400'
+  'high-contrast': '#ffd400',
+  obsidian: '#9db8d9',
+  midnight: '#84a9dc',
+  nordic: '#3f617d'
 });
 
 // The background each theme paints behind the accent; the contrast floor is
@@ -18,7 +41,10 @@ export const THEME_ACCENTS = Object.freeze({
 export const THEME_BACKGROUNDS = Object.freeze({
   dark: '#14100f',
   light: '#f7f1e8',
-  'high-contrast': '#000000'
+  'high-contrast': '#000000',
+  obsidian: '#0e1013',
+  midnight: '#0a1226',
+  nordic: '#f3f4f1'
 });
 
 // The stored accent that shipped as the default before the control existed.
@@ -159,7 +185,7 @@ function hexToRgba(hex, alpha) {
 
 function buildAccent(accent, theme, source, adjustedFrom = null) {
   const background = THEME_BACKGROUNDS[theme];
-  const lightSurface = theme === 'light';
+  const lightSurface = isLightTheme(theme);
   return {
     theme,
     accent,
@@ -206,7 +232,7 @@ export function resolveAccent(preference, theme = 'dark', { stepsMax = ACCENT_AD
   if (contrastRatio(stored, THEME_BACKGROUNDS[themeName]) >= ACCENT_CONTRAST_MIN) {
     return buildAccent(stored, themeName, 'user');
   }
-  const target = themeName === 'light' ? '#000000' : '#ffffff';
+  const target = isLightTheme(themeName) ? '#000000' : '#ffffff';
   for (let step = 1; step <= budget; step += 1) {
     const candidate = mixHex(stored, target, step * ACCENT_ADJUST_STEP);
     if (contrastRatio(candidate, THEME_BACKGROUNDS[themeName]) >= ACCENT_CONTRAST_MIN) {

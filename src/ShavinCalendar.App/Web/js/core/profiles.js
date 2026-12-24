@@ -6,7 +6,7 @@
 // and the tests share one allow-list and one set of value rules.
 import {
   ACCENT_THEME, FONT_FAMILY_DEFAULT, TEXT_SIZE_DEFAULT, DENSITY_DEFAULT,
-  POPUP_SIZE_DEFAULT, WINDOW_OPACITY_DEFAULT_PERCENT,
+  POPUP_SIZE_DEFAULT, WINDOW_OPACITY_DEFAULT_PERCENT, THEME_IDS,
   normalizeAccentPreference, normalizeFontFamily, normalizeTextSize,
   normalizeDensity, normalizePopupSize, normalizeWindowOpacity
 } from './appearance.js';
@@ -26,7 +26,7 @@ export const PROFILE_KIND_DEFAULT = 'personal';
 export const PROFILE_RESERVED_PREFIX = 'preset-';
 export const DEFAULT_PROFILE_ID = 'preset-personal';
 
-const THEMES = Object.freeze(['dark', 'light', 'high-contrast']);
+const THEMES = THEME_IDS;
 const DOCK_SIZES = Object.freeze(['small', 'medium', 'large']);
 const PROFILE_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 // Control characters and bidi overrides are stripped from a name: a shared

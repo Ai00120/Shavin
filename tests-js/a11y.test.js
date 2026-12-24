@@ -46,7 +46,10 @@ function theme(selector) {
 const THEMES = [
   ['dark', theme(':root{')],
   ['light', theme('body[data-theme="light"]')],
-  ['high-contrast', theme('body[data-theme="high-contrast"]')]
+  ['high-contrast', theme('body[data-theme="high-contrast"]')],
+  ['obsidian', theme('body[data-theme="obsidian"]')],
+  ['midnight', theme('body[data-theme="midnight"]')],
+  ['nordic', theme('body[data-theme="nordic"]')]
 ];
 
 test('colour parsing, compositing and contrast maths match WCAG', () => {

@@ -120,7 +120,7 @@ await page.screenshot({ path: path.join(OUT, '08-full-month-en-dark.png') });
 // switch theme to light
 await page.locator('#fullSettings').click();
 await page.waitForSelector('.modal-card');
-const light = page.getByRole('button', { name: 'Light', exact: true });
+const light = page.locator('#themePicker [data-theme-choice="light"]');
 if (await light.count()) await light.click();
 await page.waitForTimeout(400);
 assert.equal(await page.evaluate(() => document.body.dataset.theme), 'light');
