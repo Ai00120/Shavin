@@ -1,0 +1,182 @@
+// Windows validation contract (WIN-VALIDATION-01).
+//
+// The repository may only claim a Windows check when a workflow actually runs it
+// or a manual evidence record exists.  This guard keeps three things aligned:
+// the workflows, the status matrix in docs/WINDOWS_VALIDATION_CHECKLIST_FA.md,
+// and the release/installer/signing documents.  A green Windows `build` job is
+// compile + automated test evidence; it is never runtime, installer or signing
+// evidence.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { normalizeWindowsEvidence } from '../src/ShavinCalendar.App/Web/js/core/release-gate.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const WORKFLOWS = path.join(ROOT, '.github', 'workflows');
+const CHECKLIST = path.join(ROOT, 'docs', 'WINDOWS_VALIDATION_CHECKLIST_FA.md');
+const INSTALLER_DOC = path.join(ROOT, 'docs', 'INSTALLER_LIFECYCLE_FA.md');
+const SIGNING_DOC = path.join(ROOT, 'docs', 'SIGNING_FA.md');
+const GATES_DOC = path.join(ROOT, 'docs', 'RELEASE_QA_GATES_FA.md');
+const WINDOWS_EVIDENCE = path.join(ROOT, 'docs', 'evidence', 'windows');
+
+const read = (file) => readFileSync(file, 'utf8');
+const workflow = (name) => read(path.join(WORKFLOWS, name));
+
+function jobBlock(source, jobName) {
+  const lines = source.split(/\r?\n/);
+  const start = lines.findIndex((line) => line === `  ${jobName}:`);
+  assert.notEqual(start, -1, `missing job ${jobName}`);
+  let end = lines.length;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (/^ {2}[A-Za-z0-9_-]+:$/.test(lines[index]) || /^[A-Za-z]/.test(lines[index])) {
+      end = index;
+      break;
+    }
+  }
+  return lines.slice(start, end).join('\n');
+}
+
+function resultCell(doc, id) {
+  const line = doc.split(/\r?\n/).find((candidate) => candidate.startsWith(`| \`${id}\``));
+  assert.ok(line, `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md must keep a ${id} row`);
+  const cells = line.split('|').map((cell) => cell.trim());
+  const result = cells[cells.length - 2];
+  assert.match(result, /^(PASS|FAIL|BLOCKED|NOT RUN)\b/, `${id} must end with a PASS/FAIL/BLOCKED/NOT RUN result`);
+  return result;
+}
+
+function validEvidenceRecords() {
+  if (!existsSync(WINDOWS_EVIDENCE)) return [];
+  const raw = [];
+  for (const name of readdirSync(WINDOWS_EVIDENCE)) {
+    if (!name.endsWith('.json') || name === 'TEMPLATE.json') continue;
+    const parsed = JSON.parse(read(path.join(WINDOWS_EVIDENCE, name)));
+    raw.push(...(Array.isArray(parsed) ? parsed : [parsed]));
+  }
+  return normalizeWindowsEvidence(raw).records;
+}
+
+const STATUS_IDS = [
+  'BUILD-VERIFIED',
+  'LINUX-CHROMIUM',
+  'INSTALLER-COMPILED',
+  'INSTALLER-COMPILED-WINDOWS',
+  'INSTALLER-EXECUTED',
+  'UPGRADE-TESTED',
+  'REPAIR-TESTED',
+  'UNINSTALL-TESTED',
+  'WEBVIEW2-RUNTIME',
+  'DPI-MULTI-MONITOR',
+  'AUTHENTICODE-VERIFIED'
+];
+
+const MANUAL_WINDOWS_IDS = [
+  'INSTALLER-EXECUTED',
+  'UPGRADE-TESTED',
+  'REPAIR-TESTED',
+  'UNINSTALL-TESTED',
+  'WEBVIEW2-RUNTIME',
+  'DPI-MULTI-MONITOR',
+  'AUTHENTICODE-VERIFIED'
+];
+
+test('every workflow keeps read-only contents permission and holds no secret', () => {
+  for (const name of ['pr-validation.yml', 'nightly-validation.yml', 'release-windows.yml']) {
+    const source = workflow(name);
+    assert.match(source, /^permissions:\n  contents: read$/m, `${name} must request contents: read only`);
+    assert.equal(/\$\{\{\s*secrets\./.test(source), false, `${name} must not read repository secrets`);
+    assert.equal(/\bpassword\b|\bpassphrase\b/i.test(source), false, `${name} must not carry a credential field`);
+  }
+});
+
+test('the PR build job runs only supported Windows checks and reports its scope', () => {
+  const build = jobBlock(workflow('pr-validation.yml'), 'build');
+  assert.match(build, /runs-on: windows-latest/);
+  for (const expected of [
+    'dotnet restore ShavinCalendar.sln',
+    'dotnet build src/ShavinCalendar.App/ShavinCalendar.App.csproj',
+    'dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj',
+    'node --test tests-js/*.test.js',
+    'npm run check',
+    '--results-directory artifacts/dotnet-tests',
+    'artifacts/ci/windows-environment.txt',
+    'GITHUB_STEP_SUMMARY',
+    'pr-windows-test-evidence'
+  ]) {
+    assert.ok(build.includes(expected), `the build job must keep ${expected}`);
+  }
+  assert.match(build, /### Validation scope/, 'the build job must publish its scope');
+  assert.ok(build.includes('NOT RUN'), 'the build job scope must name what it does not run');
+
+  // Unsupported or misleading work must not appear in the required check: this
+  // job is a compile + automated test job, not a runtime or packaging job.
+  for (const forbidden of ['makensis', 'choco install', 'Invoke-InstallerScenarios', 'dotnet publish', 'npx playwright']) {
+    assert.equal(build.includes(forbidden), false, `the PR build job must not run ${forbidden}`);
+  }
+  assert.equal(build.includes('continue-on-error'), false, 'a failing step must fail the required check');
+});
+
+test('the PR browser job stays on Linux', () => {
+  const browser = jobBlock(workflow('pr-validation.yml'), 'browser');
+  assert.match(browser, /runs-on: ubuntu-24\.04/);
+  assert.ok(browser.includes('node scripts/run-browser-suites.mjs'));
+  assert.equal(/windows/i.test(browser), false, 'the Chromium job must not claim to be a Windows job');
+});
+
+test('the nightly job compiles the installer natively before the JS suite runs', () => {
+  const nightly = jobBlock(workflow('nightly-validation.yml'), 'full-validation');
+  assert.match(nightly, /runs-on: windows-latest/);
+  assert.ok(nightly.includes('choco install nsis'), 'nightly must install NSIS for the native compile check');
+  assert.ok(nightly.includes('makensis'), 'nightly must verify makensis is present');
+  const installIndex = nightly.indexOf('choco install nsis');
+  const unitTestIndex = nightly.indexOf('node --test tests-js/*.test.js');
+  assert.ok(installIndex !== -1 && installIndex < unitTestIndex, 'NSIS must be installed before the JS suite runs');
+  assert.ok(nightly.includes('--results-directory artifacts/dotnet-tests'));
+  assert.ok(nightly.includes('full-validation-windows-evidence'));
+  assert.match(nightly, /Chromium, not WebView2/, 'the suite must not be described as WebView2');
+  assert.ok(nightly.includes('NOT RUN'), 'the nightly scope must name what it does not run');
+});
+
+test('the release job compiles and verifies packaging without executing it', () => {
+  const release = workflow('release-windows.yml');
+  assert.match(jobBlock(release, 'validate'), /uses: \.\/\.github\/workflows\/nightly-validation\.yml/);
+  const packageJob = jobBlock(release, 'package');
+  assert.match(packageJob, /runs-on: windows-latest/);
+  assert.ok(packageJob.includes('makensis.exe'));
+  assert.ok(packageJob.includes('release-gate.mjs --strict'));
+  assert.match(packageJob, /### Packaging scope/);
+  assert.ok(packageJob.includes('NOT RUN'), 'packaging must state that it does not execute the installer');
+});
+
+test('the Windows checklist is a complete, machine-readable status matrix', () => {
+  const doc = read(CHECKLIST);
+  for (const id of STATUS_IDS) resultCell(doc, id);
+  assert.ok(resultCell(doc, 'BUILD-VERIFIED').startsWith('PASS'));
+  assert.ok(resultCell(doc, 'LINUX-CHROMIUM').startsWith('PASS'));
+  assert.match(resultCell(doc, 'BUILD-VERIFIED'), /نه\*\* اجرای Runtime|not runtime/i);
+});
+
+test('unexecuted Windows checks stay NOT RUN until evidence exists', () => {
+  const records = validEvidenceRecords();
+  if (records.length > 0) return;
+  const doc = read(CHECKLIST);
+  for (const id of MANUAL_WINDOWS_IDS) {
+    const result = resultCell(doc, id);
+    assert.ok(result.startsWith('NOT RUN'), `${id} must stay NOT RUN while docs/evidence/windows has no record`);
+  }
+  const template = JSON.parse(read(path.join(WINDOWS_EVIDENCE, 'TEMPLATE.json')));
+  assert.match(template[0].scenario, /^<.[^>]+>$/, 'TEMPLATE.json must keep its placeholder values');
+  assert.match(read(path.join(WINDOWS_EVIDENCE, 'README_FA.md')), /NOT RUN/);
+});
+
+test('the release manifest no longer embeds stale test counts', () => {
+  const manifest = JSON.parse(read(path.join(ROOT, 'docs', 'RELEASE_MANIFEST.json')));
+  assert.equal(manifest.testSummary.javascriptUnit, undefined, 'the manifest must not hard-code JS test counts');
+  assert.equal(manifest.testSummary.dotnetCoreUnit, undefined, 'the manifest must not hard-code .NET test counts');
+  assert.match(manifest.testSummary.source, /CI|suites\.json/, 'the manifest must point at the CI evidence');
+  assert.equal(manifest.testSummary.windowsRuntime, 'not executed in this environment');
+  const generator = read(path.join(ROOT, 'scripts', 'make_manifest.py'));
+  assert.equal(/69\/69|23\/23/.test(generator), false, 'make_manifest.py must not hard-code test counts');
+});

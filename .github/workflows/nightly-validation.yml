@@ -30,6 +30,21 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
+      - name: Install NSIS (native installer compile check)
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files (x86)\NSIS' -Encoding utf8
+          & 'C:\Program Files (x86)\NSIS\makensis.exe' -VERSION
+
+      - name: Verify NSIS is on PATH
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            throw 'makensis is not on PATH; the installer contract compile check would silently skip'
+          }
+          & makensis -VERSION
+
       - name: Cache NuGet packages
         uses: actions/cache@v4
         with:
@@ -49,11 +64,11 @@ jobs:
       - name: Restore
         run: dotnet restore ShavinCalendar.sln
 
-      - name: Build application
+      - name: Build application (compile only, no WPF/WebView2 runtime)
         run: dotnet build src/ShavinCalendar.App/ShavinCalendar.App.csproj -c Release --no-restore
 
-      - name: .NET tests
-        run: dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj -c Release --no-restore --logger "trx;LogFileName=dotnet-tests.trx"
+      - name: .NET Core tests
+        run: dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj -c Release --no-restore --results-directory artifacts/dotnet-tests --logger "trx;LogFileName=dotnet-tests.trx"
 
       - name: Install JS test dependencies
         run: npm ci
@@ -61,14 +76,71 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install chromium
 
-      - name: JavaScript unit tests
+      - name: JavaScript unit tests (includes the NSIS compile contract)
         run: node --test tests-js/*.test.js
 
       - name: JavaScript syntax check
         run: npm run check
 
-      - name: Browser integration tests
+      - name: Browser integration tests (Chromium, not WebView2)
         run: node scripts/run-browser-suites.mjs
+
+      - name: Record Windows runner environment
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts/ci | Out-Null
+          $os = Get-CimInstance Win32_OperatingSystem
+          $webView2 = Test-Path (Join-Path ${env:ProgramFiles(x86)} 'Microsoft/EdgeWebView/Application')
+          $nsis = Get-Command makensis -ErrorAction SilentlyContinue
+          $record = @(
+            '### Windows runner environment (nightly-validation / full-validation)',
+            '',
+            "runner.os=${{ runner.os }}",
+            "runner.arch=${{ runner.arch }}",
+            "os=$($os.Caption) $($os.Version)",
+            "dotnet=$(& dotnet --version)",
+            "node=$(& node --version)",
+            "webView2RuntimeFolder=$webView2",
+            "makensis=$(if ($nsis) { (& makensis -VERSION) } else { 'absent' })",
+            "note=browser suites are Chromium on a Windows runner, not WebView2; no installer execution or signing"
+          )
+          $record | Out-File -FilePath artifacts/ci/windows-environment.txt -Encoding utf8
+          $record | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Validation scope summary
+        if: always()
+        shell: pwsh
+        run: |
+          $nsis = Get-Command makensis -ErrorAction SilentlyContinue
+          $nsisState = if ($nsis) { "yes — makensis $(& makensis -VERSION)" } else { 'NOT RUN — makensis absent' }
+          $summary = @(
+            '### Validation scope — nightly-validation / full-validation (windows-latest)',
+            '',
+            'Executed in this job:',
+            '- dotnet restore and Release build of the WPF host (compile only, no window is created)',
+            '- .NET Core tests (artifacts/dotnet-tests/dotnet-tests.trx)',
+            '- JavaScript unit tests (`node --test tests-js/*.test.js`), including the NSIS compile contract when makensis is present',
+            '- JavaScript syntax check',
+            '- Chromium browser suites (`node scripts/run-browser-suites.mjs`) on a Windows runner — this is Chromium, not WebView2',
+            '- Windows runner environment record (artifacts/ci/windows-environment.txt)',
+            '',
+            'Installer:',
+            "- NSIS installer compiled in this job: $nsisState",
+            '- NSIS installer executed, upgraded, repaired, rolled back or uninstalled: NOT RUN (see installer/tests/Invoke-InstallerScenarios.ps1)',
+            '',
+            'NOT RUN — no Windows runtime evidence is produced:',
+            '- WPF/WebView2 host execution, dock/popup/full window behavior',
+            '- DPI scaling and multi-monitor behavior',
+            '- tray, startup entry, notifications and Task Scheduler reminders',
+            '- WebView2 runtime behavior (Chromium is a different engine)',
+            '- Authenticode signature and SmartScreen',
+            '',
+            'These results are automated build/test evidence only. They do not satisfy the',
+            'windows-runtime, windows-installer, windows-accessibility, windows-backup-restore',
+            'or windows-performance release gates in docs/RELEASE_QA_GATES_FA.md.'
+          )
+          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Upload browser suite summary
         if: always()
@@ -77,3 +149,14 @@ jobs:
           name: browser-suite-summary
           path: artifacts/browser-suites/summary.json
           if-no-files-found: warn
+
+      - name: Upload Windows test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-validation-windows-evidence
+          path: |
+            artifacts/dotnet-tests/**
+            artifacts/ci/**
+          if-no-files-found: warn
+          retention-days: 14

@@ -10,6 +10,24 @@
 
 ---
 
+## ۰. وضعیت شاهد امضا
+
+| شناسه | بررسی | روش | محیط | محل شاهد | نتیجه |
+|---|---|---|---|---|---|
+| `AUTHENTICODE-VERIFIED` | امضای EXE/DLL/Setup و Timestamp | `signtool verify /pa /all` | Windows با گواهی Code Signing معتبر | خروجی `signtool` و `Get-AuthenticodeSignature` در `docs/evidence/windows/` | NOT RUN — بسته unsigned است |
+
+قواعد:
+
+- هیچ workflowی گواهی، رمز PFX یا Secret امضا ندارد و هیچ مرحله‌ی امضا در CI اجرا
+  نمی‌شود. `.github/workflows/` فقط `contents: read` دارد و به `secrets` دسترسی
+  نمی‌گیرد.
+- SHA-256 منتشرشده فقط پس از امضا و روی همان فایل امضاشده معتبر است؛ اگر امضا
+  انجام شد، `SHA256SUMS.txt` و `RELEASE_MANIFEST.json` باید دوباره ساخته شوند.
+- `signtool verify` موفق بدون Timestamp کافی نیست؛ خروجی باید
+  `Status = Valid` و timestamp معتبر نشان دهد.
+
+---
+
 ## ۱. پیش‌نیاز
 
 - گواهی Code Signing معتبر (EV یا OV) از CA.
