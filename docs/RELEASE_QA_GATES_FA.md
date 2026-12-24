@@ -27,8 +27,10 @@
 >   (`69/69`/`23/23` حذف شد) و manifest فعلی هم به CI و
 >   `docs/evidence/suites.json` ارجاع می‌دهد؛ manifest فقط از artifact ساخته
 >   می‌شود و نمی‌تواند شاهد اجرای تست باشد. تناقض ۳ بخش ۷ با این تغییر بسته شد.
-> - شاهد اجرای همین تغییر: [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581)
->   روی head `f162ab0` (PR #75) — `build` روی `windows-latest` موفق (.NET ۴۳۴/۴۳۴،
+> - شاهد اجرای همین تغییر: [run 51610324962](https://github.com/Ai00120/Shavin/actions/runs/51610324962)
+>   روی head `4bee065` (شاهد کامل کد؛ commitهای بعدی فقط مستندات‌اند؛ اجرای زودتر:
+>   [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581)
+>   روی `f162ab0`) — `build` روی `windows-latest` موفق (.NET ۴۳۴/۴۳۴،
 >   JS ۱۰۵۷ با ۱ skip، syntax ۱۳۳ فایل) و `browser` روی `ubuntu-24.04` موفق
 >   (۵۸/۵۸)؛ artifact `pr-windows-test-evidence` شامل env و TRX است. این اجرا فقط
 >   build/تست است. شاهد محتوای `main` پیش از این تغییر:

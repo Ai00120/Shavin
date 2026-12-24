@@ -55,7 +55,7 @@ npx playwright install chromium
 bash scripts/test-all.sh
 ```
 
-Latest automated validation (CI run [`51604692581`](https://github.com/Ai00120/Shavin/actions/runs/51604692581), head `f162ab0`, PR #75, 2026-12-24):
+Latest full automated validation, before the documentation-only commits (CI run [`51610324962`](https://github.com/Ai00120/Shavin/actions/runs/51610324962), head `4bee065`, PR #75, 2026-12-24):
 
 | Suite | Command | Result |
 |---|---|---|

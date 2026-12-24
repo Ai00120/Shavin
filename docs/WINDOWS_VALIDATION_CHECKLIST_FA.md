@@ -13,8 +13,8 @@
 
 | شناسه | بررسی | روش آزمون | محیط | محل شاهد | نتیجه |
 |---|---|---|---|---|---|
-| `BUILD-VERIFIED` | Build و تست خودکار ویندوزی | `dotnet restore`، build اپ (فقط compile)، `dotnet test`، `node --test tests-js/*.test.js`، `npm run check` | GitHub Actions `windows-latest`، job `build` در `pr-validation` | [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581) (head `f162ab0`، همین PR) + artifact `pr-windows-test-evidence` (env + TRX)؛ پیش از این تغییر: [run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669) روی head `662fcd1` | PASS (کامپایل و تست خودکار؛ **نه** اجرای Runtime) |
-| `LINUX-CHROMIUM` | سوئیت‌های مرورگر | `node scripts/run-browser-suites.mjs` | GitHub Actions `ubuntu-24.04`، job `browser` در `pr-validation` | [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581)، artifact `pr-browser-suite-summary` (۵۸/۵۸) | PASS (Chromium در Linux؛ شاهد Windows نیست) |
+| `BUILD-VERIFIED` | Build و تست خودکار ویندوزی | `dotnet restore`، build اپ (فقط compile)، `dotnet test`، `node --test tests-js/*.test.js`، `npm run check` | GitHub Actions `windows-latest`، job `build` در `pr-validation` | [run 51610324962](https://github.com/Ai00120/Shavin/actions/runs/51610324962) (head `4bee065`؛ commitهای بعدی فقط مستندات‌اند) + artifact `pr-windows-test-evidence` (env + TRX)؛ اجرای کد پیش از آخرین commit مستندات: [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581) روی `f162ab0`؛ پیش از این تغییر: [run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669) روی `662fcd1` | PASS (کامپایل و تست خودکار؛ **نه** اجرای Runtime) |
+| `LINUX-CHROMIUM` | سوئیت‌های مرورگر | `node scripts/run-browser-suites.mjs` | GitHub Actions `ubuntu-24.04`، job `browser` در `pr-validation` | [run 51610324962](https://github.com/Ai00120/Shavin/actions/runs/51610324962)، artifact `pr-browser-suite-summary` (۵۸/۵۸) | PASS (Chromium در Linux؛ شاهد Windows نیست) |
 | `INSTALLER-COMPILED` | کامپایل NSIS | `makensis installer/ShavinCalendar.nsi` | Linux cross-build | `docs/evidence/installer-build.log` (خروجی تاریخی ۲۰۲۶-۱۲-۱۳) | PASS (فقط کامپایل؛ به این commit گره نخورده) |
 | `INSTALLER-COMPILED-WINDOWS` | کامپایل NSIS روی Windows | `node --test tests-js/installer-contract.test.js` با `makensis` نصب‌شده در nightly | GitHub Actions `windows-latest`، job `full-validation`، `workflow_dispatch` روی همین branch | [run 51608188714](https://github.com/Ai00120/Shavin/actions/runs/51608188714) + artifact `full-validation-windows-evidence` (`makensis=v3.13`) | PASS (کامپایل با NSIS 3.13 و ۰ warning؛ اجرای Setup همچنان NOT RUN) |
 | `INSTALLER-EXECUTED` | اجرای واقعی Setup (نصب تازه) | `installer/tests/Invoke-InstallerScenarios.ps1` | Windows 10/11 x64، VM تمیز، کاربر استاندارد | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
@@ -27,13 +27,16 @@
 
 نکته‌های شاهد:
 
-- اجرای همین تغییر (PR #75، head `f162ab0`): [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581) —
+- آخرین اجرای کامل PR #75 پیش از commitهای مستندات (head `4bee065`):
+  [run 51610324962](https://github.com/Ai00120/Shavin/actions/runs/51610324962) —
   job `build` روی `windows-latest` موفق: .NET ۴۳۴/۴۳۴، JS ۱۰۵۷ (۱۰۵۶ pass،
   ۱ skip)، syntax ۱۳۳ فایل؛ job `browser` روی `ubuntu-24.04` موفق: ۵۸/۵۸ سوئیت.
   artifact `pr-windows-test-evidence` شامل `windows-environment.txt`
   (`os=Microsoft Windows Server 2025 Datacenter 10.0.26100`، `dotnet=11.0.101`،
-  `node=v24.24.0`) و `dotnet-tests.trx` است. این اجرا فقط build/تست است؛ هیچ
-  پنجره، نصب‌کننده یا امضایی اجرا نشد.
+  `node=v24.24.0`) و `dotnet-tests.trx` است. اجرای کد پیش از آخرین commit
+  مستندات ([run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581)
+  روی `f162ab0`) همان نتیجه را داشت. این اجراها فقط build/تست هستند؛ هیچ پنجره،
+  نصب‌کننده یا امضایی اجرا نشد.
 - merge commit فعلی `main` یعنی `34b0668` (2026-12-24) هیچ check run ندارد، چون
   `push` به `main` عمداً هیچ workflowی اجرا نمی‌کند. شاهد build برای همان محتوا،
   اجرای PR روی head `662fcd1` است که در همان merge وارد شد
@@ -58,7 +61,7 @@
 | Workflow / job | Runner | اجرا می‌کند | اجرا نمی‌کند |
 |---|---|---|---|
 | `pr-validation` / `build` | `windows-latest` | restore، build اپ (compile)، تست .NET Core، تست واحد JS، syntax check، ثبت محیط runner | WPF/WebView2، DPI، Tray، نوتیفیکیشن، کامپایل/اجرای نصب‌کننده، امضا |
-| `pr-validation` / `browser` | `ubuntu-24.04` | Playwright Chromium و ۵۷+ سوئیت مرورگر | هر چیز ویندوزی |
+| `pr-validation` / `browser` | `ubuntu-24.04` | Playwright Chromium و ۵۸ سوئیت مرورگر | هر چیز ویندوزی |
 | `nightly-validation` / `full-validation` | `windows-latest` | همه‌ی موارد PR + `npm ci` + Chromium + کامپایل NSIS با `makensis` + آپلود شاهد تست | اجرای Setup/Uninstall، WPF/WebView2، DPI، امضا |
 | `release-windows` / `validate` | `windows-latest` | همان nightly | همان محدودیت‌های nightly |
 | `release-windows` / `package` | `windows-latest` | publish self-contained، کامپایل NSIS، Portable ZIP، manifest، `release-gate --strict` | اجرای نصب‌کننده، اجرای اپ، امضا |
