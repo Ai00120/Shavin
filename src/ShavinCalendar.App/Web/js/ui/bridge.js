@@ -405,6 +405,18 @@ export const bridge = {
   async restoreBackup(name) {
     return HOST ? request('restoreBackup', { name }, 60000) : { ok: false, unsupported: true };
   },
+  // The passphrase is only ever a request field: it is not kept in this module
+  // or in the browser storage, and the host answers with a code only.
+  async createEncryptedBackup(passphrase, acknowledgeUnrecoverable) {
+    return HOST
+      ? request('createEncryptedBackup', { passphrase, acknowledgeUnrecoverable: acknowledgeUnrecoverable === true }, 180000)
+      : { ok: false, unsupported: true };
+  },
+  async restoreEncryptedBackup(passphrase) {
+    return HOST
+      ? request('restoreEncryptedBackup', { passphrase }, 180000)
+      : { ok: false, unsupported: true };
+  },
   async openDataFolder() {
     return HOST ? request('openDataFolder', {}, 15000) : { ok: false, unsupported: true };
   },

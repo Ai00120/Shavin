@@ -4,6 +4,7 @@ import { h, openModal, button, formRow, field, select, showToast, replace } from
 import { createIcon } from './icons.js';
 import { openConfirm } from './dialogs.js';
 import { bridge } from './bridge.js';
+import { openEncryptedBackupCreate, openEncryptedBackupRestore } from './backup-encryption.js';
 import { CALENDAR_IDS, HIJRI_PROVIDERS, localizeDigits, weekdayName, weekdayOrder } from '../core/calendar-system.js';
 import { COMMON_TIME_ZONES, resolveTimeZoneId } from '../core/timezone.js';
 import { SESSION_EXCEPTIONS_MAX, isValidSessionDate } from '../core/trading-sessions.js';
@@ -771,6 +772,18 @@ export function openSettings(state) {
   };
   refreshBackupHealth();
 
+  // Encrypted backup is a separate, clearly labelled group: the plaintext
+  // actions above stay the default and the recovery path.
+  const encryptedButtons = h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
+    button(t('encryptedBackupCreate'), 'subtle-btn', () => {
+      if (!bridge.isHost) { showToast(t('encryptedBackupUnsupported'), 'error'); return; }
+      openEncryptedBackupCreate(state, { reopen: () => openSettings(state) });
+    }, { dataset: { encryptedBackupCreate: '' } }),
+    button(t('encryptedBackupRestore'), 'subtle-btn', () => {
+      if (!bridge.isHost) { showToast(t('encryptedBackupUnsupported'), 'error'); return; }
+      openEncryptedBackupRestore(state, { reopen: () => openSettings(state) });
+    }, { dataset: { encryptedBackupRestore: '' } })
+  ]);
   const dataButtons = h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
     button(t('backupNow'), 'subtle-btn', async () => {
       const result = await bridge.backupNow();
@@ -1087,7 +1100,9 @@ export function openSettings(state) {
       formRow(t('backupHealth'), backupHealthBox, { full: true }),
       formRow(t('dataPath'), dataPath, { full: true }),
       formRow(t('restore'), backupSelect, { full: true }),
-      dataButtons
+      dataButtons,
+      h('p', { class: 'muted', id: 'encryptedBackupHint' }, t('encryptedBackupPlaintextHint')),
+      encryptedButtons
     ]),
     h('div', { class: 'settings-section' }, [
       h('h4', {}, t('about')),

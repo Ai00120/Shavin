@@ -56,6 +56,10 @@ public partial class MainWindow : Window
     // and the scheduler only decides whether a backup is due; both live in Core
     // and are exercised by deterministic tests.
     private readonly BackupService _backups = new();
+    // Optional encrypted backup (P8-05, ADR-015).  The user-facing workflow
+    // (BACKUP-UI-01) only seals a verified plaintext backup and copies the
+    // container out; it never encrypts the live document or an attachment.
+    private readonly BackupEncryptionService _encryption = new();
     private readonly BackupScheduler _backupScheduler = new();
     private DispatcherTimer? _backupTimer;
     private Forms.NotifyIcon? _trayIcon;
@@ -1445,6 +1449,12 @@ public partial class MainWindow : Window
                 case "restoreBackup":
                     await HandleRestoreAsync(message, requestId);
                     break;
+                case "createEncryptedBackup":
+                    await HandleCreateEncryptedBackupAsync(message, requestId);
+                    break;
+                case "restoreEncryptedBackup":
+                    await HandleRestoreEncryptedBackupAsync(message, requestId);
+                    break;
                 case "openDataFolder":
                     Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.RootPath}\"") { UseShellExecute = true });
                     await RespondAsync(requestId, new { ok = true });
@@ -1992,6 +2002,209 @@ public partial class MainWindow : Window
         verified = entry.IsVerified,
         managed = entry.Managed
     };
+
+    // ---------- encrypted backup (BACKUP-UI-01) ----------
+
+    /// <summary>
+    /// Seals the newest verified plaintext backup into a container and copies
+    /// that container to the file the user picked.  The passphrase exists only
+    /// in this method's scope: it is never stored, logged, echoed back or
+    /// written to disk, and the plaintext backup set stays untouched as the
+    /// documented recovery path.
+    /// </summary>
+    private async Task HandleCreateEncryptedBackupAsync(BridgeMessage message, string? requestId)
+    {
+        var passphrase = GetString(message.Root, "passphrase") ?? string.Empty;
+        if (!GetBool(message.Root, "acknowledgeUnrecoverable"))
+        {
+            await RespondAsync(requestId, new { ok = false, error = BackupEncryptionErrors.AcknowledgementRequired });
+            return;
+        }
+        var problem = BackupEncryptionPolicy.PassphraseProblem(passphrase);
+        if (problem is not null)
+        {
+            await RespondAsync(requestId, new { ok = false, error = problem });
+            return;
+        }
+
+        _dialogOpen = true;
+        try
+        {
+            var (source, backupError) = await EnsureVerifiedPlaintextBackupAsync();
+            if (source is null)
+            {
+                await RespondAsync(requestId, new { ok = false, error = backupError });
+                return;
+            }
+
+            using var dialog = new Forms.SaveFileDialog
+            {
+                Title = "ذخیره پشتیبان رمزشده",
+                FileName = BackupEncryptionPolicy.ContainerName(source.Name),
+                // The service refuses an existing target, so the dialog must not
+                // offer an overwrite it would then reject.
+                OverwritePrompt = false,
+                AddExtension = true,
+                Filter = "پشتیبان رمزشده شاوین (*.enc)|*.enc|همه فایل‌ها (*.*)|*.*"
+            };
+            if (dialog.ShowDialog() != Forms.DialogResult.OK)
+            {
+                await RespondAsync(requestId, new { ok = false, cancelled = true });
+                return;
+            }
+
+            // The dialog just collected the explicit acknowledgement the switch
+            // requires, so enabling here records that one decision only.  The
+            // plan is checked first because EnableAsync is a no-op when refused,
+            // and a silent no-op would surface later as "disabled".
+            var plan = _encryption.PlanEnable(acknowledgeUnrecoverable: true);
+            if (!plan.Allowed)
+            {
+                await RespondAsync(requestId, new
+                {
+                    ok = false,
+                    error = plan.Error ?? BackupEncryptionErrors.EncryptionDisabled
+                });
+                return;
+            }
+            await _encryption.EnableAsync(acknowledgeUnrecoverable: true);
+            var created = await _encryption.CreateAsync(source.Name, passphrase, acknowledgeUnrecoverable: true);
+            if (!created.Ok || created.Record is null)
+            {
+                AppLog.Warning($"Encrypted backup refused. Error={created.Error ?? "unknown"}");
+                await RespondAsync(requestId, new { ok = false, error = created.Error ?? "encryption-failed" });
+                return;
+            }
+
+            var exported = await _encryption.ExportContainerAsync(created.Record.Name, dialog.FileName);
+            if (!exported.Ok)
+            {
+                // Only the copy failed; the managed container is a valid artifact
+                // and is kept.  No success is reported and no partial file stays.
+                AppLog.Warning($"Encrypted backup export failed. Error={exported.Error ?? "unknown"}");
+                await RespondAsync(requestId, new
+                {
+                    ok = false,
+                    error = exported.Error ?? "export-failed",
+                    name = created.Record.Name,
+                    sizeBytes = created.Record.SizeBytes
+                });
+                return;
+            }
+
+            AppLog.Info(
+                $"Encrypted backup exported. Size={exported.SizeBytes}; Iterations={created.Record.Iterations}; Verified={created.Record.Verified}");
+            await RespondAsync(requestId, new
+            {
+                ok = true,
+                path = exported.Path,
+                name = created.Record.Name,
+                sizeBytes = exported.SizeBytes,
+                iterations = created.Record.Iterations,
+                createdAt = created.Record.CreatedAt.ToString("o"),
+                source = created.Record.SourceName
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("CreateEncryptedBackup", error);
+            await RespondAsync(requestId, new { ok = false, error = "encryption-failed" });
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+    }
+
+    /// <summary>
+    /// The container source must be a verified plaintext backup.  When none
+    /// exists yet, one manual backup is created and verified first, so the first
+    /// encrypted backup a user makes is never sealed from an unverified file.
+    /// </summary>
+    private async Task<(BackupInventoryEntry? Source, string? Error)> EnsureVerifiedPlaintextBackupAsync()
+    {
+        var inventory = await Task.Run(() => _backups.Inspect());
+        var newest = NewestVerified(inventory);
+        if (newest is not null) return (newest, null);
+
+        var created = await Task.Run(() => _backups.CreateAsync(BackupPolicy.Manual));
+        if (!created.Ok || created.Record is null)
+            return (null, created.Busy ? BackupEncryptionErrors.Busy : created.Error ?? "backup-failed");
+        await PushBackupHealthAsync();
+        var verified = NewestVerified(await Task.Run(() => _backups.Inspect()));
+        return (verified, verified is null ? BackupEncryptionErrors.SourceNotVerified : null);
+    }
+
+    /// <summary>
+    /// Authenticates and validates a container file the user picked, then hands
+    /// the validated document back.  The host writes nothing over the live
+    /// document: the UI asks for confirmation and applies the single replace
+    /// through the same path a plaintext restore uses.  Only a result code is
+    /// logged, never the passphrase or the decrypted content.
+    /// </summary>
+    private async Task HandleRestoreEncryptedBackupAsync(BridgeMessage message, string? requestId)
+    {
+        var passphrase = GetString(message.Root, "passphrase");
+        if (string.IsNullOrEmpty(passphrase))
+        {
+            await RespondAsync(requestId, new { ok = false, error = BackupEncryptionErrors.PassphraseMissing });
+            return;
+        }
+
+        _dialogOpen = true;
+        try
+        {
+            using var dialog = new Forms.OpenFileDialog
+            {
+                Title = "انتخاب پشتیبان رمزشده",
+                CheckFileExists = true,
+                Multiselect = false,
+                Filter = "پشتیبان رمزشده شاوین (*.enc)|*.enc|همه فایل‌ها (*.*)|*.*"
+            };
+            if (dialog.ShowDialog() != Forms.DialogResult.OK)
+            {
+                await RespondAsync(requestId, new { ok = false, cancelled = true });
+                return;
+            }
+
+            if (new FileInfo(dialog.FileName).Length > BackupEncryptionPolicy.MaxContainerBytes)
+            {
+                await RespondAsync(requestId, new
+                {
+                    ok = false,
+                    error = BackupEncryptionErrors.TooLarge,
+                    limit = BackupEncryptionPolicy.MaxContainerBytes
+                });
+                return;
+            }
+
+            // Authentication (GCM tag), payload validation and the verified
+            // pre-restore safety backup all happen inside this call.
+            var restored = await _encryption.PrepareRestoreAsync(dialog.FileName, passphrase);
+            if (restored.Ok)
+                AppLog.Info($"Encrypted backup authenticated. SafetyBackup={restored.SafetyBackup is not null}");
+            else
+                AppLog.Warning($"Encrypted backup restore refused. Error={restored.Error ?? "unknown"}");
+
+            await RespondAsync(requestId, new
+            {
+                ok = restored.Ok,
+                data = restored.Ok ? restored.Data : (JsonElement?)null,
+                safetyBackup = restored.SafetyBackup,
+                error = restored.Error
+            });
+            if (restored.Ok) await PushBackupHealthAsync();
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("RestoreEncryptedBackup", error);
+            await RespondAsync(requestId, new { ok = false, error = "restore-failed" });
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+    }
 
     private static object BackupHealthPayload(BackupHealth health) => new
     {

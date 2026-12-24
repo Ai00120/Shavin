@@ -937,9 +937,37 @@ python3 scripts/make_manifest.py --final
   overwrites). `open` never applies the creation passphrase rule, so a future
   policy change cannot lock an old container. DPAPI is deliberately not used: it
   would bind a backup to one Windows user/machine and create the unrecoverable
-  loss SEC-04 forbids. No settings UI exists yet and nothing is encrypted
-  automatically. Guarded by `BackupEncryptionTests`; docs live in
-  `docs/BACKUP_ENCRYPTION_FA.md`; Windows runtime validation is NOT RUN.
+  loss SEC-04 forbids. Nothing is encrypted automatically.
+- The user-facing encrypted-backup workflow (BACKUP-UI-01) reuses that container
+  and adds no format and no dependency: the settings data section keeps the
+  plaintext "backup now"/"restore" actions unchanged and adds
+  `[data-encrypted-backup-create]` / `[data-encrypted-backup-restore]`
+  (`js/ui/backup-encryption.js` around the pure `js/core/backup-encryption.js`,
+  bridge actions `createEncryptedBackup`/`restoreEncryptedBackup`). Create asks
+  for the passphrase twice plus an explicit acknowledgement (the dialog states
+  the three consequences that matter there: the passphrase is the only key, a
+  lost passphrase means the file never opens, and the plaintext backup stays the
+  recovery path), sends that acknowledgement to the host, which checks
+  `PlanEnable` and then enables the switch, seals the
+  newest **verified** plaintext backup (creating one first when none exists) and
+  copies the container out with `ExportContainerAsync`: a verbatim ciphertext
+  copy, absolute target outside the data/backup folders, never overwriting,
+  read back and compared, partial file removed. Restore asks for the passphrase
+  first, then `PrepareRestoreAsync(path, passphrase)` authenticates the container
+  (structure before key derivation, key check, GCM over the whole payload),
+  validates the document, refuses a newer schema and creates + verifies the
+  `pre-restore` safety backup — and only then the UI shows the shared
+  `openConfirm` and applies `replaceData`. The container holds the document only,
+  so a container restore restores no attachment copy (the plaintext restore of
+  the same backup still does). The passphrase is a bridge request field only: no
+  `AppLog` line, preference, `localStorage`, sidecar or temporary file carries
+  it, and the UI maps every host code to a localized message. `PassphraseProblem`
+  is mirrored in `backup-encryption.js` (same 12–1024 rule, .NET whitespace and
+  control sets), so change both together. Guarded by `BackupEncryptionTests`,
+  `BackupEncryptionWorkflowTests`, `tests-js/backup-encryption.test.js` and
+  `tests-js/browser/backup-encryption.mjs`; docs live in
+  `docs/BACKUP_ENCRYPTION_FA.md`; Windows runtime validation (native dialogs,
+  real `%LOCALAPPDATA%`) is NOT RUN.
 - The privacy/threat-model audit (P8-04 / SEC-01…03, DAT-01, DAT-09, HOL-01,
   ADR-004, ADR-009) is documented in `docs/THREAT_MODEL_FA.md`. Four host-side
   guards are load-bearing and mirrored by static tests in
