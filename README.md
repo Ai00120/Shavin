@@ -55,16 +55,16 @@ npx playwright install chromium
 bash scripts/test-all.sh
 ```
 
-Latest automated validation (CI run [`51396768610`](https://github.com/Ai00120/Shavin/actions/runs/51396768610), commit `6d757566`, merged to `main` as `b59ffa9`, 2026-12-23):
+Latest automated validation (CI run [`51604692581`](https://github.com/Ai00120/Shavin/actions/runs/51604692581), head `f162ab0`, PR #75, 2026-12-24):
 
 | Suite | Command | Result |
 |---|---|---|
-| JavaScript unit tests | `node --test tests-js/*.test.js` | 1037 tests: 1036 passed, 1 skipped, 0 failed |
-| .NET Core tests | `dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj` | 421 passed, 0 failed |
-| Chromium browser suites | `node scripts/run-browser-suites.mjs` | 57 / 57 suites passed |
-| JavaScript syntax check | `npm run check` | 130 files checked |
+| JavaScript unit tests | `node --test tests-js/*.test.js` | 1057 tests: 1056 passed, 1 skipped, 0 failed |
+| .NET Core tests | `dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj` | 434 passed, 0 failed |
+| Chromium browser suites | `node scripts/run-browser-suites.mjs` | 58 / 58 suites passed |
+| JavaScript syntax check | `npm run check` | 133 files checked |
 
-The `build` job ran on `windows-latest` and the `browser` job ran on `ubuntu-24.04`. These numbers are a snapshot of one commit: CI on `main` is authoritative, and counts change when tests are added. Passing them does **not** validate the WPF/WebView2 runtime or the Windows installer; see [Important status and limitations](#important-status-and-limitations).
+The `build` job ran on `windows-latest` and the `browser` job ran on `ubuntu-24.04`. These numbers are a snapshot of one commit: CI on `main` is authoritative, and counts change when tests are added. The `build` job uploads `artifacts/dotnet-tests/dotnet-tests.trx` and `artifacts/ci/windows-environment.txt` as `pr-windows-test-evidence` and writes a `Validation scope` summary. Passing them does **not** validate the WPF/WebView2 runtime or the Windows installer, and nightly only **compiles** the NSIS installer; installer execution, upgrade, repair, uninstall and signing are still NOT RUN. See [Important status and limitations](#important-status-and-limitations) and [`docs/WINDOWS_VALIDATION_CHECKLIST_FA.md`](docs/WINDOWS_VALIDATION_CHECKLIST_FA.md).
 
 ### Windows build
 

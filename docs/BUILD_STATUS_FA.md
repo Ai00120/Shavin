@@ -11,7 +11,7 @@
 | اجرای WPF/WebView2 | **انجام نشده** |
 | اجرای Setup/Uninstall | **انجام نشده** |
 | Authenticode | **انجام نشده** |
-| Windows CI | GitHub Actions؛ build/تست خودکار روی `windows-latest` و Chromium روی `ubuntu-24.04` (run `51431785669` روی head `662fcd1`، merge `34b0668`)؛ Runtime ویندوز اجرا نشده |
+| Windows CI | GitHub Actions؛ build/تست خودکار روی `windows-latest` و Chromium روی `ubuntu-24.04` (run `51604692581` روی head `f162ab0`، PR #75)؛ Runtime ویندوز اجرا نشده |
 | مرز شواهد | ماتریس `BUILD-VERIFIED` … `AUTHENTICODE-VERIFIED` در `WINDOWS_VALIDATION_CHECKLIST_FA.md` بخش ۰-الف؛ اجرای واقعی همچنان `NOT RUN` |
 
 ## چه چیزی ساخته شد

@@ -13,8 +13,8 @@
 
 | شناسه | بررسی | روش آزمون | محیط | محل شاهد | نتیجه |
 |---|---|---|---|---|---|
-| `BUILD-VERIFIED` | Build و تست خودکار ویندوزی | `dotnet restore`، build اپ (فقط compile)، `dotnet test`، `node --test tests-js/*.test.js`، `npm run check` | GitHub Actions `windows-latest`، job `build` در `pr-validation` | job log [run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669) (head `662fcd1`)؛ از WIN-VALIDATION-01 به بعد artifact `pr-windows-test-evidence` | PASS (کامپایل و تست خودکار؛ **نه** اجرای Runtime) |
-| `LINUX-CHROMIUM` | سوئیت‌های مرورگر | `node scripts/run-browser-suites.mjs` | GitHub Actions `ubuntu-24.04`، job `browser` در `pr-validation` | [run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669)، artifact `pr-browser-suite-summary` | PASS (Chromium در Linux؛ شاهد Windows نیست) |
+| `BUILD-VERIFIED` | Build و تست خودکار ویندوزی | `dotnet restore`، build اپ (فقط compile)، `dotnet test`، `node --test tests-js/*.test.js`، `npm run check` | GitHub Actions `windows-latest`، job `build` در `pr-validation` | [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581) (head `f162ab0`، همین PR) + artifact `pr-windows-test-evidence` (env + TRX)؛ پیش از این تغییر: [run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669) روی head `662fcd1` | PASS (کامپایل و تست خودکار؛ **نه** اجرای Runtime) |
+| `LINUX-CHROMIUM` | سوئیت‌های مرورگر | `node scripts/run-browser-suites.mjs` | GitHub Actions `ubuntu-24.04`، job `browser` در `pr-validation` | [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581)، artifact `pr-browser-suite-summary` (۵۸/۵۸) | PASS (Chromium در Linux؛ شاهد Windows نیست) |
 | `INSTALLER-COMPILED` | کامپایل NSIS | `makensis installer/ShavinCalendar.nsi` | Linux cross-build | `docs/evidence/installer-build.log` (خروجی تاریخی ۲۰۲۶-۱۲-۱۳) | PASS (فقط کامپایل؛ به این commit گره نخورده) |
 | `INSTALLER-COMPILED-WINDOWS` | کامپایل NSIS روی Windows | `node --test tests-js/installer-contract.test.js` با `makensis` نصب‌شده در nightly | GitHub Actions `windows-latest`، job `full-validation` | اولین اجرای nightly پس از merge این تغییر؛ artifact `full-validation-windows-evidence` | NOT RUN (در انتظار اولین اجرای nightly) |
 | `INSTALLER-EXECUTED` | اجرای واقعی Setup (نصب تازه) | `installer/tests/Invoke-InstallerScenarios.ps1` | Windows 10/11 x64، VM تمیز، کاربر استاندارد | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
@@ -27,12 +27,22 @@
 
 نکته‌های شاهد:
 
+- اجرای همین تغییر (PR #75، head `f162ab0`): [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581) —
+  job `build` روی `windows-latest` موفق: .NET ۴۳۴/۴۳۴، JS ۱۰۵۷ (۱۰۵۶ pass،
+  ۱ skip)، syntax ۱۳۳ فایل؛ job `browser` روی `ubuntu-24.04` موفق: ۵۸/۵۸ سوئیت.
+  artifact `pr-windows-test-evidence` شامل `windows-environment.txt`
+  (`os=Microsoft Windows Server 2025 Datacenter 10.0.26100`، `dotnet=11.0.101`،
+  `node=v24.24.0`) و `dotnet-tests.trx` است. این اجرا فقط build/تست است؛ هیچ
+  پنجره، نصب‌کننده یا امضایی اجرا نشد.
 - merge commit فعلی `main` یعنی `34b0668` (2026-12-24) هیچ check run ندارد، چون
   `push` به `main` عمداً هیچ workflowی اجرا نمی‌کند. شاهد build برای همان محتوا،
-  اجرای PR روی head `662fcd1` است که در همان merge وارد شد.
-- آخرین nightly (`run 51541043160`، 2026-12-24، commit `9342293`) پیش از این merge
-  اجرا شد: ۴۲۱ تست .NET، ۱۰۳۷ تست JS (۱۰۳۶ pass، ۱ skip)، ۱۳۰ فایل syntax و
-  ۵۷/۵۷ سوئیت Chromium. این اعداد **Chromium و build** هستند، نه اجرای Windows.
+  اجرای PR روی head `662fcd1` است که در همان merge وارد شد
+  ([run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669)).
+- آخرین nightly ([run 51541043160](https://github.com/Ai00120/Shavin/actions/runs/51541043160)،
+  ۲۰۲۶-۱۲-۲۴، commit `9342293`) پیش از این merge اجرا شد: ۴۲۱ تست .NET، ۱۰۳۷
+  تست JS (۱۰۳۶ pass، ۱ skip)، ۱۳۰ فایل syntax و ۵۷/۵۷ سوئیت Chromium. این اعداد
+  **Chromium و build** هستند، نه اجرای Windows. کامپایل NSIS روی Windows در
+  nightly فقط از اجرای پس از merge این تغییر فعال می‌شود.
 - خروجی `docs/evidence/*.log` تاریخی است و به commit فعلی گره نخورده؛ فقط
   `INSTALLER-COMPILED` به آن استناد می‌کند و بقیه ردیف‌ها شاهد جاری ندارند.
 - رکورد شاهد ویندوز باید در `docs/evidence/windows/` با فیلدهای

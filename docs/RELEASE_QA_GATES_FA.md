@@ -27,12 +27,18 @@
 >   (`69/69`/`23/23` حذف شد) و manifest فعلی هم به CI و
 >   `docs/evidence/suites.json` ارجاع می‌دهد؛ manifest فقط از artifact ساخته
 >   می‌شود و نمی‌تواند شاهد اجرای تست باشد. تناقض ۳ بخش ۷ با این تغییر بسته شد.
-> - شاهد موجود: [run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669)
->   روی head `662fcd1` (همان محتوایی که در merge `34b0668` وارد شد) — build روی
->   `windows-latest` و browser روی `ubuntu-24.04`، هر دو success. merge commit
+> - شاهد اجرای همین تغییر: [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581)
+>   روی head `f162ab0` (PR #75) — `build` روی `windows-latest` موفق (.NET ۴۳۴/۴۳۴،
+>   JS ۱۰۵۷ با ۱ skip، syntax ۱۳۳ فایل) و `browser` روی `ubuntu-24.04` موفق
+>   (۵۸/۵۸)؛ artifact `pr-windows-test-evidence` شامل env و TRX است. این اجرا فقط
+>   build/تست است. شاهد محتوای `main` پیش از این تغییر:
+>   [run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669)
+>   روی head `662fcd1` (همان محتوایی که در merge `34b0668` وارد شد). merge commit
 >   `34b0668` خودش هیچ check run ندارد چون `push` به `main` اجرایی ندارد. آخرین
 >   nightly [run 51541043160](https://github.com/Ai00120/Shavin/actions/runs/51541043160)
->   روی `9342293` (پیش از این merge) سبز بود.
+>   روی `9342293` (پیش از این merge) سبز بود؛ کامپایل NSIS روی Windows فقط از
+>   nightly پس از merge این تغییر فعال می‌شود و تا آن زمان
+>   `INSTALLER-COMPILED-WINDOWS` = NOT RUN است.
 > - دروازه‌های ویندوزی تغییری نکرده‌اند: `windows-runtime`، `windows-installer`،
 >   `windows-accessibility`، `windows-backup-restore`، `windows-performance` و
 >   `signing` همچنان `not-run` هستند و وضعیت `developer-preview-unsigned` است.
