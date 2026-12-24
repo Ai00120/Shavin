@@ -265,6 +265,81 @@ test('a fast jump from the dock straight into the popup arms nothing', () => {
   assert.equal(closed.length, 1);
 });
 
+// UX-DOCK-04: a popup the user dragged away from the dock is reached through
+// the same corridor. The host reports `crossing` for the whole travel (the Core
+// HoverCrossing corridor bridges the facing edges of the two boxes, whatever
+// their relative position), so no sample on that path may arm a deadline, and a
+// real leave must still close the popup after the user's delay.
+const MOVED_POPUP_TRAVEL = Object.freeze(['dock', 'crossing', 'crossing', 'crossing', 'crossing', 'popup']);
+
+test('a pointer travelling to a moved popup is never treated as a leave', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  for (const region of MOVED_POPUP_TRAVEL) {
+    machine.setPointerRegion(region);
+    assert.equal(machine.pending(), false, `the ${region} region arms no deadline`);
+    assert.ok(timers.pending() <= 1, 'never more than one dismissal deadline');
+  }
+  assert.equal(machine.region, 'popup');
+  assert.equal(machine.entered, true);
+  timers.runAll();
+  assert.equal(closed.length, 0, 'the popup stays open for the whole travel');
+});
+
+test('a moved popup still closes after the pointer leaves both boxes', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  for (const region of MOVED_POPUP_TRAVEL) machine.setPointerRegion(region);
+  machine.setPointerRegion('outside');
+  assert.equal(machine.pending(), true, 'a real leave still arms the close');
+  assert.equal(machine.deadlineMs, 800, 'the user delay owns the leave');
+  timers.runAll();
+  assert.equal(closed.length, 1);
+  assert.equal(machine.open, false);
+});
+
+test('unrelated movement never keeps a moved popup open indefinitely', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('dock');
+  assert.equal(machine.setPointerRegion('outside'), 'outside');
+  assert.equal(timers.pending(), 1);
+  // Repeated outside samples must not postpone the armed deadline.
+  machine.setPointerRegion('outside');
+  machine.setPointerRegion('outside');
+  assert.equal(timers.pending(), 1);
+  assert.equal(machine.deadlineMs, 800);
+  timers.runAll();
+  assert.equal(closed.length, 1);
+});
+
+test('a modal still holds a moved popup open against a travel sample', () => {
+  const { machine, timers } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('dock');
+  machine.setSuppressed(true);
+  machine.setPointerRegion('outside');
+  assert.equal(machine.pending(), false, 'the dialog holds the popup');
+  assert.equal(machine.suppressed, true);
+  machine.setSuppressed(false);
+  assert.equal(machine.pending(), true, 'the leave resumes once the dialog closes');
+  timers.runAll();
+});
+
+test('a host sample never reopens a popup that already closed', () => {
+  const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
+  machine.opened({ source: 'hover' });
+  machine.setPointerRegion('popup');
+  machine.closed();
+  const before = closed.length;
+  for (const region of ['dock', 'crossing', 'popup', 'outside']) {
+    machine.setPointerRegion(region);
+    assert.equal(machine.open, false, 'a late sample is inert');
+  }
+  assert.equal(timers.pending(), 0);
+  assert.equal(closed.length, before);
+});
+
 test('a click open arms no deadline, and a later leave still schedules the close', () => {
   const { machine, timers, closed } = machineWith({ closeDelayMs: 800 });
   assert.equal(machine.opened({ source: 'click' }), false);

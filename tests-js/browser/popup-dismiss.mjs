@@ -275,6 +275,31 @@ await sendRegion('outside', 22);
 assert.equal((await dismiss()).pending, true, 'the next real leave still arms the close');
 await toDock();
 
+// UX-DOCK-04: the popup the user dragged away from the dock. The host keeps
+// reporting the travel corridor for the whole way (HoverCrossing bridges the
+// facing edges of the two boxes, whatever their relative position), so the page
+// must stay open on that path and still close on a genuine departure.
+await clickId('dockBtn');
+await page.waitForTimeout(150);
+await forceHoverSession();
+await sendRegion('dock', 30);
+assert.equal((await dismiss()).pending, false, 'the orb is the start of the travel');
+for (const seq of [31, 32, 33]) {
+  await sendRegion('crossing', seq);
+  assert.equal((await dismiss()).pending, false, 'the corridor to a moved popup arms no deadline');
+}
+await sendRegion('popup', 34);
+assert.equal((await dismiss()).pointerInside, true);
+await page.waitForTimeout(CROSSING + 250);
+assert.equal(await mode(), 'popup', 'the popup survives the whole travel');
+await sendRegion('outside', 35);
+state = await dismiss();
+assert.equal(state.pending, true, 'leaving both boxes arms the close');
+assert.equal(state.deadlineMs, CLOSE_DELAY);
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'dock', 'a genuine departure still closes the moved popup');
+await toDock();
+
 // Escape still dismisses while a host session is tracking.
 await clickId('dockBtn');
 await page.waitForTimeout(150);
