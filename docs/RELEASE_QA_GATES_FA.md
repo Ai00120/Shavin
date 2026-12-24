@@ -7,6 +7,51 @@
 
 > **به‌روزرسانی شواهد خودکار (۲۰۲۶-۱۲-۲۳):** جدول‌ها و اعداد تاریخ‌دار پایین snapshot اجرای ۲۰۲۶-۱۲-۱۸ روی `a561818` هستند و بازنویسی نشده‌اند. آخرین اجرای CI روی کد `main` (`b59ffa9`، از PR #72 با head `6d757566`، run [`51396768610`](https://github.com/Ai00120/Shavin/actions/runs/51396768610)): job `build` روی `windows-latest` — .NET ۴۲۱/۴۲۱، JS ۱۰۳۷ (۱۰۳۶ pass، ۱ skip، ۰ fail)، syntax ۱۳۰ فایل؛ job `browser` روی `ubuntu-24.04` — ۵۷/۵۷ سوئیت. این‌ها build و تست خودکارند، نه اجرای WPF/WebView2 یا installer؛ دروازه‌های `windows-runtime`، `windows-installer`، `windows-accessibility`، `windows-backup-restore` و `windows-performance` همچنان `not-run` هستند.
 
+> **به‌روزرسانی WIN-VALIDATION-01 (۲۰۲۶-۱۲-۲۴):** وضعیت شواهد ویندوز و مرز
+> «کامپایل/تست» با «اجرای واقعی» در `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md`
+> (بخش ۰-الف تا ۰-ج) به‌صورت ماتریس شناسه‌دار ثبت شد و
+> `tests-js/windows-validation-docs.test.js` آن را با workflowها و شواهد موجود
+> مقایسه می‌کند. تغییرات این وظیفه قابلیت جدید یا شواهد ویندوزی تولید نمی‌کند:
+> - job `build` در `pr-validation` حالا محیط runner، `dotnet-tests.trx` و یک
+>   خلاصه‌ی دامنه (`Validation scope`) را با `if: always()` آپلود می‌کند؛ مراحل
+>   build/test عمداً `continue-on-error` ندارند، پس شکست ساخت همان check را قرمز
+>   می‌کند.
+> - `nightly-validation` حالا NSIS را با Chocolatey نصب می‌کند، وجود `makensis`
+>   را بررسی می‌کند و تست موجود `tests-js/installer-contract.test.js` را روی
+>   Windows کامپایل می‌کند؛ این **کامپایل** است و اجرای Setup/Upgrade/Repair/
+>   Uninstall را تأیید نمی‌کند (آن‌ها همچنان NOT RUN با
+>   `installer/tests/Invoke-InstallerScenarios.ps1` هستند).
+> - `release-windows` یک خلاصه‌ی `Packaging scope` می‌نویسد که صریح می‌گوید بسته
+>   اجرا نشده و workflow هیچ گواهی/Secret امضا ندارد.
+> - `scripts/make_manifest.py` دیگر عدد تست را hard-code نمی‌کند
+>   (`69/69`/`23/23` حذف شد) و manifest فعلی هم به CI و
+>   `docs/evidence/suites.json` ارجاع می‌دهد؛ manifest فقط از artifact ساخته
+>   می‌شود و نمی‌تواند شاهد اجرای تست باشد. تناقض ۳ بخش ۷ با این تغییر بسته شد.
+> - شاهد اجرای همین تغییر: [run 51610324962](https://github.com/Ai00120/Shavin/actions/runs/51610324962)
+>   روی head `4bee065` (شاهد کامل کد؛ commitهای بعدی فقط مستندات‌اند؛ اجرای زودتر:
+>   [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581)
+>   روی `f162ab0`) — `build` روی `windows-latest` موفق (.NET ۴۳۴/۴۳۴،
+>   JS ۱۰۵۷ با ۱ skip، syntax ۱۳۳ فایل) و `browser` روی `ubuntu-24.04` موفق
+>   (۵۸/۵۸)؛ artifact `pr-windows-test-evidence` شامل env و TRX است. این اجرا فقط
+>   build/تست است. شاهد محتوای `main` پیش از این تغییر:
+>   [run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669)
+>   روی head `662fcd1` (همان محتوایی که در merge `34b0668` وارد شد). merge commit
+>   `34b0668` خودش هیچ check run ندارد چون `push` به `main` اجرایی ندارد.
+> - `nightly-validation` همین branch با `workflow_dispatch` روی head `52547d1`
+>   اجرا شد: [run 51608188714](https://github.com/Ai00120/Shavin/actions/runs/51608188714)
+>   — NSIS 3.13 روی `windows-latest` نصب و اسکریپت با تست موجود کامپایل شد
+>   (JS ۱۰۵۷/۱۰۵۷، ۰ skip، ۰ warning؛ .NET ۴۳۴/۴۳۴؛ browser ۵۸/۵۸)؛ پس
+>   `INSTALLER-COMPILED-WINDOWS` = PASS. اجرای Setup/Upgrade/Repair/Uninstall
+>   همچنان NOT RUN است، بنابراین دروازه `windows-installer` = `not-run` می‌ماند.
+> - آخرین nightly زمان‌بندی‌شده روی `main` پیش از این merge:
+>   [run 51541043160](https://github.com/Ai00120/Shavin/actions/runs/51541043160)
+>   روی `9342293` سبز بود (۴۲۱/۴۲۱ .NET، ۱۰۳۷ JS) و این گام کامپایل NSIS را نداشت.
+> - دروازه‌های ویندوزی تغییری نکرده‌اند: `windows-runtime`، `windows-installer`،
+>   `windows-accessibility`، `windows-backup-restore`، `windows-performance` و
+>   `signing` همچنان `not-run` هستند و وضعیت `developer-preview-unsigned` است.
+>   ماتریس بخش ۳ و اعداد بخش ۲ snapshot تاریخی ۲۰۲۶-۱۲-۱۸ هستند و بازنویسی
+>   نشده‌اند؛ مقدار جاری را `node scripts/release-gate.mjs` می‌دهد.
+
 این سند «منبع حقیقت» وضعیت انتشار است. هر ادعای وضعیت باید به یک دروازه در
 `src/ShavinCalendar.App/Web/js/core/release-gate.js` و یک شاهد قابل مشاهده نگاشت شود.
 هیچ دروازه‌ای بدون شاهد `pass` نمی‌شود و هیچ برچسبی به‌صورت دستی بالاتر از نتیجه‌ی
@@ -169,6 +214,8 @@ node scripts/release-gate.mjs --strict   # چک بسته‌بندی: artifact گ
 3. **`testSummary` ثابت در manifest:** `scripts/make_manifest.py` اعداد تست را
    hard-code می‌کند (`69/69`, `23/23`) در حالی که suite فعلی بزرگ‌تر است. این سند
    عدد واقعی اجرای جاری را گزارش می‌کند و آن فیلد را شاهد نمی‌داند.
+   *(رفع‌شده در WIN-VALIDATION-01: generator دیگر عدد تست ندارد و manifest به CI
+   ارجاع می‌دهد؛ متن بالا snapshot تاریخی است.)*
 4. **CI بسته‌بندی و شواهد سوئیت:** job `validate` در workflow بسته‌بندی همان سوئیت
    nightly را اجرا می‌کند اما فایل `suites.json` بین jobها منتقل نمی‌شود، بنابراین
    دروازه‌ی `automated-suites` در بسته‌بندی `not-run` است. گیت واقعی، موفقیت همان job

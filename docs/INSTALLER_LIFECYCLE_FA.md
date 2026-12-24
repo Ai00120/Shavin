@@ -8,6 +8,30 @@
 
 ---
 
+## ۰. وضعیت شاهد: کامپایل ≠ اجرا
+
+کامپایل موفق NSIS فقط می‌گوید اسکریپت معتبر است و فایل Setup ساخته می‌شود. هیچ‌کدام
+از رفتارهای نصب تازه، ارتقا، repair، rollback یا حذف را تأیید نمی‌کند.
+
+| شناسه | بررسی | روش | محیط | محل شاهد | نتیجه |
+|---|---|---|---|---|---|
+| `INSTALLER-COMPILED` | کامپایل اسکریپت NSIS | `makensis installer/ShavinCalendar.nsi` | Linux cross-build | `docs/evidence/installer-build.log` | PASS (تاریخی؛ فقط کامپایل) |
+| `INSTALLER-COMPILED-WINDOWS` | همان کامپایل روی Windows | `node --test tests-js/installer-contract.test.js` با `makensis` | GitHub Actions `windows-latest`، nightly (`workflow_dispatch` روی branch) | [run 51608188714](https://github.com/Ai00120/Shavin/actions/runs/51608188714)، artifact `full-validation-windows-evidence` | PASS (NSIS 3.13، ۰ warning؛ فقط کامپایل) |
+| `INSTALLER-EXECUTED` | اجرای واقعی Setup | `installer/tests/Invoke-InstallerScenarios.ps1` | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` | NOT RUN |
+| `UPGRADE-TESTED` | ارتقا و حفظ داده | همان هارنس | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` | NOT RUN |
+| `REPAIR-TESTED` | Repair از Apps & features و `/repair` | همان هارنس | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` | NOT RUN |
+| `UNINSTALL-TESTED` | حذف، حفظ داده و نصب مجدد | همان هارنس | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` | NOT RUN |
+
+`node --test tests-js/installer-contract.test.js` روی میزبان بدون `makensis` تست
+کامپایل را skip می‌کند. `nightly-validation` عمداً NSIS را نصب می‌کند و اگر
+`makensis` روی `PATH` نباشد job را fail می‌کند تا این بررسی بی‌صدا skip نشود.
+خروجی آن artifact است، نه رکورد `docs/evidence/windows/`؛ بنابراین
+`INSTALLER-EXECUTED` را پاس نمی‌کند. اجرای تأییدشده:
+[run 51608188714](https://github.com/Ai00120/Shavin/actions/runs/51608188714)
+(JS ۱۰۵۷/۱۰۵۷، ۰ skip، `makensis=v3.13`).
+
+---
+
 ## ۱. قرارداد
 
 نصب‌کننده یک **تراکنش فایل** است، نه یک کپی ساده:

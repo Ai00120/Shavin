@@ -78,12 +78,10 @@ manifest = {
         "master": file_info(MASTER) if "--final" in sys.argv else None,
     },
     "testSummary": {
-        "javascriptUnit": "69/69 passed",
-        "dotnetCoreUnit": "23/23 passed",
-        "browserIntegration": "passed (Chromium/Playwright, 12 screenshots)",
-        "hostBridgeMock": "passed",
+        "source": "CI on the built commit (GitHub Actions run and docs/evidence/suites.json); per-suite counts are not embedded here",
         "windowsRuntime": "not executed in this environment",
         "windowsInstaller": "not executed in this environment",
+        "note": "This manifest is generated from artifacts and cannot attest a test run; read the CI run for the same commit instead of this file.",
     },
     "documents": sorted(path.name for path in DOCS.glob("*.md")),
     "limitations": [

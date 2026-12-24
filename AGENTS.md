@@ -25,12 +25,18 @@ python3 scripts/make_manifest.py --final
   - `build` (`windows-latest`, 15 min) is the required status check and keeps
     that name for branch protection: restore the solution once, build the app
     `-c Release --no-restore`, `dotnet test` the Core test project
-    `--no-restore`, `node --test tests-js/*.test.js`, then `npm run check`.
+    `--no-restore` (TRX into `artifacts/dotnet-tests`), `node --test
+    tests-js/*.test.js`, then `npm run check`.
     `check` is `scripts/check-syntax.mjs`, which discovers every `*.js`/`*.mjs`
     under `src/ShavinCalendar.App/Web/js`, `scripts/` and `tests-js/browser` and
     runs `node --check` on each, failing with the offending path, so a new
-    module is covered without editing a list. This job has no npm ci, no
-    Chromium, no publish, no NSIS and no artifacts.
+    module is covered without editing a list. It records the runner environment
+    in `artifacts/ci/windows-environment.txt`, writes a `Validation scope` step
+    summary that names every check it does **not** run, and uploads both paths as
+    `pr-windows-test-evidence` with `if: always()`. No step uses
+    `continue-on-error`, so a build or test failure fails the required check. This
+    job has no npm ci, no Chromium, no publish, no NSIS and no installer
+    execution.
   - `browser` (`ubuntu-24.04`, 15 min; pinned because Playwright 1.56 does not
     support the 26.04 image behind `ubuntu-latest`) runs `npm ci`,
     `npx playwright install --with-deps chromium` and
@@ -44,21 +50,30 @@ python3 scripts/make_manifest.py --final
   `windows-latest` (60 min) re-runs the whole PR set (restore, build, .NET
   tests, `npm ci`, Playwright Chromium, `node --test tests-js/*.test.js`,
   `npm run check`) and then the browser suites through
-  `node scripts/run-browser-suites.mjs` (`npm run test:browser:all`). The runner
-  starts its own static server on 127.0.0.1:8099, discovers every
-  `tests-js/browser/*.mjs`, keeps going after a failure, prints a pass/fail
-  table and exits non-zero on any failure. It writes
-  `artifacts/browser-suites/summary.json`, uploaded by the job as
-  `browser-suite-summary` with `if: always()`.
+  `node scripts/run-browser-suites.mjs` (`npm run test:browser:all`). It also
+  installs NSIS with Chocolatey and fails if `makensis` is not on `PATH`, so the
+  existing `tests-js/installer-contract.test.js` performs its real compile on
+  Windows instead of skipping. That is a **compile** check: the Setup file is
+  never executed, upgraded, repaired or uninstalled by CI. The runner starts its
+  own static server on 127.0.0.1:8099, discovers every `tests-js/browser/*.mjs`,
+  keeps going after a failure, prints a pass/fail table and exits non-zero on
+  any failure. It writes `artifacts/browser-suites/summary.json`, uploaded by
+  the job as `browser-suite-summary` with `if: always()`, and uploads
+  `artifacts/dotnet-tests/**` plus `artifacts/ci/**` as
+  `full-validation-windows-evidence` with `if: always()`. A `Validation scope`
+  summary states that the Chromium suites are not WebView2 and that runtime,
+  installer execution and signing are NOT RUN.
 - Packaging tier (`.github/workflows/release-windows.yml`, tags `v*` or manual,
   concurrency group per ref without cancel) has a `validate` job that calls the
   heavy tier (`uses: ./.github/workflows/nightly-validation.yml`) and a
   `package` job (`windows-latest`, 60 min, `needs: validate`) that restores the
   win-x64 graph, publishes self-contained, installs NSIS with Chocolatey, builds
   the installer, writes the portable ZIP and the manifest, runs
-  `node scripts/release-gate.mjs --strict` and uploads the installer, portable
-  ZIP, publish tree, `docs/evidence/`, `docs/screenshots/`, `SHA256SUMS.txt` and
-  `docs/RELEASE_MANIFEST.json`.
+  `node scripts/release-gate.mjs --strict`, writes a `Packaging scope` summary
+  (compiled, not executed; no certificate or signing secret) and uploads the
+  installer, portable ZIP, publish tree, `docs/evidence/`, `docs/screenshots/`,
+  `SHA256SUMS.txt` and `docs/RELEASE_MANIFEST.json`. The workflow holds only
+  `contents: read` and reads no `secrets`.
 
 - Schema v4 (P8-02 / DAT-02, DAT-04, DAT-09, ADR-014) is the current document
   contract: `SCHEMA_VERSION` is 4, `inbox`/`trades`/`focus` are explicit sections
@@ -1153,7 +1168,10 @@ python3 scripts/make_manifest.py --final
   at a file that exists. Windows evidence is still NOT RUN, both holiday datasets
   are `unconfirmed`, there is no certificate, and the manifest's artifact hashes
   are historical (not re-verifiable in a source checkout). Guarded by
-  `tests-js/release-gate.test.js`; docs live in `docs/RELEASE_QA_GATES_FA.md`.
+  `tests-js/release-gate.test.js` and `tests-js/windows-validation-docs.test.js`
+  (Windows build/compile/runtime/installer/signing status matrix and workflow
+  scope); docs live in `docs/RELEASE_QA_GATES_FA.md` and
+  `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md`.
 - Checkbox visibility (UI-05) is one contract across settings, editors, focus
   and trades: `--check-size` (20px) is the only size, so no surface keeps a
   15/16px override (the time-zone and session toggles used to). The checked

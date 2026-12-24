@@ -82,6 +82,28 @@ jobs:
         # never turns a build into Stable (P8-08).
         run: node scripts/release-gate.mjs --strict
 
+      - name: Packaging scope summary
+        if: always()
+        shell: pwsh
+        run: |
+          $summary = @(
+            '### Packaging scope — release-windows / package (windows-latest)',
+            '',
+            'Executed in this job:',
+            '- self-contained win-x64 publish (compile only)',
+            '- NSIS installer compile (`installer/ShavinCalendar.nsi`)',
+            '- portable ZIP, release manifest and `release-gate.mjs --strict` checksum verification',
+            '',
+            'NOT RUN — packaging does not execute what it packages:',
+            '- installer execution, fresh install, upgrade, repair, rollback, uninstall',
+            '- WPF/WebView2 runtime, DPI/multi-monitor, reminders, accessibility, backup/restore, performance',
+            '- Authenticode signing and SmartScreen; this workflow holds no signing certificate',
+            '',
+            'The release label is evaluated from evidence records, so packaging alone cannot turn',
+            'this build into a release candidate or Stable (P8-08, docs/RELEASE_QA_GATES_FA.md).'
+          )
+          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:

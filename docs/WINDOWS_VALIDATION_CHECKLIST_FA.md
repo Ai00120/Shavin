@@ -4,6 +4,85 @@
 
 ---
 
+## ۰-الف. نگاشت وضعیت شواهد (WIN-VALIDATION-01)
+
+این جدول «منبع حقیقت» وضعیت شواهد در همین مخزن است. هر ردیف یک شناسه‌ی
+ماشین‌خوان دارد و تست `tests-js/windows-validation-docs.test.js` آن را با
+شواهد موجود و workflowها مقایسه می‌کند. نتیجه فقط یکی از
+`PASS`، `FAIL`، `BLOCKED` یا `NOT RUN` است.
+
+| شناسه | بررسی | روش آزمون | محیط | محل شاهد | نتیجه |
+|---|---|---|---|---|---|
+| `BUILD-VERIFIED` | Build و تست خودکار ویندوزی | `dotnet restore`، build اپ (فقط compile)، `dotnet test`، `node --test tests-js/*.test.js`، `npm run check` | GitHub Actions `windows-latest`، job `build` در `pr-validation` | [run 51610324962](https://github.com/Ai00120/Shavin/actions/runs/51610324962) (head `4bee065`؛ commitهای بعدی فقط مستندات‌اند) + artifact `pr-windows-test-evidence` (env + TRX)؛ اجرای کد پیش از آخرین commit مستندات: [run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581) روی `f162ab0`؛ پیش از این تغییر: [run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669) روی `662fcd1` | PASS (کامپایل و تست خودکار؛ **نه** اجرای Runtime) |
+| `LINUX-CHROMIUM` | سوئیت‌های مرورگر | `node scripts/run-browser-suites.mjs` | GitHub Actions `ubuntu-24.04`، job `browser` در `pr-validation` | [run 51610324962](https://github.com/Ai00120/Shavin/actions/runs/51610324962)، artifact `pr-browser-suite-summary` (۵۸/۵۸) | PASS (Chromium در Linux؛ شاهد Windows نیست) |
+| `INSTALLER-COMPILED` | کامپایل NSIS | `makensis installer/ShavinCalendar.nsi` | Linux cross-build | `docs/evidence/installer-build.log` (خروجی تاریخی ۲۰۲۶-۱۲-۱۳) | PASS (فقط کامپایل؛ به این commit گره نخورده) |
+| `INSTALLER-COMPILED-WINDOWS` | کامپایل NSIS روی Windows | `node --test tests-js/installer-contract.test.js` با `makensis` نصب‌شده در nightly | GitHub Actions `windows-latest`، job `full-validation`، `workflow_dispatch` روی همین branch | [run 51608188714](https://github.com/Ai00120/Shavin/actions/runs/51608188714) + artifact `full-validation-windows-evidence` (`makensis=v3.13`) | PASS (کامپایل با NSIS 3.13 و ۰ warning؛ اجرای Setup همچنان NOT RUN) |
+| `INSTALLER-EXECUTED` | اجرای واقعی Setup (نصب تازه) | `installer/tests/Invoke-InstallerScenarios.ps1` | Windows 10/11 x64، VM تمیز، کاربر استاندارد | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
+| `UPGRADE-TESTED` | ارتقا از نسخه قبلی | همان هارنس، بخش upgrade + مقایسه hash داده | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
+| `REPAIR-TESTED` | Repair از Apps & features و `Setup.exe /repair` | همان هارنس، بخش repair | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
+| `UNINSTALL-TESTED` | حذف و حفظ داده | همان هارنس، بخش uninstall/reinstall + مقایسه hash داده | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
+| `WEBVIEW2-RUNTIME` | اجرای WPF/WebView2، Dock/Popup/Full، Tray، Startup، یادآور | اجرای دستی `ShavinCalendar.exe` و چک‌لیست بخش ۲ تا ۱۰ | Windows 10/11 x64 با WebView2 Evergreen | `docs/evidence/windows/` (رکوردهای `runtime`/`reminders`) | NOT RUN |
+| `DPI-MULTI-MONITOR` | DPI 100/125/150/200 و چندمانیتور | چک‌لیست بخش ۳ تا ۳-ج با نمایشگر واقعی | Windows 10/11 x64 | `docs/evidence/windows/` (رکوردهای `dpi`/`multi-monitor`) | NOT RUN |
+| `AUTHENTICODE-VERIFIED` | امضا و Timestamp | `signtool verify /pa /all` روی EXE/DLL/Setup | Windows + گواهی Code Signing | `docs/SIGNING_FA.md` و خروجی `signtool` | NOT RUN (بسته unsigned است) |
+
+نکته‌های شاهد:
+
+- آخرین اجرای کامل PR #75 پیش از commitهای مستندات (head `4bee065`):
+  [run 51610324962](https://github.com/Ai00120/Shavin/actions/runs/51610324962) —
+  job `build` روی `windows-latest` موفق: .NET ۴۳۴/۴۳۴، JS ۱۰۵۷ (۱۰۵۶ pass،
+  ۱ skip)، syntax ۱۳۳ فایل؛ job `browser` روی `ubuntu-24.04` موفق: ۵۸/۵۸ سوئیت.
+  artifact `pr-windows-test-evidence` شامل `windows-environment.txt`
+  (`os=Microsoft Windows Server 2025 Datacenter 10.0.26100`، `dotnet=11.0.101`،
+  `node=v24.24.0`) و `dotnet-tests.trx` است. اجرای کد پیش از آخرین commit
+  مستندات ([run 51604692581](https://github.com/Ai00120/Shavin/actions/runs/51604692581)
+  روی `f162ab0`) همان نتیجه را داشت. این اجراها فقط build/تست هستند؛ هیچ پنجره،
+  نصب‌کننده یا امضایی اجرا نشد.
+- merge commit فعلی `main` یعنی `34b0668` (2026-12-24) هیچ check run ندارد، چون
+  `push` به `main` عمداً هیچ workflowی اجرا نمی‌کند. شاهد build برای همان محتوا،
+  اجرای PR روی head `662fcd1` است که در همان merge وارد شد
+  ([run 51431785669](https://github.com/Ai00120/Shavin/actions/runs/51431785669)).
+- nightly برای همین تغییر با `workflow_dispatch` روی head `52547d1` اجرا شد:
+  [run 51608188714](https://github.com/Ai00120/Shavin/actions/runs/51608188714) —
+  `full-validation` روی `windows-latest` موفق: .NET ۴۳۴/۴۳۴، JS ۱۰۵۷/۱۰۵۷ با
+  **۰ skip** (یعنی تست کامپایل NSIS با `makensis` 3.13 واقعاً اجرا شد)، syntax
+  ۱۳۳ فایل و ۵۸/۵۸ سوئیت Chromium. artifact `full-validation-windows-evidence`
+  شامل env (`makensis=v3.13`) و TRX است. نصب/ارتقا/repair/uninstall اجرا نشد.
+  آخرین nightly زمان‌بندی‌شده روی `main` پیش از این merge:
+  [run 51541043160](https://github.com/Ai00120/Shavin/actions/runs/51541043160)
+  روی `9342293` با ۴۲۱/۴۲۱ .NET و ۱۰۳۷ تست JS؛ آن اجرا این گام را نداشت.
+- خروجی `docs/evidence/*.log` تاریخی است و به commit فعلی گره نخورده؛ فقط
+  `INSTALLER-COMPILED` به آن استناد می‌کند و بقیه ردیف‌ها شاهد جاری ندارند.
+- رکورد شاهد ویندوز باید در `docs/evidence/windows/` با فیلدهای
+  `docs/evidence/windows/README_FA.md` ثبت شود. اسکرین‌شات Chromium، CI، mock یا
+  cross-build شاهد Windows نیست.
+
+## ۰-ب. دامنه‌ی واقعی هر job
+
+| Workflow / job | Runner | اجرا می‌کند | اجرا نمی‌کند |
+|---|---|---|---|
+| `pr-validation` / `build` | `windows-latest` | restore، build اپ (compile)، تست .NET Core، تست واحد JS، syntax check، ثبت محیط runner | WPF/WebView2، DPI، Tray، نوتیفیکیشن، کامپایل/اجرای نصب‌کننده، امضا |
+| `pr-validation` / `browser` | `ubuntu-24.04` | Playwright Chromium و ۵۸ سوئیت مرورگر | هر چیز ویندوزی |
+| `nightly-validation` / `full-validation` | `windows-latest` | همه‌ی موارد PR + `npm ci` + Chromium + کامپایل NSIS با `makensis` + آپلود شاهد تست | اجرای Setup/Uninstall، WPF/WebView2، DPI، امضا |
+| `release-windows` / `validate` | `windows-latest` | همان nightly | همان محدودیت‌های nightly |
+| `release-windows` / `package` | `windows-latest` | publish self-contained، کامپایل NSIS، Portable ZIP، manifest، `release-gate --strict` | اجرای نصب‌کننده، اجرای اپ، امضا |
+
+اجرای Chromium روی runner ویندوزی همچنان Chromium است و رفتار WebView2 را تأیید
+نمی‌کند؛ این دو در جدول بالا جدا نگه داشته شده‌اند.
+
+## ۰-ج. روش اجرای دستی روی Windows
+
+1. `Setup.exe` ساخته‌شده را روی VM تمیز Windows 10 1809+ و Windows 11 x64 اجرا کنید.
+2. `installer/tests/Invoke-InstallerScenarios.ps1` را با `-SetupPath` و در صورت
+   وجود `-PreviousSetupPath` اجرا کنید؛ خروجی JSON آن را در
+   `docs/evidence/windows/` نگه دارید.
+3. چک‌لیست بخش‌های ۱ تا ۱۵ را اجرا و برای هر بخش اسکرین‌شات/لاگ/ویدئو ثبت کنید.
+4. برای هر سناریو یک رکورد JSON مطابق `docs/evidence/windows/TEMPLATE.json`
+   بسازید و `scenario`، `result`، `evidence`، `testedAt` و `commit` را پر کنید.
+5. `node scripts/release-gate.mjs` را اجرا کنید؛ تا وقتی رکورد `pass` برای **هر دو**
+   Windows 10 و Windows 11 وجود نداشته باشد، دروازه‌های ویندوزی `not-run` می‌مانند.
+
+---
+
 ## ۰. اطلاعات محیط آزمون
 
 | فیلد | مقدار |
@@ -20,6 +99,8 @@
 ---
 
 ## ۱. نصب — Critical
+
+> وضعیت این بخش تا اجرای هارنس روی VM تمیز Windows: **NOT RUN**. شاهد پذیرفته‌شده، خروجی JSON همان هارنس در `docs/evidence/windows/` است، نه لاگ CI.
 
 - [ ] Setup بدون خطا اجرا می‌شود.
 - [ ] در سیستم بدون WebView2، پیام روشن نمایش داده می‌شود.
