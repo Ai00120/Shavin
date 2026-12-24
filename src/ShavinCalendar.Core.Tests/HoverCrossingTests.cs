@@ -36,6 +36,227 @@ public sealed class HoverCrossingTests
     }
 
     [Fact]
+    public void A_popup_moved_left_of_the_dock_is_reached_along_the_shortest_path()
+    {
+        // UX-DOCK-04: a dragged popup can sit far left of the dock with no
+        // shared horizontal and no shared vertical span. The old vertical
+        // corridor returned "outside" for every point of that travel, so the
+        // hover popup closed while the pointer was still on its way.
+        var dock = (Left: 1000d, Top: 800d, Right: 1088d, Bottom: 888d);
+        var popup = (Left: 200d, Top: 100d, Right: 600d, Bottom: 750d);
+
+        PointerRegion Region(double x, double y) => HoverCrossing.Classify(
+            x, y,
+            dock.Left, dock.Top, dock.Right, dock.Bottom,
+            popup.Left, popup.Top, popup.Right, popup.Bottom);
+
+        Assert.Equal(PointerRegion.Dock, Region(1044, 844));
+        Assert.Equal(PointerRegion.Popup, Region(400, 400));
+        // The shortest path leaves the orb centre and meets the popup corner.
+        Assert.Equal("crossing", HoverCrossing.RegionName(Region(950, 830)));
+        Assert.Equal("crossing", HoverCrossing.RegionName(Region(800, 800)));
+        Assert.Equal("crossing", HoverCrossing.RegionName(Region(700, 770)));
+        // Points outside the corridor are still a real leave.
+        Assert.Equal(PointerRegion.Outside, Region(700, 200));
+        Assert.Equal(PointerRegion.Outside, Region(620, 790));
+        Assert.Equal(PointerRegion.Outside, Region(300, 880));
+    }
+
+    [Fact]
+    public void A_popup_moved_right_of_the_dock_uses_a_horizontal_corridor()
+    {
+        // The boxes overlap vertically here, so the old "no vertical gap" rule
+        // returned "outside" for the whole travel as well.
+        var dock = (Left: 1000d, Top: 800d, Right: 1088d, Bottom: 888d);
+        var popup = (Left: 1500d, Top: 300d, Right: 1900d, Bottom: 880d);
+
+        PointerRegion Region(double x, double y) => HoverCrossing.Classify(
+            x, y,
+            dock.Left, dock.Top, dock.Right, dock.Bottom,
+            popup.Left, popup.Top, popup.Right, popup.Bottom);
+
+        Assert.Equal(PointerRegion.Crossing, Region(1300, 846));
+        Assert.Equal(PointerRegion.Popup, Region(1700, 600));
+        // Above and below the band is not the travel path.
+        Assert.Equal(PointerRegion.Outside, Region(1300, 500));
+        Assert.Equal(PointerRegion.Outside, Region(1300, 1000));
+    }
+
+    [Fact]
+    public void A_popup_below_and_left_of_the_dock_uses_the_corner_corridor()
+    {
+        var dock = (Left: 1000d, Top: 800d, Right: 1088d, Bottom: 888d);
+        var popup = (Left: 300d, Top: 1200d, Right: 700d, Bottom: 1700d);
+
+        PointerRegion Region(double x, double y) => HoverCrossing.Classify(
+            x, y,
+            dock.Left, dock.Top, dock.Right, dock.Bottom,
+            popup.Left, popup.Top, popup.Right, popup.Bottom);
+
+        Assert.Equal(PointerRegion.Crossing, Region(950, 950));
+        Assert.Equal(PointerRegion.Crossing, Region(760, 1250));
+        Assert.Equal(PointerRegion.Popup, Region(500, 1400));
+        Assert.Equal(PointerRegion.Outside, Region(500, 900));
+    }
+
+    [Fact]
+    public void The_corridor_never_becomes_the_whole_rectangle_between_the_boxes()
+    {
+        // The band follows the shortest path, so the far corners of the area
+        // between a moved popup and the dock stay a real leave.
+        var dock = (Left: 1000d, Top: 800d, Right: 1088d, Bottom: 888d);
+        var popup = (Left: 200d, Top: 100d, Right: 600d, Bottom: 750d);
+
+        PointerRegion Region(double x, double y) => HoverCrossing.Classify(
+            x, y,
+            dock.Left, dock.Top, dock.Right, dock.Bottom,
+            popup.Left, popup.Top, popup.Right, popup.Bottom);
+
+        Assert.Equal(PointerRegion.Outside, Region(620, 790));
+        Assert.Equal(PointerRegion.Outside, Region(900, 120));
+        Assert.Equal(PointerRegion.Outside, Region(220, 880));
+    }
+
+    [Fact]
+    public void The_corridor_stays_narrow_when_the_popup_is_far_away()
+    {
+        // 120 px beside the direct path: outside, so a wide sweep across the
+        // desktop neither keeps the popup open nor closes it early on the path.
+        var dock = (Left: 1000d, Top: 800d, Right: 1088d, Bottom: 888d);
+        var popup = (Left: -1200d, Top: 760d, Right: -800d, Bottom: 800d);
+
+        Assert.Equal(PointerRegion.Crossing, HoverCrossing.Classify(
+            0, 820,
+            dock.Left, dock.Top, dock.Right, dock.Bottom,
+            popup.Left, popup.Top, popup.Right, popup.Bottom));
+        Assert.Equal(PointerRegion.Outside, HoverCrossing.Classify(
+            0, 700,
+            dock.Left, dock.Top, dock.Right, dock.Bottom,
+            popup.Left, popup.Top, popup.Right, popup.Bottom));
+    }
+
+    [Fact]
+    public void A_pointer_walking_to_a_stored_popup_position_never_reports_outside()
+    {
+        // Production geometry: the popup position a drag persisted is restored
+        // by ResolvePopup, and the pointer path from the orb to that box must
+        // stay inside the corridor the whole way.
+        var area = new MonitorWorkArea(0, 0, 1920, 1040, 1.0);
+        var monitors = new[] { area };
+        var dock = DockGeometry.PlaceDock(1000, 800, 88, area, 8);
+        var popup = DockGeometry.ResolvePopup(
+            hasStoredPosition: true, storedLeftPx: 200, storedTopPx: 100,
+            dockLeftPx: dock.LeftPx, dockTopPx: dock.TopPx, dockSizeDip: 88,
+            widthDip: 400, heightDip: 650, monitors, area);
+
+        var dockBox = (Left: dock.LeftPx, Top: dock.TopPx, Right: dock.LeftPx + 88, Bottom: dock.TopPx + 88);
+        var popupBox = (Left: popup.LeftPx, Top: popup.TopPx, Right: popup.LeftPx + 400, Bottom: popup.TopPx + 650);
+        // The regression precondition: the two boxes share neither span.
+        Assert.True(popupBox.Right < dockBox.Left, "the popup must sit left of the dock");
+        Assert.True(popupBox.Bottom < dockBox.Top, "the popup must sit above the dock");
+
+        AssertWalkStaysInsideCorridor(dockBox, popupBox);
+    }
+
+    [Fact]
+    public void A_popup_restored_on_the_monitor_left_of_the_dock_is_still_reachable()
+    {
+        // A display left of the primary one reports negative device pixels, so
+        // the corridor must take the coordinates it is given instead of
+        // assuming a primary-monitor origin.
+        var secondary = new MonitorWorkArea(-1920, 0, 0, 1040, 1.0);
+        var primary = new MonitorWorkArea(0, 0, 1920, 1040, 1.0);
+        var monitors = new[] { secondary, primary };
+        var dock = DockGeometry.PlaceDock(1000, 800, 88, primary, 8);
+        var popup = DockGeometry.ResolvePopup(
+            hasStoredPosition: true, storedLeftPx: -1500, storedTopPx: 120,
+            dockLeftPx: dock.LeftPx, dockTopPx: dock.TopPx, dockSizeDip: 88,
+            widthDip: 400, heightDip: 650, monitors, primary);
+
+        var dockBox = (Left: dock.LeftPx, Top: dock.TopPx, Right: dock.LeftPx + 88, Bottom: dock.TopPx + 88);
+        var popupBox = (Left: popup.LeftPx, Top: popup.TopPx, Right: popup.LeftPx + 400, Bottom: popup.TopPx + 650);
+        Assert.True(popupBox.Right <= 0, "the popup must be restored on the left monitor");
+        Assert.True(popupBox.Bottom < dockBox.Top, "and above the dock");
+
+        AssertWalkStaysInsideCorridor(dockBox, popupBox);
+        Assert.Equal(PointerRegion.Outside, HoverCrossing.Classify(
+            -2000, 900,
+            dockBox.Left, dockBox.Top, dockBox.Right, dockBox.Bottom,
+            popupBox.Left, popupBox.Top, popupBox.Right, popupBox.Bottom));
+    }
+
+    [Fact]
+    public void A_popup_clamped_by_a_small_work_area_is_still_reachable()
+    {
+        // A small work area clamps the popup to the desktop edge and shortens
+        // it; the corridor is built from the box the host really reports.
+        var area = new MonitorWorkArea(0, 0, 800, 600, 1.0);
+        var dock = DockGeometry.PlaceDock(700, 500, 88, area, 8);
+        var popup = DockGeometry.ResolvePopup(
+            hasStoredPosition: true, storedLeftPx: 0, storedTopPx: 0,
+            dockLeftPx: dock.LeftPx, dockTopPx: dock.TopPx, dockSizeDip: 88,
+            widthDip: 400, heightDip: 650, monitors: new[] { area }, dockArea: area);
+
+        var dockBox = (Left: dock.LeftPx, Top: dock.TopPx, Right: dock.LeftPx + 88, Bottom: dock.TopPx + 88);
+        var popupBox = (Left: popup.LeftPx, Top: popup.TopPx, Right: popup.LeftPx + popup.WidthDip, Bottom: popup.TopPx + popup.HeightDip);
+        Assert.True(popupBox.Right < dockBox.Left, "the clamped popup sits left of the dock");
+        Assert.True(popupBox.Bottom > dockBox.Top, "and overlaps the dock's vertical band");
+
+        AssertWalkStaysInsideCorridor(dockBox, popupBox);
+        Assert.Equal(PointerRegion.Outside, HoverCrossing.Classify(
+            600, 100,
+            dockBox.Left, dockBox.Top, dockBox.Right, dockBox.Bottom,
+            popupBox.Left, popupBox.Top, popupBox.Right, popupBox.Bottom));
+    }
+
+    /// <summary>
+    /// Walks a straight line from the dock centre to the popup centre, the path
+    /// a user's hand actually describes, and asserts it is never a leave.
+    /// </summary>
+    private static void AssertWalkStaysInsideCorridor(
+        (double Left, double Top, double Right, double Bottom) dockBox,
+        (double Left, double Top, double Right, double Bottom) popupBox,
+        int steps = 40)
+    {
+        var startX = (dockBox.Left + dockBox.Right) / 2;
+        var startY = (dockBox.Top + dockBox.Bottom) / 2;
+        var endX = (popupBox.Left + popupBox.Right) / 2;
+        var endY = (popupBox.Top + popupBox.Bottom) / 2;
+
+        var sawCrossing = false;
+        for (var step = 0; step <= steps; step++)
+        {
+            var t = step / (double)steps;
+            var region = HoverCrossing.Classify(
+                startX + ((endX - startX) * t), startY + ((endY - startY) * t),
+                dockBox.Left, dockBox.Top, dockBox.Right, dockBox.Bottom,
+                popupBox.Left, popupBox.Top, popupBox.Right, popupBox.Bottom);
+            Assert.NotEqual(PointerRegion.Outside, region);
+            sawCrossing |= region == PointerRegion.Crossing;
+        }
+        Assert.True(sawCrossing, "the travel must pass through the corridor");
+    }
+
+    [Fact]
+    public void Walking_away_from_a_moved_popup_still_reports_outside()
+    {
+        var area = new MonitorWorkArea(0, 0, 1920, 1040, 1.0);
+        var monitors = new[] { area };
+        var dock = DockGeometry.PlaceDock(1000, 800, 88, area, 8);
+        var popup = DockGeometry.ResolvePopup(
+            hasStoredPosition: true, storedLeftPx: 200, storedTopPx: 100,
+            dockLeftPx: dock.LeftPx, dockTopPx: dock.TopPx, dockSizeDip: 88,
+            widthDip: 400, heightDip: 650, monitors, area);
+
+        // Straight away from both boxes (down and to the right) is a leave on
+        // the first sample, so the UI's own close delay starts.
+        Assert.Equal(PointerRegion.Outside, HoverCrossing.Classify(
+            dock.LeftPx + 220, dock.TopPx + 220,
+            dock.LeftPx, dock.TopPx, dock.LeftPx + 88, dock.TopPx + 88,
+            popup.LeftPx, popup.TopPx, popup.LeftPx + 400, popup.TopPx + 650));
+    }
+
+    [Fact]
     public void The_gap_between_the_two_boxes_is_the_crossing_region()
     {
         // The popup bottom is 788 and the dock top is 800; the pointer path is
@@ -83,13 +304,24 @@ public sealed class HoverCrossingTests
     }
 
     [Fact]
-    public void Boxes_without_a_shared_horizontal_span_have_no_corridor()
+    public void Boxes_without_a_shared_horizontal_span_keep_a_corridor()
     {
-        var region = HoverCrossing.Classify(
+        // UX-DOCK-04 regression: the corridor used to require a shared
+        // horizontal span, so a popup restored this far right of the dock
+        // reported "outside" for the whole travel and closed on the way.
+        Assert.Equal(PointerRegion.Crossing, HoverCrossing.Classify(
             1600, 794,
             1000, 800, 1088, 888,
-            1700, 138, 2100, 788);
-        Assert.Equal(PointerRegion.Outside, region);
+            1700, 138, 2100, 788));
+        Assert.Equal(PointerRegion.Crossing, HoverCrossing.Classify(
+            1400, 500,
+            1000, 800, 1088, 888,
+            1700, 138, 2100, 788));
+        // The far corner of the area between the boxes is not on that path.
+        Assert.Equal(PointerRegion.Outside, HoverCrossing.Classify(
+            1600, 200,
+            1000, 800, 1088, 888,
+            1700, 138, 2100, 788));
     }
 
     [Fact]
