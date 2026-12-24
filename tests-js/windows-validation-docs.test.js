@@ -21,7 +21,7 @@ const SIGNING_DOC = path.join(ROOT, 'docs', 'SIGNING_FA.md');
 const GATES_DOC = path.join(ROOT, 'docs', 'RELEASE_QA_GATES_FA.md');
 const WINDOWS_EVIDENCE = path.join(ROOT, 'docs', 'evidence', 'windows');
 
-const read = (file) => readFileSync(file, 'utf8');
+const read = (file) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 const workflow = (name) => read(path.join(WORKFLOWS, name));
 
 function jobBlock(source, jobName) {
