@@ -2,8 +2,8 @@
 // Captures the visual identity of both themes for docs/screenshots/ui-polish.
 //
 // Starts its own static server, boots the app with the mock host used by the
-// browser suites, seeds a small document and screenshots the dock orb, the
-// popup, the full month and the settings dialog in the dark and light themes.
+// browser suites, seeds a small document and screenshots the dock edge island,
+// the popup, the full month and the settings dialog in the dark and light themes.
 //
 // Usage:
 //   node scripts/ui-screenshots.mjs [--out <dir>] [--themes dark,light]
@@ -155,10 +155,52 @@ async function shot(name, options = {}) {
 async function capture(theme) {
   await setTheme(theme);
 
-  await page.setViewportSize({ width: 180, height: 180 });
+  // The medium edge island at its real native box (148x72 DIPs): a capsule
+  // with the identity mark, the clock, the day and the accent indicator.
+  await page.setViewportSize({ width: 148, height: 72 });
   await setMode('dock');
   await page.locator('#dockBtn').screenshot({ path: path.join(OUT, `dock-fa-${theme}.png`) });
   console.log(`saved docs/screenshots/ui-polish/dock-fa-${theme}.png`);
+
+  // The three sizes and the keyboard focus state are captured once (dark), so
+  // the docs show the hierarchy and the capsule states without duplicating
+  // every reference in both themes.
+  if (theme === 'dark') {
+    await page.setViewportSize({ width: 126, height: 66 });
+    await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSize: 'small' }));
+    await page.waitForTimeout(200);
+    await page.locator('#dockBtn').screenshot({ path: path.join(OUT, 'dock-small-fa-dark.png') });
+    await page.setViewportSize({ width: 164, height: 80 });
+    await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSize: 'large' }));
+    await page.waitForTimeout(200);
+    await page.locator('#dockBtn').screenshot({ path: path.join(OUT, 'dock-large-fa-dark.png') });
+    await page.setViewportSize({ width: 148, height: 72 });
+    await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSize: 'medium' }));
+    await page.waitForTimeout(200);
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(120);
+    await page.locator('#dockView').screenshot({ path: path.join(OUT, 'dock-focus-fa-dark.png') });
+    await page.evaluate(() => document.getElementById('dockBtn')?.blur());
+    console.log('saved docs/screenshots/ui-polish/dock-small|large|focus-fa-dark.png');
+  }
+
+  // The same island anchored to a screen corner, against the ambient desktop,
+  // so the reference shows the edge attachment rather than a floating square.
+  await page.setViewportSize({ width: 560, height: 240 });
+  await page.evaluate(() => {
+    const view = document.getElementById('dockView');
+    view.style.inset = '0 0 auto auto';
+    view.style.width = '148px';
+    view.style.height = '72px';
+  });
+  await page.waitForTimeout(150);
+  await shot(`dock-edge-fa-${theme}.png`);
+  await page.evaluate(() => {
+    const view = document.getElementById('dockView');
+    view.style.inset = '';
+    view.style.width = '';
+    view.style.height = '';
+  });
 
   await page.setViewportSize({ width: 400, height: 650 });
   await setMode('popup');
@@ -192,6 +234,15 @@ await page.evaluate(() => {
 });
 
 for (const theme of THEMES) await capture(theme);
+
+// High contrast is a palette of its own, so the island reference is captured
+// separately instead of repeating every surface in that theme.
+await setTheme('high-contrast');
+await page.waitForTimeout(400);
+await page.setViewportSize({ width: 148, height: 72 });
+await setMode('dock');
+await page.locator('#dockBtn').screenshot({ path: path.join(OUT, 'dock-high-contrast.png') });
+console.log('saved docs/screenshots/ui-polish/dock-high-contrast.png');
 
 await browser.close();
 await new Promise((resolve) => server.close(resolve));

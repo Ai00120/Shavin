@@ -340,7 +340,7 @@ test('the CSS token layer covers every font size and both multipliers', () => {
   assert.match(css, /:root\[data-density="compact"\]\{--density:\.85\}/);
   assert.ok(css.includes('calc(8px * var(--density))'), 'density must drive real spacing');
   // The dock keeps its own scale (DCK-01) and is not rescaled by text size.
-  assert.match(css, /\.dock\{--dock-orb:80px;--dock-clock:16\.5px;/);
+  assert.match(css, /\.dock\{--dock-w:140px;--dock-h:64px;--dock-clock:17px;/);
   assert.doesNotMatch(css, /--dock-clock:calc\(/);
 });
 
@@ -352,7 +352,11 @@ test('the accent, font and density switches are declared in the stylesheet', () 
     'the automatic font keeps the shipped English behaviour');
   assert.match(css, /body\[data-accent="custom"\] \.primary-btn/,
     'a user accent must carry readable label text');
-  assert.match(css, /body\[data-accent="custom"\] \.dock-orb\{background:linear-gradient\(150deg,var\(--accent\),var\(--accent-2\)\)\}/);
+  // The dock island is a theme surface, so a user accent recolours its mark and
+  // indicator instead of flooding the whole capsule with a gradient.
+  assert.match(css, /\.dock-mark\{[^}]*color:var\(--accent\)/, 'the dock mark follows the accent');
+  assert.doesNotMatch(css, /body\[data-accent="custom"\] \.dock-orb\{/,
+    'a user accent never repaints the island surface');
 });
 
 test('every appearance label exists in both locales', () => {

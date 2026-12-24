@@ -141,8 +141,8 @@ await page.evaluate(() => { window.ShavinApp.setLocale('fa'); window.ShavinApp.u
 await page.waitForTimeout(500);
 await page.screenshot({ path: path.join(OUT, '11-popup-fa-dark.png') });
 
-// Dock at the default medium scale (88x88 native window)
-await page.setViewportSize({ width: 88, height: 88 });
+// Dock at the default medium scale (148x72 native capsule window)
+await page.setViewportSize({ width: 148, height: 72 });
 await page.evaluate(() => window.ShavinBridge.mode('dock'));
 await page.waitForTimeout(400);
 await page.screenshot({ path: path.join(OUT, '12-dock-fa-dark.png') });

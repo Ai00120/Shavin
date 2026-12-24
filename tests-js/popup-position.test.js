@@ -53,7 +53,9 @@ test('a programmatic placement or a location change never overwrites the saved p
 test('the resolver clamps into the owning work area and falls back to the dock-relative box', () => {
   assert.match(geometry, /public static WindowPlacement ResolvePopup\(/);
   assert.match(geometry, /FindMonitorIndexForPlacement\(\s*monitors, new WindowPlacement\(storedLeftPx, storedTopPx, widthDip, heightDip\)\)/);
-  assert.match(geometry, /return PlacePopup\(dockLeftPx, dockTopPx, dockSizeDip, widthDip, heightDip, dockArea\);/);
+  assert.match(geometry, /return PlacePopup\(dockLeftPx, dockTopPx, dockWidthDip, dockHeightDip, widthDip, heightDip, dockArea\);/);
+  assert.match(geometry, /public static WindowPlacement PlacePopup\(\s*double dockLeftPx, double dockTopPx, double dockWidthDip, double dockHeightDip,/,
+    'the edge-island popup placement takes the capsule width and height');
   assert.match(geometry, /public static WindowPlacement PlacePopupAt\(/);
   assert.match(geometry, /Clamp\(ToDip\(leftPx, scale\), work\.Left \+ margin, work\.Right - width - margin\)/);
 });

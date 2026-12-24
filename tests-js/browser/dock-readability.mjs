@@ -1,6 +1,7 @@
-// Chromium validation for the dock scale and clock format: three sizes, 12/24
-// hour, Persian and English, text bounds inside the orb, persistence across a
-// reload, click-to-open, and a hover cancelled before the delay.
+// Chromium validation for the dock edge island: three capsule scales, 12/24
+// hour, Persian and English, text bounds inside the island, the mark and accent
+// indicator, contrast in every theme, persistence across a reload,
+// click-to-open, and a hover cancelled before the delay.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,9 +14,10 @@ const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
 fs.mkdirSync(OUT, { recursive: true });
 
-const NATIVE = { small: 76, medium: 88, large: 100 };
-const ORB = { small: 68, medium: 80, large: 92 };
-const CLOCK_FONT = { small: 13.5, medium: 16.5, large: 19 };
+// The native window is the painted island plus the 4 DIP frame on every side.
+const NATIVE = { small: [126, 66], medium: [148, 72], large: [164, 80] };
+const ISLAND = { small: [118, 58], medium: [140, 64], large: [156, 72] };
+const CLOCK_FONT = { small: 15, medium: 17, large: 19 };
 
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, locale: 'fa-IR' });
@@ -64,6 +66,37 @@ const measure = () => page.evaluate(() => {
     mode: document.body.dataset.mode,
     dockSize: document.body.dataset.dockSize,
     orb: { width: orbRect.width, height: orbRect.height },
+    mark: (() => {
+      const coin = getComputedStyle(document.querySelector('.dock-mark'));
+      const icon = document.querySelector('.dock-mark-icon');
+      const rect = icon?.getBoundingClientRect();
+      return { background: coin.backgroundColor, color: coin.color, icon: rect ? { width: rect.width, height: rect.height } : null };
+    })(),
+    indicator: (() => {
+      const node = document.querySelector('.dock-indicator');
+      return node ? { width: node.getBoundingClientRect().width, color: getComputedStyle(node).backgroundColor } : null;
+    })(),
+    badge: (() => {
+      const node = document.getElementById('dockBadge');
+      const wasHidden = node.classList.contains('hidden');
+      const previous = node.textContent;
+      node.classList.remove('hidden');
+      node.textContent = '3';
+      const rect = node.getBoundingClientRect();
+      const radius = orbRect.height / 2;
+      // The capsule is a pill: a badge inside its bounding box can still poke
+      // through a rounded end, so test the four corners against the pill.
+      const insidePill = (x, y) => {
+        const cx = Math.min(Math.max(x, orbRect.left + radius), orbRect.right - radius);
+        const cy = Math.min(Math.max(y, orbRect.top + radius), orbRect.bottom - radius);
+        return (x - cx) ** 2 + (y - cy) ** 2 <= radius * radius + 0.001;
+      };
+      const corners = [[rect.left, rect.top], [rect.right, rect.top], [rect.left, rect.bottom], [rect.right, rect.bottom]];
+      const inside = corners.every(([x, y]) => insidePill(x, y));
+      node.classList.toggle('hidden', wasHidden);
+      node.textContent = previous;
+      return { width: rect.width, height: rect.height, inside };
+    })(),
     content,
     spans
   };
@@ -106,33 +139,38 @@ const withClockText = async (text, run) => {
   }
 };
 
-// The orb paints a two-stop accent gradient, so the clock has to clear the
-// floor on both stops, with its own opacity composited first.  This is the
-// token-level check; pixel-level WebView2 rendering is still a Windows task.
-const assertClockContrast = async (label) => {
+// The island is a theme surface: --card composited over --bg with the top
+// sheen, exactly what the capsule paints behind its text.  Every visible text
+// part has to clear the floor on that surface in all three themes.
+const assertDockTextContrast = async (label) => {
   const sample = await page.evaluate(() => {
-    const clock = document.getElementById('dockClock');
-    const style = getComputedStyle(clock);
     const body = getComputedStyle(document.body);
     const root = getComputedStyle(document.documentElement);
     const token = (name) => body.getPropertyValue(name).trim() || root.getPropertyValue(name).trim();
+    const read = (id) => {
+      const style = getComputedStyle(document.getElementById(id));
+      return { color: style.color, opacity: Number(style.opacity) };
+    };
     return {
-      color: style.color,
-      opacity: Number(style.opacity),
-      accents: [token('--accent'), token('--accent-2')]
+      parts: { clock: read('dockClock'), day: read('dockDay'), month: read('dockMonth') },
+      card: token('--card'), bg: token('--bg'), sheen: token('--island-sheen')
     };
   });
-  const foreground = parseColor(sample.color);
-  const backgrounds = sample.accents.map(parseColor).filter(Boolean);
-  assert.ok(foreground && backgrounds.length, `${label}: clock colours must resolve`);
-  const ratios = backgrounds.map((background) => {
-    const painted = compositeOver({ ...foreground, a: foreground.a * sample.opacity }, background);
-    return contrastRatio(painted, background);
-  });
-  const worst = Math.min(...ratios);
-  assert.ok(worst >= A11Y_TEXT_CONTRAST_MIN,
-    `${label}: clock contrast ${worst.toFixed(2)}:1 is below ${A11Y_TEXT_CONTRAST_MIN}:1`);
-  return worst;
+  const card = parseColor(sample.card);
+  const bg = parseColor(sample.bg);
+  const sheen = parseColor(sample.sheen) ?? { r: 0, g: 0, b: 0, a: 0 };
+  const surface = compositeOver(sheen, compositeOver(card, bg));
+  assert.ok(surface, `${label}: the island surface must resolve`);
+  const ratios = {};
+  for (const [name, part] of Object.entries(sample.parts)) {
+    const foreground = parseColor(part.color);
+    assert.ok(foreground, `${label}: ${name} colour must resolve`);
+    const painted = compositeOver({ ...foreground, a: foreground.a * part.opacity }, surface);
+    ratios[name] = contrastRatio(painted, surface);
+    assert.ok(ratios[name] >= A11Y_TEXT_CONTRAST_MIN,
+      `${label}: ${name} contrast ${ratios[name].toFixed(2)}:1 is below ${A11Y_TEXT_CONTRAST_MIN}:1`);
+  }
+  return Math.min(...Object.values(ratios));
 };
 
 for (const locale of ['fa', 'en']) {
@@ -150,13 +188,17 @@ for (const locale of ['fa', 'en']) {
       const widest = await widestClock();
       for (const size of Object.keys(NATIVE)) {
         await page.evaluate((next) => window.ShavinApp.updatePrefs({ dockSize: next }), size);
-        await page.setViewportSize({ width: NATIVE[size], height: NATIVE[size] });
+        await page.setViewportSize({ width: NATIVE[size][0], height: NATIVE[size][1] });
         await page.waitForTimeout(120);
         const result = await measure();
         const label = `${locale}/${numbering}/${cycle}/${size}`;
         assert.equal(result.dockSize, size, `${label}: body carries the scale`);
-        assert.equal(Math.round(result.orb.width), ORB[size], `${label}: orb width`);
-        assert.equal(Math.round(result.orb.height), ORB[size], `${label}: orb height`);
+        assert.equal(Math.round(result.orb.width), ISLAND[size][0], `${label}: island width`);
+        assert.equal(Math.round(result.orb.height), ISLAND[size][1], `${label}: island height`);
+        assert.ok(result.orb.width > result.orb.height, `${label}: the island is a capsule, not a square`);
+        assert.ok(result.mark.icon && result.mark.icon.width > 0, `${label}: the Shavin mark is painted`);
+        assert.ok(result.indicator && result.indicator.width > 0, `${label}: the accent indicator is painted`);
+        assert.ok(result.badge.width > 0 && result.badge.inside, `${label}: the event badge stays inside the capsule`);
         assert.equal(result.spans.clock.font, CLOCK_FONT[size], `${label}: clock typography`);
         assert.equal(result.spans.clock.opacity, 1, `${label}: the clock paints at full opacity`);
         assert.match(result.spans.clock.text, numbering === 'arabext' ? /[۰-۹]/ : /[0-9]/, `${label}: digits follow the numbering system`);
@@ -179,8 +221,9 @@ for (const locale of ['fa', 'en']) {
   }
 }
 
-// The clock keeps the same contrast floor in every shipped theme.  Measure the
-// widest Persian reading at the default scale, where the orb is tightest.
+// The island keeps the same contrast floor in every shipped theme.  Measure
+// the widest Persian reading at the default scale, where the capsule is
+// tightest.
 const contrast = {};
 await page.evaluate(() => {
   window.ShavinApp.setLocale('fa');
@@ -188,23 +231,25 @@ await page.evaluate(() => {
   window.ShavinApp.refresh();
 });
 const widestFa = await widestClock();
-await page.setViewportSize({ width: NATIVE.medium, height: NATIVE.medium });
+await page.setViewportSize({ width: NATIVE.medium[0], height: NATIVE.medium[1] });
 for (const theme of ['dark', 'light', 'high-contrast']) {
   await page.evaluate((next) => { window.ShavinApp.updatePrefs({ theme: next }); window.ShavinApp.refresh(); }, theme);
-  await page.waitForTimeout(150);
+  // The theme switch paints a 180 ms colour transition, so a contrast sample
+  // taken inside it would measure a mid-transition colour, not the theme.
+  await page.waitForTimeout(400);
   await withClockText(widestFa, async () => {
-    contrast[theme] = await assertClockContrast(`contrast/${theme}`);
+    contrast[theme] = await assertDockTextContrast(`contrast/${theme}`);
   });
 }
 await page.evaluate(() => { window.ShavinApp.updatePrefs({ theme: 'dark' }); window.ShavinApp.refresh(); });
-console.log('dock clock contrast', Object.fromEntries(
+console.log('dock text contrast', Object.fromEntries(
   Object.entries(contrast).map(([theme, ratio]) => [theme, Number(ratio.toFixed(2))])
 ));
 
 // A persisted choice must survive a reload (browser fallback keeps localStorage).
 await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSize: 'large', hourCycle: 'h12' }));
 await page.waitForTimeout(900);
-await page.setViewportSize({ width: NATIVE.large, height: NATIVE.large });
+await page.setViewportSize({ width: NATIVE.large[0], height: NATIVE.large[1] });
 await page.reload({ waitUntil: 'networkidle' });
 await page.waitForFunction(() => Boolean(window.ShavinApp));
 await page.waitForTimeout(300);

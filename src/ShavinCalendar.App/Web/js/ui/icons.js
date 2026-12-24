@@ -25,7 +25,8 @@ export const ICON_NAMES = Object.freeze([
   'edit',
   'duplicate',
   'trash',
-  'reset'
+  'reset',
+  'dock-mark'
 ]);
 
 const SVG_NS = 'http://www.w3.org/2000/svg';

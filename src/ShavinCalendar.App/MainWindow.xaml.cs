@@ -24,11 +24,16 @@ public partial class MainWindow : Window
 {
     private const string WebHost = "shavin.local";
     private const string WebAppUrl = "https://shavin.local/index.html";
-    // Native dock sizes in DIPs. style.css keeps --dock-orb 8px smaller for
-    // each scale; tests-js/dock-readability.test.js compares both declarations.
-    private const int DockSizeSmall = 76;
-    private const int DockSizeMedium = 88;
-    private const int DockSizeLarge = 100;
+    // Native dock window sizes in DIPs. The dock is an edge island: a wide
+    // capsule whose width and height match --dock-w/--dock-h in style.css;
+    // tests-js/dock-readability.test.js compares both declarations. Clock > day
+    // > month is the visual hierarchy.
+    private const int DockWidthSmall = 126;
+    private const int DockHeightSmall = 66;
+    private const int DockWidthMedium = 148;
+    private const int DockHeightMedium = 72;
+    private const int DockWidthLarge = 164;
+    private const int DockHeightLarge = 80;
     // Native popup sizes in DIPs.  The same three steps are declared in
     // js/core/appearance.js (POPUP_SIZES) and tests-js/appearance.test.js
     // compares both declarations, so change them together.
@@ -42,8 +47,10 @@ public partial class MainWindow : Window
     private const int FullHeight = 780;
     private const int FullMinWidth = 900;
     private const int FullMinHeight = 600;
-    // Gap between the dock and the work-area corner when no position is stored.
-    private const double DockDefaultInsetDip = 16;
+    // Gap between the edge island and the work-area corner when no position is
+    // stored. Small enough to read as an edge-anchored island, large enough to
+    // keep the capsule's shadow off the monitor border.
+    private const double DockDefaultInsetDip = 12;
     // The popup keeps its own registry value so a dock move never rewrites the
     // popup choice.
     private const string PopupPositionValueName = "PopupPosition";
@@ -119,7 +126,8 @@ public partial class MainWindow : Window
     // box no display covers.
     private bool _pendingReplacementAfterDrag;
     private DispatcherTimer? _dockSaveTimer;
-    private int _dockSize = DockSizeMedium;
+    private int _dockWidth = DockWidthMedium;
+    private int _dockHeight = DockHeightMedium;
     // The UI owns the persisted popup scale; the host only applies the matching
     // window box.  An unknown value falls back to the medium default.
     private int _popupWidth = PopupWidthMedium;
@@ -180,8 +188,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         ShowActivated = false;
-        Width = _dockSize;
-        Height = _dockSize;
+        Width = _dockWidth;
+        Height = _dockHeight;
         LoadDockPosition();
         LoadFullPlacement();
         LoadPopupPosition();
@@ -836,7 +844,7 @@ public partial class MainWindow : Window
         {
             var placement = _hasFullPlacement
                 ? _fullPlacement
-                : new WindowPlacement(_dockLeftPx, _dockTopPx, _dockSize, _dockSize);
+                : new WindowPlacement(_dockLeftPx, _dockTopPx, _dockWidth, _dockHeight);
             index = DockGeometry.FindMonitorIndexForPlacement(workAreas, placement);
         }
         return bounds[Math.Max(0, index)];
@@ -914,7 +922,7 @@ public partial class MainWindow : Window
     {
         var area = GetDockMonitor();
         var (leftPx, topPx) = DockPointPx(area);
-        var placement = DockGeometry.PlaceDock(leftPx, topPx, _dockSize, area, DockSnap.EdgeMargin);
+        var placement = DockGeometry.PlaceDock(leftPx, topPx, _dockWidth, _dockHeight, area, DockSnap.EdgeMargin);
         _dockLeftPx = placement.LeftPx;
         _dockTopPx = placement.TopPx;
         if (_mode != "dock") return;
@@ -1124,7 +1132,7 @@ public partial class MainWindow : Window
         var area = GetDockMonitor();
         var (dockLeftPx, dockTopPx) = DockPointPx(area);
         var placement = DockGeometry.ResolvePopup(
-            true, rect.Left, rect.Top, dockLeftPx, dockTopPx, _dockSize,
+            true, rect.Left, rect.Top, dockLeftPx, dockTopPx, _dockWidth, _dockHeight,
             _popupWidth, _popupHeight, GetMonitors(), area);
         ApplyPlacement(placement);
         UpdateLayout();
@@ -1163,7 +1171,7 @@ public partial class MainWindow : Window
         var scale = DockGeometry.SafeScale(area.Scale);
         var work = area.InDip();
         var result = DockSnap.Snap(DockGeometry.ToDip(_dockLeftPx, scale), DockGeometry.ToDip(_dockTopPx, scale),
-            _dockSize, _dockSize, work.Left, work.Top, work.Right, work.Bottom, _dockSnapDistance);
+            _dockWidth, _dockHeight, work.Left, work.Top, work.Right, work.Bottom, _dockSnapDistance);
         _dockLeftPx = DockGeometry.ToPhysical(result.Left, scale);
         _dockTopPx = DockGeometry.ToPhysical(result.Top, scale);
         ApplyWindowPosition(_dockLeftPx, _dockTopPx);
@@ -2470,9 +2478,9 @@ public partial class MainWindow : Window
         {
             "popup" => DockGeometry.ResolvePopup(
                 _hasPopupPosition, _popupLeftPx, _popupTopPx,
-                dockLeftPx, dockTopPx, _dockSize, _popupWidth, _popupHeight, monitors, area),
+                dockLeftPx, dockTopPx, _dockWidth, _dockHeight, _popupWidth, _popupHeight, monitors, area),
             "full" => fullPlacement,
-            _ => DockGeometry.PlaceDock(dockLeftPx, dockTopPx, _dockSize, area, DockSnap.EdgeMargin)
+            _ => DockGeometry.PlaceDock(dockLeftPx, dockTopPx, _dockWidth, _dockHeight, area, DockSnap.EdgeMargin)
         };
 
         if (next == "dock")
@@ -2859,26 +2867,27 @@ public partial class MainWindow : Window
     }
 
     // The UI owns the persisted dock scale; the host only applies the matching
-    // window size. An unknown value falls back to the medium default.
+    // capsule box. An unknown value falls back to the medium default.
     private void ApplyDockSize(string? size)
     {
-        var next = size switch
+        var (nextWidth, nextHeight) = size switch
         {
-            "small" => DockSizeSmall,
-            "large" => DockSizeLarge,
-            _ => DockSizeMedium
+            "small" => (DockWidthSmall, DockHeightSmall),
+            "large" => (DockWidthLarge, DockHeightLarge),
+            _ => (DockWidthMedium, DockHeightMedium)
         };
-        if (next == _dockSize) return;
-        _dockSize = next;
+        if (nextWidth == _dockWidth && nextHeight == _dockHeight) return;
+        _dockWidth = nextWidth;
+        _dockHeight = nextHeight;
         if (_mode != "dock" || !IsLoaded) return;
-        Width = _dockSize;
-        Height = _dockSize;
+        Width = _dockWidth;
+        Height = _dockHeight;
         UpdateLayout();
         ApplyDockPlacement();
         if (_hasDockPosition) SaveDockPosition();
         ApplyWindowRegion();
         _pendingPlacement = WindowState == WindowState.Minimized;
-        AppLog.Info($"Dock size changed. Size={_dockSize}");
+        AppLog.Info($"Dock size changed. Size={_dockWidth}x{_dockHeight}");
     }
 
     // The UI owns the persisted snap distance; the host only applies and bounds
@@ -2934,7 +2943,7 @@ public partial class MainWindow : Window
         // when measuring overlap; the window scale can still be the previous
         // monitor's during a drag across displays with different DPI.
         var index = DockGeometry.FindMonitorIndexForPlacement(
-            monitors, new WindowPlacement(_dockLeftPx, _dockTopPx, _dockSize, _dockSize));
+            monitors, new WindowPlacement(_dockLeftPx, _dockTopPx, _dockWidth, _dockHeight));
         return monitors[Math.Max(0, index)];
     }
 
@@ -2945,9 +2954,10 @@ public partial class MainWindow : Window
             return (_dockLeftPx, _dockTopPx);
         }
         var scale = DockGeometry.SafeScale(area.Scale);
-        var sizePx = _dockSize * scale;
+        var widthPx = _dockWidth * scale;
+        var heightPx = _dockHeight * scale;
         var insetPx = DockDefaultInsetDip * scale;
-        return (area.Right - sizePx - insetPx, area.Bottom - sizePx - insetPx);
+        return (area.Right - widthPx - insetPx, area.Bottom - heightPx - insetPx);
     }
 
     private void ApplyWindowRegion()
@@ -2973,8 +2983,11 @@ public partial class MainWindow : Window
             var logicalHeight = ActualHeight > 0 ? ActualHeight : Height;
             var width = (int)Math.Max(1, Math.Round(logicalWidth * dpi.DpiScaleX));
             var height = (int)Math.Max(1, Math.Round(logicalHeight * dpi.DpiScaleY));
+            // The dock island is a capsule, so its region uses the full window
+            // height as the corner diameter (a pill); the popup keeps the shared
+            // 44 DIP card radius.
             var radius = _mode == "dock"
-                ? (int)Math.Max(1, Math.Round(_dockSize * 0.55 * dpi.DpiScaleX))
+                ? height
                 : (int)Math.Max(1, Math.Round(44 * dpi.DpiScaleX));
             var region = NativeMethods.CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
             NativeMethods.SetWindowRgn(handle, region, true);

@@ -25,11 +25,18 @@ function cssScale(selector) {
   const end = css.indexOf('}', start);
   const block = css.slice(start, end);
   const value = (name) => Number(block.match(new RegExp(`--${name}:([\\d.]+)px`))[1]);
-  return { orb: value('dock-orb'), clock: value('dock-clock'), day: value('dock-day'), month: value('dock-month') };
+  return {
+    width: value('dock-w'), height: value('dock-h'), mark: value('dock-mark'),
+    clock: value('dock-clock'), day: value('dock-day'), month: value('dock-month')
+  };
 }
 
-const nativeSizes = Object.fromEntries(
-  [...mainWindow.matchAll(/DockSize(Small|Medium|Large)\s*=\s*(\d+);/g)]
+const nativeWidth = Object.fromEntries(
+  [...mainWindow.matchAll(/DockWidth(Small|Medium|Large)\s*=\s*(\d+);/g)]
+    .map((match) => [match[1].toLowerCase(), Number(match[2])])
+);
+const nativeHeight = Object.fromEntries(
+  [...mainWindow.matchAll(/DockHeight(Small|Medium|Large)\s*=\s*(\d+);/g)]
     .map((match) => [match[1].toLowerCase(), Number(match[2])])
 );
 
@@ -63,12 +70,15 @@ test('a damaged dock size falls back without touching the rest of the settings',
   assert.equal(preferences.theme, 'light');
 });
 
-test('every scale has a native window size and a CSS orb 8px smaller', () => {
-  assert.deepEqual(Object.keys(nativeSizes).sort(), [...SCALES].sort());
+test('every scale has a native window 8px larger than the CSS island in both directions', () => {
+  assert.deepEqual(Object.keys(nativeWidth).sort(), [...SCALES].sort());
+  assert.deepEqual(Object.keys(nativeHeight).sort(), [...SCALES].sort());
   for (const scale of SCALES) {
-    const native = nativeSizes[scale];
-    const orb = scale === 'medium' ? cssScale('.dock{').orb : cssScale(`body[data-dock-size="${scale}"] .dock{`).orb;
-    assert.equal(native - orb, 8, `${scale}: the native window keeps a 4px margin around the orb`);
+    const island = scale === 'medium' ? cssScale('.dock{') : cssScale(`body[data-dock-size="${scale}"] .dock{`);
+    assert.equal(nativeWidth[scale] - island.width, 8, `${scale}: the native window keeps a 4px frame around the island`);
+    assert.equal(nativeHeight[scale] - island.height, 8, `${scale}: the native window keeps a 4px frame around the island`);
+    assert.ok(island.width > island.height, `${scale}: the dock is a capsule, wider than it is tall`);
+    assert.ok(island.mark < island.height, `${scale}: the identity mark fits inside the capsule`);
   }
 });
 
@@ -81,21 +91,37 @@ test('typography follows the clock > day > month hierarchy at every scale', () =
   for (const [name, scale] of Object.entries(scales)) {
     assert.ok(scale.clock > scale.day, `${name}: clock is the primary line`);
     assert.ok(scale.day > scale.month, `${name}: day is larger than the month label`);
-    assert.ok(scale.clock >= 13.5, `${name}: the clock must stay at least 13.5px`);
+    assert.ok(scale.clock >= 15, `${name}: the clock must stay at least 15px`);
     assert.ok(scale.month >= 10, `${name}: the month must stay at least 10px`);
   }
-  assert.ok(scales.medium.clock >= 16, 'the default dock clock must be at least 16px');
-  assert.ok(scales.small.orb < scales.medium.orb && scales.medium.orb < scales.large.orb, 'orb sizes grow with the scale');
+  assert.ok(scales.medium.clock >= 17, 'the default dock clock must be at least 17px');
+  assert.ok(scales.small.width < scales.medium.width && scales.medium.width < scales.large.width, 'island sizes grow with the scale');
+});
+
+test('the dock is an edge island, not the old square orb', () => {
+  const start = css.indexOf('.dock-orb{');
+  assert.ok(start >= 0, 'style.css must declare .dock-orb');
+  const island = css.slice(start, css.indexOf('}', start));
+  assert.match(island, /width:var\(--dock-w\)/, 'the island width is the shared token');
+  assert.match(island, /height:var\(--dock-h\)/, 'the island height is the shared token');
+  assert.match(island, /border-radius:calc\(var\(--dock-h\)\/2\)/, 'a full pill radius is the capsule contract');
+  assert.match(island, /var\(--card\)/, 'the island is a theme surface, not an accent-filled square');
+  assert.doesNotMatch(island, /var\(--on-accent\)/, 'the clock no longer paints on the accent gradient');
+
+  const html = read('src/ShavinCalendar.App/Web/index.html');
+  assert.match(html, /<symbol id="icon-dock-mark" viewBox="0 0 24 24">/, 'the dock carries a Shavin identity mark');
+  assert.match(html, /<use href="#icon-dock-mark"><\/use>/, 'the mark is drawn from the shared sprite');
+  assert.match(html, /<span class="dock-mark"[^>]*>[\s\S]*?<span id="dockBadge"/, 'the badge lives on the mark coin');
 });
 
 test('the dock clock paints opaque text with stable digits', () => {
   const start = css.indexOf('.dock-clock{');
   assert.ok(start >= 0, 'style.css must declare .dock-clock');
   const block = css.slice(start, css.indexOf('}', start));
-  assert.match(block, /opacity:1;/, 'the clock must paint at full opacity so its accent contrast is not multiplied away');
   assert.match(block, /font-variant-numeric:tabular-nums;/, 'the clock keeps tabular digits');
   assert.match(block, /letter-spacing:normal;/, 'the clock keeps normal tracking');
-  assert.match(block, /transform:scaleX\(\.88\)/, 'the widest Persian reading still needs the horizontal fit');
+  assert.match(block, /white-space:nowrap;/, 'the clock never wraps');
+  assert.match(block, /color:var\(--text\)/, 'the clock paints on the island surface');
 });
 
 test('the UI sends the persisted scale to the host and the host allows it', () => {

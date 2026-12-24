@@ -34,8 +34,9 @@ function methodBody(source, name) {
 }
 
 test('the dock-sized window cannot host a notice and the popup can', () => {
-  for (const size of [68, 76, 80, 88, 92, 100]) {
-    assert.equal(canHostOverlay({ width: size, height: size }), false, `the ${size} DIP dock cannot host a notice`);
+  const dockBoxes = [[118, 58], [126, 66], [140, 64], [148, 72], [156, 72], [164, 80]];
+  for (const [width, height] of dockBoxes) {
+    assert.equal(canHostOverlay({ width, height }), false, `the ${width}x${height} edge island cannot host a notice`);
   }
   for (const [width, height] of [[360, 600], [400, 650], [460, 720], [895, 469], [1280, 720], [1920, 1080]]) {
     assert.equal(canHostOverlay({ width, height }), true, `${width}x${height} can host a notice`);
