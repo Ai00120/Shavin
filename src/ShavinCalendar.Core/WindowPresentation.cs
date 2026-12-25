@@ -62,11 +62,30 @@ public static class WindowPresentationPlanner
         WindowPresentation presentation, WindowPlacement placement) => new(presentation, placement);
 
     /// <summary>
+    /// The presentation of a full window that has never been placed by the
+    /// user: maximized inside the monitor's work area, with the documented
+    /// windowed box as the restore-down size. A first opening that fills the
+    /// usable desktop is what a desktop application is expected to do, and the
+    /// restore box means the maximize control still has somewhere to go.
+    /// </summary>
+    public static WindowPresentationSnapshot FirstOpen(
+        MonitorWorkArea workArea,
+        double widthDip,
+        double heightDip,
+        double minWidthDip,
+        double minHeightDip)
+    {
+        var placement = DockGeometry.PlaceFull(widthDip, heightDip, minWidthDip, minHeightDip, workArea);
+        return new WindowPresentationSnapshot(WindowPresentation.Maximized, placement);
+    }
+
+    /// <summary>
     /// Restores a windowed snapshot into the monitor that now owns it. A box
     /// that still fits the work area is returned exactly; one that does not is
     /// shrunk and clamped inside the work area with a visible margin, so a
     /// window saved on a display that was unplugged can never be restored
-    /// off-screen. A maximized snapshot stays maximized; fullscreen is never a
+    /// off-screen. A maximized snapshot stays maximized (its placement is the
+    /// restore-down box, so it is clamped like any other); fullscreen is never a
     /// restore target.
     /// </summary>
     public static WindowPresentationSnapshot Restore(
@@ -74,10 +93,9 @@ public static class WindowPresentationPlanner
         IReadOnlyList<MonitorWorkArea> monitors,
         double marginDip = RestoreMarginDip)
     {
-        if (snapshot.Presentation == WindowPresentation.Maximized)
-        {
-            return snapshot with { Presentation = WindowPresentation.Maximized };
-        }
+        var presentation = snapshot.Presentation == WindowPresentation.Maximized
+            ? WindowPresentation.Maximized
+            : WindowPresentation.Normal;
         if (monitors is null || monitors.Count == 0)
         {
             return snapshot with { Presentation = WindowPresentation.Normal };
@@ -101,7 +119,7 @@ public static class WindowPresentationPlanner
             snapshot.Placement.TopPx + originalHeightPx <= area.Bottom)
         {
             return new WindowPresentationSnapshot(
-                WindowPresentation.Normal,
+                presentation,
                 snapshot.Placement with { WidthDip = originalWidthDip, HeightDip = originalHeightDip });
         }
 
@@ -124,7 +142,7 @@ public static class WindowPresentationPlanner
             marginPx);
 
         return new WindowPresentationSnapshot(
-            WindowPresentation.Normal,
+            presentation,
             new WindowPlacement(leftPx, topPx, widthDip, heightDip));
     }
 }

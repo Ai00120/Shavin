@@ -1219,6 +1219,45 @@ python3 scripts/make_manifest.py --final
   `tests-js/browser/high-contrast.mjs`; screenshots live in
   `docs/screenshots/high-contrast/`. Windows WPF/WebView2 runtime validation is
   still NOT RUN.
+- The Full surface is a real Windows window and the Dock and Popup stay tray
+  surfaces (WIN-WINDOW-01): one shared window and one
+  `WebView2CompositionControl` are kept, and the non-client behaviour comes from
+  `WM_NCHITTEST` answered by the pure `WindowFrameHitTest` in Core plus the
+  `WS_SYSMENU`/`WS_MINIMIZEBOX`/`WS_MAXIMIZEBOX` bits applied only in full mode
+  (they draw nothing on a `WS_POPUP` window, and `AllowsTransparency`/`WindowStyle`
+  are never toggled at runtime because WPF does not support that and the dock and
+  the popup need them). The outer 8 DIP is a resize
+  border, the page-reported `.full-head` strip is `HTCAPTION` (native move, Aero
+  Snap, double-click maximize), the three window buttons are
+  `HTMINBUTTON`/`HTMAXBUTTON`/`HTCLOSE` (the last is what makes the Windows 11
+  Snap Layouts flyout appear) and are answered by the host, and the page controls
+  inside the strip are reported as client islands so a search or quick-view click
+  is never a window move (the three window buttons stay native, so the page's
+  `:hover` tint does not apply to them; their state is painted from
+  `windowStateChanged` and Tab + Enter still works). The hit test is measured from
+  the real client origin (`GetClientRect` + `ClientToScreen`), not the window
+  rect's corner, because a resizable borderless window can carry a thin frame.
+  The page reports the geometry only
+  (`js/ui/window-chrome.js`, bridge action `windowChrome`) on mode change,
+  re-render and resize, and clears it off the full surface; the host drops a
+  report that does not match the current client box (2 DIP) or whose strip is
+  not a caption, so a stale box can never swallow the surface, and the page drag
+  stays the fallback. A first full opening with no saved placement opens
+  **maximized** inside the work area with the 1100x780 box as its restore-down
+  size, the presentation is persisted atomically with the box
+  (`WindowPlacementText` `wp2|left|top|w|h|normal|maximized`, `wp1` still read as
+  normal, fullscreen never written), a native maximize/restore is persisted from
+  `StateChanged`, and a native move/resize is captured on `WM_EXITSIZEMOVE`.
+  `WM_GETMINMAXINFO` keeps the maximized window inside the work area so the
+  taskbar stays usable, and genuine fullscreen stays a separate state
+  (`windowStateChanged.presentation` = `normal|maximized|fullscreen`, mirrored on
+  `body[data-presentation]`). Guarded by the Core
+  `WindowPresentationTests`/`WindowFrameHitTestTests`,
+  `tests-js/window-chrome.test.js`, `tests-js/window-shell.test.js`,
+  `tests-js/window-state.test.js` and `tests-js/browser/window-state.mjs`; docs
+  live in `docs/WINDOW_EXPERIENCE_FA.md` and section ۳-د of
+  `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md`. Real WPF/WebView2 window states,
+  Snap Layouts and the system menu are still NOT RUN on Windows.
 - The recurrence set opens with DTSTART: `expandOccurrences` in
   `js/core/recurrence.js` emits the DTSTART date as occurrence #1 even when a
   BYDAY/BYMONTHDAY/BYMONTH filter does not match it (RFC 5545 3.8.5.3), so it

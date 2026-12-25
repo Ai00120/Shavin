@@ -22,6 +22,9 @@ public static class BridgeMessageValidator
     public static readonly IReadOnlySet<string> AllowedActions = new HashSet<string>(StringComparer.Ordinal)
     {
         "ready", "save", "mode", "uiState", "drag", "fullscreen", "maximize", "minimize",
+        // The page reports its caption geometry so the host can answer the full
+        // window's native hit test (WIN-WINDOW-01). Geometry only: no content.
+        "windowChrome",
         "close", "exit", "shutdownComplete",
         "pickFile", "saveFile", "backup", "backupHealth", "listBackups", "restoreBackup",
         // Encrypted backup (BACKUP-UI-01).  Both actions carry a passphrase, so

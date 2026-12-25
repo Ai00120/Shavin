@@ -76,27 +76,69 @@ await page.waitForTimeout(400);
 await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForFunction(() => document.body.dataset.mode === 'full');
 assert.equal(await page.evaluate(() => document.body.dataset.fullscreen), 'false');
+assert.equal(await page.evaluate(() => document.body.dataset.presentation), 'normal');
+
+// ---------- the full surface reports its caption geometry ----------
+// The host can only give the borderless full window a native caption (drag,
+// edge resize, Snap Layouts) if the page says where the header and the three
+// window buttons are. The report is geometry only, measured from the real DOM.
+const chrome = await page.evaluate(() => {
+  const last = [...window.__hostMessages].reverse().find((message) => message.action === 'windowChrome' && message.drag);
+  return last || null;
+});
+assert.ok(chrome, 'the full surface must report its caption boxes');
+assert.ok(chrome.drag.top >= 0 && chrome.drag.top <= 96, 'the caption strip sits near the top of the client box');
+assert.ok(chrome.drag.height > 0 && chrome.drag.height <= 160, 'the strip is a caption, not the whole page');
+assert.ok(chrome.drag.top + chrome.drag.height <= 200, 'the strip stays in the header band');
+for (const name of ['minimize', 'maximize', 'close']) {
+  const rect = chrome.buttons?.[name];
+  assert.ok(rect, `the report must carry the ${name} button box`);
+  assert.ok(rect.width >= 24 && rect.height >= 24, `the ${name} button box must be a real target`);
+  assert.ok(rect.left >= chrome.drag.left, `the ${name} button sits inside the caption strip`);
+}
+assert.ok(chrome.width >= 900 && chrome.height >= 600, 'the report carries the client box it was measured in');
+// The header controls stay clickable: they are client islands inside the
+// caption, so a search or quick-view click never becomes a window move.
+assert.ok(Array.isArray(chrome.content) && chrome.content.length >= 4,
+  'the header controls must be reported as client islands');
+for (const island of chrome.content) {
+  assert.ok(island.width > 0 && island.height > 0, 'every client island is a real box');
+  assert.ok(island.top >= chrome.drag.top && island.top <= chrome.drag.top + chrome.drag.height,
+    'every client island sits inside the caption band');
+}
+assert.equal(await page.evaluate(() => window.innerWidth), chrome.width);
 
 await page.evaluate(() => window.ShavinBridge.fullscreen(true));
 await page.waitForFunction(() => document.body.dataset.fullscreen === 'true');
 assert.equal(await page.evaluate(() => document.querySelector('#fullFullscreen').getAttribute('aria-pressed')), 'true');
 assert.equal(await page.evaluate(() => document.querySelector('#fullMaximize').disabled), true);
+// Genuine fullscreen is its own presentation, not a bigger maximized window.
+assert.equal(await page.evaluate(() => document.body.dataset.presentation), 'fullscreen');
 
 await page.evaluate(() => window.ShavinBridge.fullscreen(false));
 await page.waitForFunction(() => document.body.dataset.fullscreen === 'false');
 assert.equal(await page.evaluate(() => document.querySelector('#fullFullscreen').getAttribute('aria-pressed')), 'false');
 assert.equal(await page.evaluate(() => document.querySelector('#fullMaximize').disabled), false);
+assert.equal(await page.evaluate(() => document.body.dataset.presentation), 'normal');
 
 await page.evaluate(() => window.ShavinBridge.maximize(true));
 await page.waitForFunction(() => document.body.dataset.maximized === 'true');
 assert.equal(await page.evaluate(() => document.querySelector('#fullMaximize').getAttribute('aria-pressed')), 'true');
+assert.equal(await page.evaluate(() => document.body.dataset.presentation), 'maximized');
 
 await page.evaluate(() => window.ShavinBridge.minimize());
 await page.waitForFunction(() => window.__hostState.minimized === true);
 
-// ---------- a stale fullscreen message cannot mark a popup as fullscreen ----------
+// ---------- leaving the full surface clears the caption report ----------
 await page.evaluate(() => window.ShavinBridge.mode('popup'));
 await page.waitForFunction(() => document.body.dataset.mode === 'popup');
+assert.equal(await page.evaluate(() => document.body.dataset.presentation), 'normal');
+const cleared = await page.evaluate(() =>
+  [...window.__hostMessages].reverse().find((message) => message.action === 'windowChrome'));
+assert.ok(cleared, 'leaving the full surface must report the cleared caption');
+assert.equal(cleared.drag, undefined, 'the dock and popup keep a plain client area');
+
+// ---------- a stale fullscreen message cannot mark a popup as fullscreen ----------
 await page.evaluate(() => {
   window.ShavinHost.windowStateChanged({ mode: 'popup', fullscreen: true, maximized: true, minimized: true });
 });

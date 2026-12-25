@@ -265,6 +265,13 @@ export const bridge = {
     if (Number.isInteger(dragId) && dragId >= 0) payload.dragId = dragId;
     window.chrome.webview.postMessage(payload);
   },
+  // The caption boxes of the full surface, so the host can answer the window's
+  // native hit test (drag, edge resize, Snap Layouts) instead of treating the
+  // whole surface as client pixels. A null payload clears the report.
+  windowChrome(chrome = null) {
+    if (!HOST) return;
+    window.chrome.webview.postMessage({ protocol: 1, action: 'windowChrome', ...(chrome || {}) });
+  },
   // Genuine desktop fullscreen, not a CSS enlargement. The host applies the
   // monitor bounds and reports the resulting state back.
   fullscreen(enabled = true) {
