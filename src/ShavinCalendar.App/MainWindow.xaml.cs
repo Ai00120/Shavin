@@ -1495,7 +1495,7 @@ public partial class MainWindow : Window
                     await RespondAsync(requestId, new { ok = true, enabled = StartupRegistration.IsEnabled() });
                     break;
                 case "theme":
-                    _themeDark = !string.Equals(GetString(message.Root, "theme"), "light", StringComparison.OrdinalIgnoreCase);
+                    _themeDark = !IsLightThemeName(GetString(message.Root, "theme"));
                     WindowEffects.Apply(this, _themeDark);
                     WindowEffects.SetSquareCorners(this, _mode == "full");
                     break;
@@ -2815,6 +2815,13 @@ public partial class MainWindow : Window
         _ = ExecuteScriptAsync(
             $"window.ShavinHost && window.ShavinHost.windowStateChanged({JsonSerializer.Serialize(payload)});");
     }
+
+    // The page paints two light identities (Warm Paper and Nordic), so the
+    // native title bar and acrylic tint follow the same list as appearance.js
+    // instead of treating only "light" as light.
+    private static bool IsLightThemeName(string? theme) =>
+        string.Equals(theme, "light", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(theme, "nordic", StringComparison.OrdinalIgnoreCase);
 
     // The UI owns the persisted popup scale; the host only applies the matching
     // window box and re-places an open popup so the change is visible at once.

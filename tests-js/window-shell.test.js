@@ -152,7 +152,11 @@ test('WebView2 uses Fluent overlay scrollbars and keeps a startup fallback', () 
 });
 
 test('the root colour scheme follows the page theme for native surfaces', () => {
-  assert.match(appJs, /document\.documentElement\.style\.colorScheme = theme === 'light' \? 'light' : 'dark';/);
+  assert.match(appJs, /document\.documentElement\.style\.colorScheme = isLightTheme\(theme\) \? 'light' : 'dark';/);
+  assert.match(appJs, /import \{[\s\S]*?isLightTheme[\s\S]*?\} from '\.\.\/core\/appearance\.js';/);
+  // The native title bar and acrylic tint share the same light-theme list.
+  assert.match(mainWindow, /private static bool IsLightThemeName\(string\? theme\) =>[\s\S]*?"nordic"[\s\S]*?;/);
+  assert.match(mainWindow, /_themeDark = !IsLightThemeName\(GetString\(message\.Root, "theme"\)\);/);
 });
 
 test('the page normalizes host window flags and coalesces resize work', () => {

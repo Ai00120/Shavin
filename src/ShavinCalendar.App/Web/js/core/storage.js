@@ -36,7 +36,7 @@ import { HOLIDAY_CATEGORIES } from './holidays.js';
 // so the document stays schema v3 and a damaged value defaults per key.
 import {
   ACCENT_THEME, FONT_FAMILY_DEFAULT, TEXT_SIZE_DEFAULT, DENSITY_DEFAULT,
-  POPUP_SIZE_DEFAULT, WINDOW_OPACITY_DEFAULT_PERCENT,
+  POPUP_SIZE_DEFAULT, WINDOW_OPACITY_DEFAULT_PERCENT, THEME_IDS,
   normalizeAccentPreference, normalizeFontFamily, normalizeTextSize,
   normalizeDensity, normalizePopupSize, normalizeWindowOpacity
 } from './appearance.js';
@@ -299,7 +299,7 @@ const PREFERENCE_RULES = Object.freeze({
   firstDayOfWeek: (value) => (Object.hasOwn(WEEK_START_INDEX, value) ? value : undefined),
   numberingSystem: (value) => (value === 'arabext' || value === 'latn' ? value : undefined),
   hourCycle: (value) => (value === 'h23' || value === 'h12' ? value : undefined),
-  theme: (value) => (value === 'dark' || value === 'light' || value === 'high-contrast' ? value : undefined),
+  theme: (value) => (THEME_IDS.includes(value) ? value : undefined),
   density: normalizeDensity,
   // Appearance (P7-01).  A stored accent that is not `#rrggbb` is reported as
   // an invalid key and falls back to the theme accent; the legacy shipped

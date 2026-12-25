@@ -158,8 +158,175 @@ body[data-theme="light"]{
   --blur:blur(22px) saturate(140%);
   color-scheme:light;
 }
+/* Palette "Obsidian": deep graphite and charcoal surfaces, refined neutral
+   text and a restrained cool highlight.  Minimal and premium; the same token
+   set as the warm themes, so no component needs a per-theme override. */
+body[data-theme="obsidian"]{
+  --bg:#0e1013;
+  --glass:rgba(24,27,32,.8);
+  --glass-strong:rgba(32,36,42,.95);
+  --surface:rgba(226,232,240,.055);
+  --surface-hover:rgba(226,232,240,.14);
+  --surface-pressed:rgba(226,232,240,.24);
+  --scrollbar-track:rgba(226,232,240,.06);
+  --scrollbar-thumb:rgba(180,198,220,.28);
+  --scrollbar-thumb-hover:rgba(180,198,220,.5);
+  --line:rgba(190,205,225,.13);
+  --line-strong:rgba(190,205,225,.24);
+  --text:#eef2f7;
+  --muted:#b4bfcc;
+  --faint:#9aa6b4;
+  --accent:#9db8d9;
+  --accent-2:#7d9cc4;
+  --accent-soft:rgba(157,184,217,.18);
+  --accent-line:rgba(157,184,217,.42);
+  --accent-glow:rgba(120,160,215,.32);
+  --on-accent:#0a1119;
+  --today-a:rgba(157,184,217,.28);
+  --today-b:rgba(125,156,196,.14);
+  --outside:#7f8b99;
+  --outside-faint:#7b8794;
+  --outside-red:#b07a86;
+  --outside-gold:#b0a07a;
+  --field:rgba(6,8,10,.45);
+  --card:rgba(32,36,42,.93);
+  --scrim:rgba(4,6,8,.62);
+  --check:#0a1119;
+  --gold:#e8cf9a;
+  --gold-line:rgba(232,207,154,.42);
+  --gold-soft:rgba(232,207,154,.16);
+  --red:#f09aa6;
+  --red-line:rgba(240,154,166,.42);
+  --red-soft:rgba(240,154,166,.13);
+  --on-red:#2b0a0e;
+  --green:#8fdcad;
+  --green-line:rgba(143,220,173,.4);
+  --green-soft:rgba(143,220,173,.12);
+  --on-green:#06230f;
+  --purple:#c6b0f0;
+  --purple-line:rgba(198,176,240,.4);
+  --orange:#f3c078;
+  --orange-line:rgba(243,192,120,.42);
+  --orange-soft:rgba(243,192,120,.12);
+  --shadow:0 28px 64px rgba(0,0,0,.58),0 6px 18px rgba(0,0,0,.34),inset 0 1px 0 rgba(226,232,240,.05);
+  --focus:0 0 0 3px var(--accent);
+  --blur:blur(24px) saturate(140%);
+  color-scheme:dark;
+}
+/* Palette "Midnight": deep navy and midnight blue, layered surfaces and a
+   restrained blue accent that stays quiet against the dark field. */
+body[data-theme="midnight"]{
+  --bg:#0a1226;
+  --glass:rgba(17,27,50,.8);
+  --glass-strong:rgba(23,35,62,.95);
+  --surface:rgba(190,216,255,.055);
+  --surface-hover:rgba(190,216,255,.14);
+  --surface-pressed:rgba(190,216,255,.24);
+  --scrollbar-track:rgba(190,216,255,.06);
+  --scrollbar-thumb:rgba(150,185,235,.28);
+  --scrollbar-thumb-hover:rgba(150,185,235,.5);
+  --line:rgba(150,185,235,.15);
+  --line-strong:rgba(150,185,235,.26);
+  --text:#eaf1fd;
+  --muted:#aebbd4;
+  --faint:#95a3bf;
+  --accent:#84a9dc;
+  --accent-2:#6289c0;
+  --accent-soft:rgba(132,169,220,.18);
+  --accent-line:rgba(132,169,220,.42);
+  --accent-glow:rgba(84,124,196,.34);
+  --on-accent:#06101f;
+  --today-a:rgba(132,169,220,.28);
+  --today-b:rgba(98,137,192,.14);
+  --outside:#7483a0;
+  --outside-faint:#71809d;
+  --outside-red:#b47f94;
+  --outside-gold:#b0a27c;
+  --field:rgba(4,9,20,.45);
+  --card:rgba(23,35,62,.93);
+  --scrim:rgba(2,6,16,.64);
+  --check:#06101f;
+  --gold:#e9d3a0;
+  --gold-line:rgba(233,211,160,.42);
+  --gold-soft:rgba(233,211,160,.16);
+  --red:#f39fac;
+  --red-line:rgba(243,159,172,.42);
+  --red-soft:rgba(243,159,172,.13);
+  --on-red:#2b0a12;
+  --green:#86ddb0;
+  --green-line:rgba(134,221,176,.4);
+  --green-soft:rgba(134,221,176,.12);
+  --on-green:#062018;
+  --purple:#c9b6f5;
+  --purple-line:rgba(201,182,245,.4);
+  --orange:#f4c37e;
+  --orange-line:rgba(244,195,126,.42);
+  --orange-soft:rgba(244,195,126,.12);
+  --shadow:0 28px 64px rgba(1,4,12,.6),0 6px 18px rgba(1,4,12,.36),inset 0 1px 0 rgba(190,216,255,.05);
+  --focus:0 0 0 3px var(--accent);
+  --blur:blur(24px) saturate(140%);
+  color-scheme:dark;
+}
+/* Palette "Nordic": cool ivory paper, muted grey surfaces and a soft
+   blue-grey accent.  Bright and clean; the second light identity, so the
+   accent floor and the native colour scheme treat it like Warm Paper. */
+body[data-theme="nordic"]{
+  --bg:#f3f4f1;
+  --glass:rgba(252,253,252,.86);
+  --glass-strong:rgba(255,255,255,.96);
+  --surface:rgba(38,62,78,.06);
+  --surface-hover:rgba(38,62,78,.14);
+  --surface-pressed:rgba(38,62,78,.22);
+  --scrollbar-track:rgba(38,62,78,.08);
+  --scrollbar-thumb:rgba(38,62,78,.28);
+  --scrollbar-thumb-hover:rgba(38,62,78,.45);
+  --line:rgba(38,62,78,.16);
+  --line-strong:rgba(38,62,78,.24);
+  --text:#1d262d;
+  --muted:#52616c;
+  --faint:#5f6d78;
+  --accent:#3f617d;
+  --accent-2:#2f4d66;
+  --accent-soft:rgba(63,97,125,.12);
+  --accent-line:rgba(63,97,125,.32);
+  --accent-glow:rgba(63,97,125,.22);
+  --on-accent:#ffffff;
+  --today-a:rgba(63,97,125,.2);
+  --today-b:rgba(63,97,125,.09);
+  --outside:#79858e;
+  --outside-faint:#7b8790;
+  --outside-red:#9c5f64;
+  --outside-gold:#7a6634;
+  --field:rgba(255,255,255,.8);
+  --card:rgba(255,255,255,.92);
+  --scrim:rgba(30,45,60,.32);
+  --check:#ffffff;
+  --gold:#6f5506;
+  --gold-line:rgba(111,85,6,.38);
+  --gold-soft:rgba(111,85,6,.1);
+  --red:#993029;
+  --red-line:rgba(153,48,41,.38);
+  --red-soft:rgba(153,48,41,.1);
+  --on-red:#ffffff;
+  --green:#176a4a;
+  --green-line:rgba(23,106,74,.34);
+  --green-soft:rgba(23,106,74,.09);
+  --on-green:#ffffff;
+  --purple:#5c3f9e;
+  --purple-line:rgba(92,63,158,.34);
+  --orange:#82500a;
+  --orange-line:rgba(130,80,10,.36);
+  --orange-soft:rgba(130,80,10,.1);
+  --shadow:0 26px 60px rgba(30,45,60,.14),0 4px 14px rgba(30,45,60,.09),inset 0 1px 0 rgba(255,255,255,.7);
+  --focus:0 0 0 3px var(--accent);
+  --blur:blur(22px) saturate(135%);
+  color-scheme:light;
+}
 body.web{background:radial-gradient(1200px 720px at 80% 8%,rgba(255,146,102,.22),transparent 62%),radial-gradient(900px 620px at 8% 94%,rgba(126,92,255,.16),transparent 62%),linear-gradient(165deg,#1d1512,#14100f 52%,#0b0807)}
 body.web[data-theme="light"]{background:radial-gradient(1200px 720px at 80% 8%,rgba(255,178,132,.5),transparent 64%),radial-gradient(900px 620px at 6% 94%,rgba(196,166,255,.3),transparent 64%),linear-gradient(165deg,#fdf8f1,#f7f1e8 55%,#f0e5d9)}
+body.web[data-theme="obsidian"]{background:radial-gradient(1000px 640px at 78% 6%,rgba(120,152,196,.16),transparent 64%),radial-gradient(820px 560px at 6% 96%,rgba(86,104,132,.14),transparent 64%),linear-gradient(165deg,#15181d,#0e1013 55%,#08090b)}
+body.web[data-theme="midnight"]{background:radial-gradient(1000px 660px at 82% 4%,rgba(84,124,196,.22),transparent 64%),radial-gradient(860px 580px at 4% 96%,rgba(56,72,140,.18),transparent 64%),linear-gradient(165deg,#0e1934,#0a1226 55%,#060b18)}
+body.web[data-theme="nordic"]{background:radial-gradient(1100px 700px at 82% 6%,rgba(150,178,202,.4),transparent 64%),radial-gradient(900px 620px at 4% 96%,rgba(196,208,220,.36),transparent 64%),linear-gradient(165deg,#fafbfa,#f3f4f1 55%,#e7eae6)}
 /* High contrast is a solid system palette, never an ambient gradient: the
    fallback build must show the same black surface the native window uses. */
 body.web[data-theme="high-contrast"]{background:#000}
@@ -886,6 +1053,26 @@ body[data-capture-open="true"] .reminder-tray{visibility:hidden}
 .appearance-control>select,.appearance-segmented{flex:1 1 auto;min-width:0}
 .appearance-reset{width:28px;height:28px;font-size:var(--fs-13);flex:none}
 .accent-input{width:52px;height:30px;padding:2px;border-radius:9px;border:1px solid var(--line);background:var(--field);cursor:pointer;flex:none}
+/* Theme previews (premium theme system): one card per identity, so the six
+   palettes are distinguishable before they are applied.  The swatch literals
+   belong to the identity it previews, never to the active theme, and no size
+   depends on the selection, so picking a theme never shifts the dialog. */
+.theme-picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.theme-option{display:flex;flex-direction:column;gap:6px;padding:7px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);text-align:start;min-width:0;transition:background .15s,border-color .15s,box-shadow .15s}
+.theme-option:hover{background:var(--surface-hover);border-color:var(--line-strong)}
+.theme-option.on{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.theme-option-name{font-size:var(--fs-11);font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.theme-preview{position:relative;display:block;height:38px;border-radius:9px;overflow:hidden;background:linear-gradient(150deg,var(--pv-edge),var(--pv-bg));border:1px solid var(--pv-line)}
+.theme-preview-panel{position:absolute;inset-block:7px;inset-inline-start:7px;inset-inline-end:34%;border-radius:6px;background:var(--pv-card);border:1px solid var(--pv-line)}
+.theme-preview-line{position:absolute;inset-block-start:13px;inset-inline-start:13px;width:38%;height:3px;border-radius:2px;background:var(--pv-muted)}
+.theme-preview-line.low{inset-block-start:20px;width:26%}
+.theme-preview-dot{position:absolute;inset-block-start:8px;inset-inline-end:8px;width:12px;height:12px;border-radius:50%;background:var(--pv-accent);box-shadow:0 0 0 2px var(--pv-line)}
+.theme-option[data-theme-choice="dark"]{--pv-bg:#14100f;--pv-edge:#241a16;--pv-card:#2a211d;--pv-line:rgba(255,214,192,.24);--pv-muted:#c6b3a8;--pv-accent:#ff9e78}
+.theme-option[data-theme-choice="light"]{--pv-bg:#f7f1e8;--pv-edge:#fdf8f1;--pv-card:#fffdf9;--pv-line:rgba(90,50,35,.24);--pv-muted:#6a554a;--pv-accent:#ab3f24}
+.theme-option[data-theme-choice="high-contrast"]{--pv-bg:#000;--pv-edge:#000;--pv-card:#000;--pv-line:#fff;--pv-muted:#fff;--pv-accent:#ffd400}
+.theme-option[data-theme-choice="obsidian"]{--pv-bg:#0e1013;--pv-edge:#1b2027;--pv-card:#20242a;--pv-line:rgba(190,205,225,.26);--pv-muted:#b4bfcc;--pv-accent:#9db8d9}
+.theme-option[data-theme-choice="midnight"]{--pv-bg:#0a1226;--pv-edge:#152447;--pv-card:#17233e;--pv-line:rgba(150,185,235,.28);--pv-muted:#aebbd4;--pv-accent:#84a9dc}
+.theme-option[data-theme-choice="nordic"]{--pv-bg:#f3f4f1;--pv-edge:#fafbfa;--pv-card:#fff;--pv-line:rgba(38,62,78,.24);--pv-muted:#52616c;--pv-accent:#3f617d}
 /* Profiles (P7-02): presets and saved looks share one row layout.  The applied
    row is marked with a border and a text badge, so the state never depends on
    colour alone. */
@@ -946,6 +1133,7 @@ input[type="radio"]{width:var(--check-size);height:var(--check-size);flex:0 0 va
   .year-view{grid-template-columns:repeat(2,minmax(0,1fr))}
   .form-grid{grid-template-columns:1fr}
   .settings-grid{grid-template-columns:1fr}
+  .theme-picker{grid-template-columns:repeat(2,minmax(0,1fr))}
   .session-editor-grid{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
   /* A narrow full window keeps the view strip on one scrollable row instead of
      spending three rows on tabs before the calendar starts. */

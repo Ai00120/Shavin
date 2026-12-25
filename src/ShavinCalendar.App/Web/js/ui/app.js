@@ -38,7 +38,7 @@ import {
   MAX_JSON_IMPORT_BYTES, MAX_ICS_IMPORT_BYTES
 } from '../core/storage.js';
 import {
-  resolveAccent, appearanceCssVariables, ACCENT_VARIABLES, APPEARANCE_RESET_KEYS
+  resolveAccent, appearanceCssVariables, ACCENT_VARIABLES, APPEARANCE_RESET_KEYS, isLightTheme
 } from '../core/appearance.js';
 import {
   createPreview, previewPatch, previewChanges, previewDraft
@@ -416,7 +416,7 @@ export class ShavinApp {
     // Keep the root colour scheme in step with the page theme so native
     // surfaces WebView2 draws outside the CSS (overlay scrollbars, select
     // popups) pick the light palette in the light theme.
-    document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.style.colorScheme = isLightTheme(theme) ? 'light' : 'dark';
     bridge.theme(theme);
     const dockSize = this.prefs.dockSize || 'medium';
     document.body.dataset.dockSize = dockSize;

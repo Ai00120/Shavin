@@ -39,7 +39,10 @@ function declarations(selector) {
 const THEME_BLOCKS = [
   ['dark', ':root{'],
   ['light', 'body[data-theme="light"]'],
-  ['high-contrast', 'body[data-theme="high-contrast"]']
+  ['high-contrast', 'body[data-theme="high-contrast"]'],
+  ['obsidian', 'body[data-theme="obsidian"]'],
+  ['midnight', 'body[data-theme="midnight"]'],
+  ['nordic', 'body[data-theme="nordic"]']
 ];
 
 test('the secondary number is a token-based readable line in both grids', () => {

@@ -21,7 +21,10 @@ const CSS = fs.readFileSync(path.join(ROOT, 'src/ShavinCalendar.App/Web/style.cs
 const THEMES = [
   ['dark', ':root{'],
   ['light', 'body[data-theme="light"]'],
-  ['high-contrast', 'body[data-theme="high-contrast"]']
+  ['high-contrast', 'body[data-theme="high-contrast"]'],
+  ['obsidian', 'body[data-theme="obsidian"]'],
+  ['midnight', 'body[data-theme="midnight"]'],
+  ['nordic', 'body[data-theme="nordic"]']
 ];
 
 function declarations(selector) {
