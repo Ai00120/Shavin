@@ -1181,6 +1181,39 @@ python3 scripts/make_manifest.py --final
   (Windows build/compile/runtime/installer/signing status matrix and workflow
   scope); docs live in `docs/RELEASE_QA_GATES_FA.md` and
   `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md`.
+- Typography and control polish (UI-08) is one token system, not per-screen
+  overrides: `--control-h` 36px (`--control-h-sm` 30), `--control-radius`/
+  `-lg`/`-sm`, `--control-px`, `--label-weight`, `--heading-weight` and the
+  `--leading-tight`/`-snug`/`-body`/`-relaxed` scale live in `:root`, and
+  buttons, fields, selects, segmented and weekday controls, filter chips and
+  dialog actions read them, so a dialog never mixes a 45px select with a 36px
+  button or a 28px reset beside a 34px field. Labels are `--fs-12` at weight
+  500, hints `--fs-11` with `--leading-body`, dialog headings `--fs-19` with
+  their own track clear of the close control, and supporting metadata has a
+  10px floor (the calendar cells keep their measured 8/9/10px contract). Body
+  copy stays 14 and every text-entry control reads `--fs-13` through one
+  `:where()` rule, so a new field needs no own size; only the dense capacity
+  metric keeps its 10px field. A radio is the same 20px box as a checkbox with
+  a filled dot instead of a tick, a field ends a hover on the strong line and
+  a keyboard focus on the accent line with the focus ring on every surface,
+  and date labels are tabular so a month change does not shift them.
+  The form column modifier is `span-full` (`formRow(..., { full: true })` keeps
+  its option name): `full` is the surface class, so `form-row full` used to
+  inherit the surface gradient, border, padding and shadow inside every dialog
+  and distorted the editors. A checkbox row spans the settings grid as one
+  40px card, the zone picker is a two-row grid, the session editor's native
+  fields get the shared themed chrome, the accent swatch fills its box, and the
+  theme choices carry a 14px `aria-hidden` preview chip of their own `--bg` and
+  `--accent` (static values that mirror the theme blocks, so change them
+  together), while the compact tier (task filter, trade link select, weekday
+  toggles, period chips) is exactly `--control-h-sm`. `index.html` declares
+  `assets/app.ico` so a page load never requests a missing `/favicon.ico`.
+  `.head-actions` carries the 3.5px icon hit pad as padding (the header used to
+  report 3px of scrollable overflow) and `.companion-label` uses
+  `unicode-bidi:plaintext` so an IANA id truncates at its own end in RTL. No
+  data, schema or preference change; guarded by the existing a11y, settings,
+  icon and layout suites and the browser shot sets.
+
 - Checkbox visibility (UI-05) is one contract across settings, editors, focus
   and trades: `--check-size` (20px) is the only size, so no surface keeps a
   15/16px override (the time-zone and session toggles used to). The checked

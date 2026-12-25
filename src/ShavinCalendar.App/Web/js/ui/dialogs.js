@@ -68,7 +68,7 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
     });
     weekdayPicker.append(btn);
   }
-  const recurrenceBox = h('div', { class: 'form-grid full' }, [
+  const recurrenceBox = h('div', { class: 'form-grid span-full' }, [
     formRow(t('interval'), intervalInput),
     formRow(t('count'), countInput),
     formRow(t('until'), untilInput),
@@ -90,7 +90,7 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
 
   const unsupportedParts = [...(initial.unsupportedProperties || []), ...(initial.recurrence?.unsupported || [])];
   const unsupportedNotice = unsupportedParts.length
-    ? h('div', { class: 'form-row full' }, [
+    ? h('div', { class: 'form-row span-full' }, [
       h('div', { class: 'warning-box' }, t('unsupportedPreserved', { list: unsupportedParts.join(', ') }))
     ])
     : null;

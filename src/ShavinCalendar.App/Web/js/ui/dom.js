@@ -274,7 +274,7 @@ let formFieldSequence = 0;
 // named group for a composite block (reminder list, attachments, weekday
 // picker).  Without this the visible text was never associated with the input.
 export function formRow(label, control, { full = false, hint } = {}) {
-  const row = h('div', { class: `form-row${full ? ' full' : ''}` });
+  const row = h('div', { class: `form-row${full ? ' span-full' : ''}` });
   const labelText = typeof label === 'string' ? label : String(label ?? '');
   if (LABELABLE_TAGS.has(control.tagName)) {
     if (!control.id) control.id = `shavin-field-${++formFieldSequence}`;
