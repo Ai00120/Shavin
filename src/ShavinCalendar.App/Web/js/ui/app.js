@@ -2122,7 +2122,7 @@ export class ShavinApp {
   }
 
   // Body-level state every mode depends on: the focus ring is a body attribute
-  // so the orb keeps its size, and the dock button is the control that opens
+  // so the island keeps its size, and the dock button is the control that opens
   // the other surfaces. Both are updated by every repaint, whatever the mode.
   syncDockChrome() {
     const focusSession = this.focusActive;
@@ -2130,9 +2130,12 @@ export class ShavinApp {
     const dockButton = byId('dockBtn');
     if (!dockButton) return;
     const base = this.t('openCalendar');
+    // The island's visible text is inside a button whose aria-label wins, so
+    // the name carries the same date and clock a sighted user reads.
+    const when = `${this.formatDate(this.todayISO)} ${this.formatTime(this.referenceWallTime().time)}`;
     dockButton.setAttribute('aria-label', focusSession
-      ? `${base} · ${this.t(focusSession.state === 'running' ? 'focusStateRunning' : 'focusStatePaused')}`
-      : base);
+      ? `${base} — ${when} · ${this.t(focusSession.state === 'running' ? 'focusStateRunning' : 'focusStatePaused')}`
+      : `${base} — ${when}`);
     dockButton.title = base;
   }
 
@@ -2147,7 +2150,7 @@ export class ShavinApp {
     clock.textContent = this.formatTime(this.referenceWallTime().time);
     // The badge counts today's occurrences, which expands every recurring
     // event over the lookback window; it is the one expensive part of a dock
-    // repaint and the orb is the only place it shows.
+    // repaint and the island is the only place it shows.
     const badge = byId('dockBadge');
     const count = this.dayInfo(this.todayISO).events.length;
     badge.textContent = this.localize(count);

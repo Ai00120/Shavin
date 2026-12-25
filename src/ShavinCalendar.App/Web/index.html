@@ -30,15 +30,24 @@
   <symbol id="icon-duplicate" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M5.5 15.5H5a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 5 3.5h9A1.5 1.5 0 0 1 15.5 5v.5"/></symbol>
   <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.8 7l.9 12.5h8.6L17.2 7M10.2 11v5M13.8 11v5"/></symbol>
   <symbol id="icon-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4.8h4.8"/></symbol>
+  <symbol id="icon-dock-mark" viewBox="0 0 24 24"><rect x="4.6" y="5.7" width="14.8" height="13.8" rx="4"/><path d="M8.4 3.3v3.4M15.6 3.3v3.4"/><path d="M15.1 10.9c-.9-1.2-4.9-1.3-4.9.9 0 1.7 4.6 1.5 4.6 3.5 0 2-3.6 2.1-5 .8"/></symbol>
 </svg>
 <div id="app">
   <section id="dockView" class="surface dock" aria-label="Shavin Calendar dock">
     <button id="dockBtn" class="dock-orb" type="button" draggable="false" aria-label="باز کردن تقویم" title="باز کردن تقویم" aria-haspopup="dialog" aria-expanded="false">
-      <span id="dockDay" class="dock-day">۱</span>
-      <span id="dockClock" class="dock-clock">۰۰:۰۰</span>
-      <span id="dockMonth" class="dock-month">فروردین</span>
+      <span class="dock-mark" aria-hidden="true">
+        <svg class="icon dock-mark-icon" aria-hidden="true" focusable="false"><use href="#icon-dock-mark"></use></svg>
+        <span id="dockBadge" class="dock-badge hidden" aria-hidden="true"></span>
+      </span>
+      <span class="dock-body">
+        <span id="dockClock" class="dock-clock">۰۰:۰۰</span>
+        <span class="dock-date">
+          <span id="dockDay" class="dock-day">۱</span>
+          <span id="dockMonth" class="dock-month">فروردین</span>
+          <span class="dock-indicator" aria-hidden="true"></span>
+        </span>
+      </span>
     </button>
-    <span id="dockBadge" class="dock-badge hidden" aria-hidden="true"></span>
   </section>
 
   <section id="popupView" class="surface popup hidden" aria-label="تقویم سریع">

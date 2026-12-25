@@ -231,7 +231,7 @@ async function scrollbarOf(page, selector) {
 
 // ---------- dock ----------
 {
-  const { context, page } = await openPage('high-contrast', 'dock', { width: 88, height: 88 });
+  const { context, page } = await openPage('high-contrast', 'dock', { width: 148, height: 72 });
   assert.equal(await page.evaluate(() => document.body.dataset.theme), 'high-contrast');
   assert.equal(await page.evaluate(() => document.documentElement.style.colorScheme), 'dark');
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent').trim()), '#ffd400');

@@ -17,11 +17,11 @@
 
 | رویداد | رفتار |
 |---|---|
-| `pointerenter` روی Orb در حالت Dock | شروع تایمر با `hoverOpenDelayMs` (حالت Pending) |
+| `pointerenter` روی جزیره در حالت Dock | شروع تایمر با `hoverOpenDelayMs` (حالت Pending) |
 | پایان تایمر | `bridge.mode('popup', { activate: false, source: 'hover' })` |
 | `pointerleave` پیش از پایان تایمر | لغو کامل تایمر و بازگشت به Idle |
 | `pointercancel` | لغو |
-| کلیک روی Orb | لغو تایمر و باز کردن فوری Popup (`source: 'click'`, `activate: true`) |
+| کلیک روی جزیره | لغو تایمر و باز کردن فوری Popup (`source: 'click'`, `activate: true`) |
 | حالت Full یا Popup | Hover غیرفعال است |
 | Modal باز | Hover غیرفعال است |
 | `hoverOpenEnabled: false` | Hover غیرفعال است |
@@ -53,4 +53,4 @@ node tests-js/browser/dock-readability.mjs
 
 - تست واقعی Windows (focus، Alt+Tab، تایپ در برنامه‌ی دیگر) در محیط Linux قابل اجرا نیست و در گزارش PR به‌صورت «Windows tested: NO» ثبت شده است.
 - بستن Popup با خروج موس (hover-close)، grace period عبور از Dock به Popup و Pin در P2-03 پیاده شده است؛ جزئیات در `docs/DOCK_POPUP_DISMISS_FA.md`.
-- Hover فقط روی Orb شنیده می‌شود، نه حاشیه‌ی ۴px شفاف دور آن؛ این حاشیه عمداً کلیک/هاور را جذب نمی‌کند.
+- Hover فقط روی جزیره شنیده می‌شود، نه حاشیه‌ی ۴px شفاف دور آن؛ این حاشیه عمداً کلیک/هاور را جذب نمی‌کند.

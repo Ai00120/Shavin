@@ -112,12 +112,20 @@ python3 scripts/make_manifest.py --final
   `storage.js` (5 MB document, 20 MB raw JSON import, 5 MB `.ics`, 5.5 MB
   export); a Node test compares both declarations, so change them together.
 - Never log event/note content; diagnostics are sanitized.
-- Dock scale is the persisted `dockSize` preference (`small|medium|large`,
-  default `medium`). `MainWindow.xaml.cs` owns the native window size
-  (76/88/100 DIP) and `style.css` owns the orb (68/80/92 px) and typography
-  (clock > day > month); the UI posts the `dockSize` bridge action after load
-  and on change. `tests-js/dock-readability.test.js` keeps both declarations in
-  sync, so change them together.
+- Dock is a compact **edge island** (UI-08), not a square orb: `MainWindow.xaml.cs`
+  owns the native capsule window (126×66 / 148×72 / 164×80 DIP for
+  small/medium/large) and `style.css` owns the painted island
+  (118×58 / 140×64 / 156×72 px), so the native window is 8 DIP larger in both
+  directions and keeps a 4 DIP transparent frame for the shadow. The island is
+  `--card` + `--island-sheen`/`--island-line`/`--island-shadow` per theme with a
+  full pill radius, a `.dock-mark` Shavin coin drawn from `#icon-dock-mark`, and
+  one accent `.dock-indicator` dot that grows on hover/focus; a user accent
+  recolours the mark and indicator only, never the surface. Clock > day > month
+  is the hierarchy (`--dock-clock` 15/17/19 px). The UI posts the `dockSize`
+  bridge action after load and on change;
+  `tests-js/dock-readability.test.js` keeps both declarations and the capsule
+  contract in sync, so change them together. Docs live in
+  `docs/EDGE_ISLAND_DOCK_FA.md` and `docs/DOCK_READABILITY_FA.md`.
 - Appearance is one additive preference group (P7-01, ADR-011): `accent`
   (`#rrggbb`, or `''` for the theme's own accent; the legacy `#5b8cff` default
   also means "theme"), `fontFamily` (`auto|vazirmatn|segoe|tahoma`), `textSize`
@@ -247,13 +255,13 @@ python3 scripts/make_manifest.py --final
   meaning is also carried by an underline and a `◆` mark, not colour alone.
   `prefers-reduced-motion` and the stored `reducedMotion` both cancel
   transitions, animations and hover transforms, and `forced-colors` keeps a
-  system-colour focus ring. The dock clock is 13.5/16.5/19 px (small/medium/
-  large), paints at full opacity and keeps normal tracking, so its `--on-accent`
-  text clears the 4.5:1 floor on both accent stops in every theme (dark 6.27:1,
-  light 5.57:1, high contrast 14.67:1). It keeps a slight horizontal scale
-  (`scaleX(.88)`) so Persian 12-hour text fits the orb; the scale is sized for
-  the widest reading, because the afternoon suffix `ب.ظ` is wider than the
-  morning `ق.ظ` and medium is the tightest size, and
+  system-colour focus ring. The dock clock is 15/17/19 px (small/medium/
+  large), paints at full opacity on the island surface and keeps normal
+  tracking, so its `--text` clears the 4.5:1 floor in every theme (dark 6.54:1,
+  light 6.92:1, high contrast 14.73:1 measured as the worst of clock/day/month).
+  The capsule is sized for the widest Persian 12-hour reading (`۱۱:۵۹ ب.ظ`)
+  without a horizontal scale, because the afternoon suffix `ب.ظ` is wider than
+  the morning `ق.ظ` and medium is the tightest size, and
   `tests-js/browser/dock-readability.mjs` measures that widest reading and the
   composited contrast at every size, in both locales and both numbering systems
   (`arabext`/`latn`), so the check does not depend on the hour it runs at. No
@@ -267,7 +275,7 @@ python3 scripts/make_manifest.py --final
   takes focus; a click stays immediate and `SetMode` calls `Activate()` only
   when asked. Guarded by `tests-js/dock-hover.test.js` and
   `tests-js/browser/dock-hover.mjs`.
-- Dock drag is the UI gesture in `ui/dock-drag.js`: a primary press on the orb
+- Dock drag is the UI gesture in `ui/dock-drag.js`: a primary press on the island
   takes pointer capture and stays a click until it travels 5 px, then posts one
   `drag` with a `dragId`; the click window and the hover block are set at drag
   start (a native move can swallow the `pointerup`) and refreshed when the
@@ -320,7 +328,7 @@ python3 scripts/make_manifest.py --final
   focused text field also suspend the close and the host keeps the last region
   instead of sampling; Escape blurs a text field before it dismisses,
   outside-click is host `Deactivated` (skipped while pinned, reported through
-  `uiState.popupPinned`), and a hover close requires a fresh orb approach
+  `uiState.popupPinned`), and a hover close requires a fresh island approach
   before hover can reopen (R-08). Tracking stops on any non-popup mode, a
   native drag, minimize and window close, and the browser build (no host) keeps
   the layout budget. Guarded by `tests-js/popup-dismiss.test.js`,

@@ -106,6 +106,18 @@ public sealed class PopupPositionTests
     }
 
     [Fact]
+    public void The_edge_island_default_placement_uses_its_width_and_height()
+    {
+        var expected = DockGeometry.PlacePopup(1700, 944, 124, 70, PopupWidth, PopupHeight, Primary);
+        var actual = DockGeometry.ResolvePopup(
+            false, double.NaN, double.NaN, 1700, 944, 124, 70,
+            PopupWidth, PopupHeight, TwoMonitors, Primary);
+        Assert.Equal(expected, actual);
+        Assert.Equal(1700 + 124 - PopupWidth, actual.LeftPx);
+        Assert.Equal(944 - PopupHeight - DockGeometry.PopupGap, actual.TopPx);
+    }
+
+    [Fact]
     public void A_work_area_smaller_than_the_popup_shrinks_it_instead_of_overflowing()
     {
         var small = new MonitorWorkArea(0, 0, 300, 300, 1.0);

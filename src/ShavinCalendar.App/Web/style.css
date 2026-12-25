@@ -93,6 +93,14 @@
   --radius:18px;
   --radius-sm:12px;
   --shadow:0 28px 64px rgba(6,3,2,.55),0 6px 18px rgba(6,3,2,.32),inset 0 1px 0 rgba(255,236,224,.05);
+  /* Dock edge island (UI-08).  The island is a surface with its own sheen,
+     hairline and depth so it reads on any desktop, in both themes; the native
+     window keeps a 4 DIP transparent frame for that depth. */
+  --island-sheen:rgba(255,240,230,.07);
+  --island-line:rgba(255,214,192,.2);
+  --island-ring:1px;
+  --island-shadow:0 1px 3px rgba(6,3,2,.34);
+  --island-shadow-hover:0 2px 5px rgba(6,3,2,.4);
   --focus:0 0 0 3px var(--accent);
   --blur:blur(24px) saturate(150%);
   --density:1;
@@ -154,6 +162,11 @@ body[data-theme="light"]{
   --orange-line:rgba(138,68,6,.36);
   --orange-soft:rgba(138,68,6,.1);
   --shadow:0 26px 60px rgba(74,42,30,.16),0 4px 14px rgba(74,42,30,.1),inset 0 1px 0 rgba(255,255,255,.65);
+  --island-sheen:rgba(255,255,255,.72);
+  --island-line:rgba(90,50,35,.22);
+  --island-ring:1px;
+  --island-shadow:0 1px 3px rgba(74,42,30,.14);
+  --island-shadow-hover:0 2px 5px rgba(74,42,30,.2);
   --focus:0 0 0 3px var(--accent);
   --blur:blur(22px) saturate(140%);
   color-scheme:light;
@@ -330,7 +343,6 @@ body.web[data-theme="nordic"]{background:radial-gradient(1100px 700px at 82% 6%,
 /* High contrast is a solid system palette, never an ambient gradient: the
    fallback build must show the same black surface the native window uses. */
 body.web[data-theme="high-contrast"]{background:#000}
-body[data-accent="custom"] .dock-orb{background:linear-gradient(150deg,var(--accent),var(--accent-2))}
 body[data-accent="custom"] .brand-logo{background:linear-gradient(145deg,var(--accent),var(--accent-2))}
 /* Text drawn on a user accent uses the readable side of that colour. */
 body[data-accent="custom"] .primary-btn,body[data-accent="custom"] .segmented button.on,body[data-accent="custom"] .weekday-picker button.on,body[data-accent="custom"] .weekday-toggle.on,body[data-accent="custom"] .mini-day.today,body[data-accent="custom"] .timed-event,body[data-accent="custom"] .brand-logo{color:var(--on-accent)}
@@ -381,6 +393,13 @@ body[data-theme="high-contrast"]{
   --scrollbar-track:#000;
   --scrollbar-thumb:#ffd400;
   --scrollbar-thumb-hover:#ffffff;
+  --island-sheen:transparent;
+  --island-line:#fff;
+  --island-ring:2px;
+  /* A zero shadow, not `none`: `none` is only valid as a whole box-shadow, so
+     `none, inset ...` would drop the capsule's white hairline. */
+  --island-shadow:0 0 0 0 transparent;
+  --island-shadow-hover:0 0 0 0 transparent;
   --focus:0 0 0 3px var(--accent);
   color-scheme:dark;
 }
@@ -412,25 +431,38 @@ button:disabled{cursor:not-allowed;opacity:.5}
 #app{position:fixed;inset:0}
 .surface{position:absolute;inset:0}
 
-/* ---------- Dock ---------- */
-/* Three dock scales. The native window sizes live in MainWindow.xaml.cs and
-   must stay 8px larger than --dock-orb; tests-js/dock-readability.test.js
-   compares both declarations. Clock > day > month is the visual hierarchy. */
-.dock{--dock-orb:80px;--dock-clock:16.5px;--dock-day:13px;--dock-month:11px;--dock-badge:18px;display:grid;place-items:center;background:transparent}
-body[data-dock-size="small"] .dock{--dock-orb:68px;--dock-clock:13.5px;--dock-day:11px;--dock-month:10px;--dock-badge:15px}
-body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:19px;--dock-day:15px;--dock-month:12px;--dock-badge:20px}
-.dock-orb{width:var(--dock-orb);height:var(--dock-orb);padding:0;border-radius:calc(var(--dock-orb)*.33);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:radial-gradient(circle at 32% 20%,rgba(255,255,255,.5),transparent 58%),linear-gradient(150deg,var(--accent),var(--accent-2));border:1px solid rgba(255,255,255,.4);box-shadow:0 14px 32px var(--accent-glow),0 3px 10px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -10px 20px rgba(0,0,0,.14);color:var(--on-accent);text-shadow:0 1px 0 rgba(255,255,255,.28);transition:transform .16s ease,box-shadow .16s ease;user-select:none;-webkit-user-drag:none;touch-action:none}
-.dock-orb:hover{transform:translateY(-3px) scale(1.035);box-shadow:0 20px 42px var(--accent-glow),0 4px 12px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.6),inset 0 -10px 20px rgba(0,0,0,.14)}
-.dock-orb:active{transform:scale(.97)}
-.dock-day{font-size:var(--dock-day);font-weight:600;line-height:1.1;white-space:nowrap}
-.dock-month{font-size:var(--dock-month);font-weight:500;opacity:.92;line-height:1.1;white-space:nowrap}
-/* The scale fits the widest reading, not the current one: the Persian
-   afternoon suffix (ب.ظ) is wider than the morning one (ق.ظ) and medium is the
-   tightest size, so a scale tuned in the morning clips the orb after noon.
-   The clock paints at full opacity: the old .82 multiplied the on-accent text
-   into the gradient and took the light theme to 4.41:1, below the 4.5 floor. */
-.dock-clock{font-size:var(--dock-clock);font-weight:700;opacity:1;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap;letter-spacing:normal;transform:scaleX(.88)}
-.dock-badge{position:absolute;top:2px;inset-inline-end:2px;min-width:var(--dock-badge);height:var(--dock-badge);padding:0 5px;border-radius:calc(var(--dock-badge)/2);background:var(--red);color:var(--on-red);font-size:calc(var(--dock-badge)*.58);font-weight:700;display:grid;place-items:center;border:2px solid rgba(0,0,0,.35);box-shadow:0 4px 10px rgba(0,0,0,.3)}
+/* ---------- Dock: edge island ---------- */
+/* The dock is one compact capsule anchored to the monitor edge. The native
+   window is exactly 8 DIP larger in both directions (MainWindow.xaml.cs) so the
+   island keeps a 4 DIP transparent frame for its depth without occupying the
+   desktop with an empty square. --dock-w/--dock-h match that window minus the
+   frame; tests-js/dock-readability.test.js compares both declarations.
+   Clock > day > month is the visual hierarchy. */
+.dock{--dock-w:140px;--dock-h:64px;--dock-clock:17px;--dock-day:12.5px;--dock-month:11px;--dock-badge:15px;--dock-mark:26px;--dock-gap:7px;--dock-pad:7px;display:grid;place-items:center;background:transparent}
+body[data-dock-size="small"] .dock{--dock-w:118px;--dock-h:58px;--dock-clock:15px;--dock-day:11px;--dock-month:10px;--dock-badge:14px;--dock-mark:22px;--dock-gap:6px;--dock-pad:6px}
+body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19px;--dock-day:14px;--dock-month:12px;--dock-badge:16px;--dock-mark:30px;--dock-gap:8px;--dock-pad:8px}
+/* A capsule fills the painted island. Depth comes from a tight outer shadow
+   (inside the 4 DIP frame), a hairline and a top sheen, never from a gradient
+   or an oversized shadow; a hover only lifts the capsule and warms the ring. */
+.dock-orb{position:relative;display:flex;align-items:center;gap:var(--dock-gap);width:var(--dock-w);height:var(--dock-h);padding:0 var(--dock-pad);border-radius:calc(var(--dock-h)/2);background:linear-gradient(165deg,var(--island-sheen),transparent 60%),var(--card);box-shadow:var(--island-shadow),inset 0 0 0 var(--island-ring,1px) var(--island-line),inset 0 1px 0 var(--island-sheen);color:var(--text);text-shadow:none;text-align:start;transition:transform .16s ease,box-shadow .16s ease;user-select:none;-webkit-user-drag:none;touch-action:none}
+.dock-orb:hover{transform:translateY(-1px);box-shadow:var(--island-shadow-hover),inset 0 0 0 var(--island-ring,1px) var(--accent-line),inset 0 1px 0 var(--island-sheen)}
+.dock-orb:active{transform:scale(.985)}
+/* The Shavin mark: one calendar page with the brand's S stroke, drawn in the
+   theme accent so a user accent recolours it with the rest of the app. */
+.dock-mark{position:relative;flex:none;display:grid;place-items:center;width:var(--dock-mark);height:var(--dock-mark);border-radius:50%;background:radial-gradient(circle at 34% 28%,var(--accent-soft),transparent 72%);box-shadow:inset 0 0 0 1px var(--accent-line);color:var(--accent)}
+.dock-mark-icon{width:calc(var(--dock-mark)*.62);height:calc(var(--dock-mark)*.62);stroke-width:1.9}
+.dock-body{display:flex;flex-direction:column;align-items:start;justify-content:center;gap:1px;min-width:0;margin-inline:auto}
+/* The clock paints at full opacity against the island surface, never against
+   the accent, and keeps tabular digits so it does not jitter each minute. */
+.dock-clock{font-size:var(--dock-clock);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.05;white-space:nowrap;letter-spacing:normal;color:var(--text)}
+.dock-date{display:flex;align-items:baseline;gap:4px;min-width:0;white-space:nowrap}
+.dock-day{font-size:var(--dock-day);font-weight:600;line-height:1.1;white-space:nowrap;color:var(--text)}
+.dock-month{font-size:var(--dock-month);font-weight:500;line-height:1.1;white-space:nowrap;color:var(--muted)}
+/* The one accent the island carries besides the mark: a small dot that grows
+   into a short bar on hover/focus, so the state is felt, not shouted. */
+.dock-indicator{flex:none;align-self:center;width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.9;transition:width .16s ease,border-radius .16s ease}
+.dock-orb:hover .dock-indicator,.dock-orb:focus-visible .dock-indicator{width:9px;border-radius:3px}
+.dock-badge{position:absolute;top:-3px;inset-inline-start:0;min-width:var(--dock-badge);height:var(--dock-badge);padding:0 4px;border-radius:999px;background:var(--red);color:var(--on-red);font-size:calc(var(--dock-badge)*.62);font-weight:700;display:grid;place-items:center;border:2px solid var(--card);box-shadow:0 1px 3px rgba(0,0,0,.24)}
 
 /* ---------- Shared controls ---------- */
 /* One icon language: 24x24 symbols, 1.8 stroke, no fill and currentColor, so a
@@ -1205,6 +1237,9 @@ body.reduced-motion *:active{transform:none!important}
   :focus-visible{outline:3px solid Highlight;outline-offset:2px;box-shadow:none!important}
   input[type="checkbox"]:focus-visible{outline:2px solid Highlight;outline-offset:2px;box-shadow:none!important}
   button,input,select,textarea{border-color:ButtonText}
+  /* The island's depth is a shadow, which forced colours drop: keep its
+     capsule outline visible with a system border instead. */
+  .dock-orb{outline:2px solid ButtonText;outline-offset:-2px}
   .day.selected,.tab.active,.mini-day.selected,.week-head .col-head.selected,.day-head .col-head.selected{outline:2px solid Highlight;outline-offset:2px}
   .day.today .num,.week-head .col-head.today .dnum,.day-head .col-head.today .dnum,.mini-day.today{background:Highlight;color:HighlightText}
   input[type="checkbox"]{background-color:ButtonFace;border-color:ButtonText}
@@ -1267,10 +1302,11 @@ body[data-capture-open="true"] .popup>:not(#capturePanel){visibility:hidden}
 .attachment-chip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}
 .attachment-chip-kind{color:var(--accent);font-size:var(--fs-9)}
 
-/* ---------- Focus session (P5-05) ---------- */
-/* The dock ring is drawn with a shadow so the orb keeps its declared size. */
-body[data-focus="running"] .dock-orb{box-shadow:0 0 0 3px var(--gold),0 12px 30px var(--accent-glow),inset 0 1px 0 rgba(255,255,255,.4)}
-body[data-focus="paused"] .dock-orb{box-shadow:0 0 0 3px var(--orange),0 12px 30px var(--accent-glow),inset 0 1px 0 rgba(255,255,255,.4)}
+/* Focus session (P5-05) */
+/* The dock ring is drawn with a shadow so the island keeps its declared size;
+   the island's own depth is kept after the ring so it never flattens. */
+body[data-focus="running"] .dock-orb{box-shadow:0 0 0 3px var(--gold),var(--island-shadow),inset 0 0 0 var(--island-ring,1px) var(--island-line)}
+body[data-focus="paused"] .dock-orb{box-shadow:0 0 0 3px var(--orange),var(--island-shadow),inset 0 0 0 var(--island-ring,1px) var(--island-line)}
 .focus-view{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow:auto;padding-inline-end:4px;scrollbar-gutter:stable}
 .focus-head{display:flex;flex-direction:column;gap:2px}
 .focus-title{margin:0;font-size:var(--fs-15);font-weight:600}

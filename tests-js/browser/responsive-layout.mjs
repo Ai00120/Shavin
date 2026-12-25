@@ -343,7 +343,7 @@ await page.evaluate(() => window.ShavinApp.applyWindowState({ fullscreen: false,
 
 // ---------- 7. A notice raised in dock mode waits for a readable surface ----------
 await setPrefs({ notificationsEnabled: false });
-await setMode('dock', { width: 88, height: 88 });
+await setMode('dock', { width: 148, height: 72 });
 const dockNotice = await page.evaluate(async () => {
   const app = window.ShavinApp;
   // A real error path: an empty capture reports "nothing to save".
@@ -369,7 +369,7 @@ const dockNotice = await page.evaluate(async () => {
     trayHidden: document.getElementById('reminderTray').classList.contains('hidden')
   };
 });
-assert.equal(dockNotice.toastText, '', 'the toast is not painted inside the 88 DIP dock');
+assert.equal(dockNotice.toastText, '', 'the toast is not painted inside the edge island');
 assert.equal(dockNotice.toastHidden, true);
 assert.equal(dockNotice.delivered, true, 'the reminder is still delivered');
 assert.equal(dockNotice.cards, 0, 'the reminder card is not clipped to the orb');

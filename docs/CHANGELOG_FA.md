@@ -145,8 +145,18 @@
   لغو می‌کند. نسخه‌ی مرورگری جعبه‌ی `#dockView` را با همان سیاست Snap/Clamp
   خودش حرکت می‌دهد (`js/ui/panel-drag.js`) و دیگر Orb ثابت نمی‌ماند
   (`docs/DOCK_DRAG_FA.md`).
-- **پوشش تست این دور:** `node --test tests-js/*.test.js` (۱۰۱۱ موفق، ۱ اسکیپ)،
-  `npm run check` (۱۳۰ فایل)، `dotnet test` (۳۹۲ موفق) و
+- **جزیره‌ی لبه‌ای Dock (UI-08):** مربع شناور با یک کپسول چسبیده به لبه‌ی
+  مانیتور جایگزین شد؛ پنجره‌ی بومی حالا عرض و ارتفاع جدا دارد
+  (۱۲۶×۶۶ / ۱۴۸×۷۲ / ۱۶۴×۸۰ DIP) و جزیره‌ی رنگ‌شده ۸px کوچک‌تر است تا قاب
+  شفاف ۴px برای عمق بماند. نشان Shavin روی یک سکه‌ی اکسنت، یک نقطه‌ی نشانگر
+  که با Hover به میله تبدیل می‌شود، سطح `--card` با sheen/خط مویی/سایه‌ی تنگ
+  در هر سه تم و تایپوگرافی ساعت > روز > ماه (۱۵/۱۷/۱۹px) اضافه شد. اکسنت
+  کاربر فقط نشان و نشانگر را رنگ می‌کند؛ سطح جزیره خنثی می‌ماند. رفتار Drag،
+  Snap، Undock، Hover-open/close، کلیک، بج، Popup و کلیدهای دسترس‌پذیری
+  دست‌نخورده‌اند و Geometry در Core با عرض/ارتفاع کپسول کار می‌کند
+  (`docs/EDGE_ISLAND_DOCK_FA.md`).
+- **پوشش تست این دور:** `node --test tests-js/*.test.js` (۱۰۶۲ موفق، ۱ اسکیپ)،
+  `npm run check` (۱۳۳ فایل)، `dotnet test` (۴۵۱ موفق) و
   `node scripts/run-browser-suites.mjs`؛ سوئیت‌های تازه‌ی
   `checkbox-visibility`، `day-readability`، `high-contrast`، `icon-targets`،
   `layout-polish`، `panel-drag`، `settings-close`، `settings-labels`،
