@@ -65,7 +65,7 @@ export function openEncryptedBackupCreate(state, { reopen } = {}) {
     h('div', { class: 'form-grid' }, [
       formRow(t('encryptedBackupPassword'), password, { full: true, hint: t('encryptedBackupPasswordHint') }),
       formRow(t('encryptedBackupConfirm'), confirmation, { full: true }),
-      h('div', { class: 'form-row full' }, [
+      h('div', { class: 'form-row span-full' }, [
         h('label', { class: 'check-row' }, [
           acknowledge,
           h('span', {}, t('encryptedBackupAcknowledge'))

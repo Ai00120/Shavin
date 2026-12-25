@@ -63,14 +63,20 @@ export function openSettings(state) {
     h('button', { type: 'button', class: prefs.uiLocale === 'en' ? 'on' : '', onclick: () => { state.setLocale('en'); rerender(); } }, 'English')
   ]);
 
-  const themeButtons = h('div', { class: 'segmented' }, ['dark', 'light', 'high-contrast'].map((theme) => h('button', {
-    type: 'button', class: prefs.theme === theme ? 'on' : '',
+  const themeLabel = (theme) => (theme === 'dark' ? t('dark') : theme === 'light' ? t('light') : 'High contrast');
+  const themeButtons = h('div', { class: 'segmented theme-choices' }, ['dark', 'light', 'high-contrast'].map((theme) => h('button', {
+    type: 'button', class: `theme-choice${prefs.theme === theme ? ' on' : ''}`,
+    dataset: { themeChoice: theme },
+    title: themeLabel(theme),
     onclick: (event) => {
       apply({ theme });
       for (const btn of themeButtons.children) btn.classList.remove('on');
       event.currentTarget.classList.add('on');
     }
-  }, theme === 'dark' ? t('dark') : theme === 'light' ? t('light') : 'High contrast')));
+  }, [
+    h('span', { class: 'theme-swatch', 'aria-hidden': 'true' }),
+    themeLabel(theme)
+  ])));
 
   const secondaryBox = h('div', { class: 'segmented', id: 'secondaryCalendarControl' });
   // The dialog is not re-rendered after a toggle, so every handler reads the
