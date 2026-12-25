@@ -308,6 +308,10 @@ export class ShavinApp {
     this.applyPin(this.prefs.popupPinSticky ? 'sticky' : 'none');
     this.applyFocusRecovery();
     this.refresh();
+    // The note fields are measured in the app font. A webfont that arrives
+    // after the first paint would otherwise keep the pre-font height and clip
+    // the last line of a wrapped note.
+    if (document.fonts?.ready) void document.fonts.ready.then(() => this.fitNoteFields());
     // The first paint is done; a later theme change may animate.
     this._themeMotionReady = true;
     this.startClock();
@@ -4355,8 +4359,8 @@ export class ShavinApp {
       }, [
         h('i', { class: 'swatch', 'aria-hidden': 'true', style: { background: item.event.color || this.categoryColor(item.event.category) } }),
         h('span', { class: 'label' }, [
-          h('strong', {}, item.event.title),
-          h('span', { class: 'time' }, ` ${item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)}`)
+          h('span', { class: 'time' }, item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)),
+          h('strong', {}, item.event.title)
         ])
       ]),
       h('div', { class: 'event-actions' }, [
