@@ -17,9 +17,11 @@ internal static class WindowEffects
     private const int DwmwaSystemBackdropType = 38;
 
     private const int DwmsbtAuto = 0;
+    private const int DwmsbtNone = 1;
     private const int DwmsbtMainWindow = 2;
     private const int DwmsbtTransientWindow = 3;
 
+    private const int AccentDisabled = 0;
     private const int AccentEnableAcrylicBlurBehind = 4;
 
     [DllImport("dwmapi.dll")]
@@ -65,7 +67,7 @@ internal static class WindowEffects
         }
     }
 
-    public static void Apply(Window window, bool dark)
+    public static void Apply(Window window, bool dark, bool opaque = false)
     {
         try
         {
@@ -78,10 +80,13 @@ internal static class WindowEffects
             var corner = 2; // DWMWCP_ROUND
             DwmSetWindowAttribute(handle, DwmwaWindowCornerPreference, ref corner, sizeof(int));
 
-            var backdrop = DwmsbtTransientWindow;
+            // A solid surface asks for no system backdrop either: the acrylic
+            // material is drawn by DWM and would survive the accent opt-out.
+            var backdrop = opaque ? DwmsbtNone : DwmsbtTransientWindow;
             DwmSetWindowAttribute(handle, DwmwaSystemBackdropType, ref backdrop, sizeof(int));
 
-            TryEnableAcrylic(handle, dark);
+            if (opaque) SetAccent(handle, AccentDisabled, dark);
+            else TryEnableAcrylic(handle, dark);
         }
         catch
         {
@@ -89,39 +94,97 @@ internal static class WindowEffects
         }
     }
 
+    /// <summary>
+    /// Rebuilds the composition surface for a new window box. The blur behind
+    /// is cached per window rectangle, so a dock -> popup -> dock round trip
+    /// can leave the previous (larger) blur rectangle on the desktop when the
+    /// window shrinks. Re-applying the policy after the resize, and dropping it
+    /// first for an opaque surface, retires that cached surface.
+    /// </summary>
+    public static void RefreshSurface(Window window, bool dark, bool opaque)
+    {
+        try
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            if (handle == IntPtr.Zero) return;
+
+            var darkValue = dark ? 1 : 0;
+            DwmSetWindowAttribute(handle, DwmwaUseImmersiveDarkMode, ref darkValue, sizeof(int));
+            if (opaque)
+            {
+                SetAccent(handle, AccentDisabled, dark);
+                return;
+            }
+
+            var backdrop = opaque ? DwmsbtNone : DwmsbtTransientWindow;
+            DwmSetWindowAttribute(handle, DwmwaSystemBackdropType, ref backdrop, sizeof(int));
+            TryEnableAcrylic(handle, dark);
+        }
+        catch
+        {
+            // A surface switch still completes without the optional effect.
+        }
+    }
+
+    /// <summary>
+    /// Turns the blur behind off for the duration of a surface resize, so the
+    /// window cannot paint a rectangle of the previous box while it moves.
+    /// <see cref="RefreshSurface"/> restores it for the new box.
+    /// </summary>
+    public static void SuspendBackdrop(Window window)
+    {
+        try
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            if (handle == IntPtr.Zero) return;
+            var backdrop = DwmsbtNone;
+            DwmSetWindowAttribute(handle, DwmwaSystemBackdropType, ref backdrop, sizeof(int));
+            SetAccent(handle, AccentDisabled, dark: true);
+        }
+        catch
+        {
+            // Optional polish only.
+        }
+    }
+
     private static void TryEnableAcrylic(IntPtr handle, bool dark)
     {
         try
         {
-            var policy = new AccentPolicy
-            {
-                AccentState = AccentEnableAcrylicBlurBehind,
-                AccentFlags = 2,
-                GradientColor = dark ? unchecked((int)0xCC0A1020) : unchecked((int)0xCCF2F6FF),
-                AnimationId = 0
-            };
-
-            var size = Marshal.SizeOf<AccentPolicy>();
-            var pointer = Marshal.AllocHGlobal(size);
-            try
-            {
-                Marshal.StructureToPtr(policy, pointer, false);
-                var data = new WindowCompositionAttributeData
-                {
-                    Attribute = 19, // WCA_ACCENT_POLICY
-                    Data = pointer,
-                    SizeOfData = size
-                };
-                SetWindowCompositionAttribute(handle, ref data);
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(pointer);
-            }
+            SetAccent(handle, AccentEnableAcrylicBlurBehind, dark);
         }
         catch
         {
             // Ignore on builds without the composition API.
+        }
+    }
+
+    private static void SetAccent(IntPtr handle, int state, bool dark)
+    {
+        var policy = new AccentPolicy
+        {
+            AccentState = state,
+            AccentFlags = state == AccentDisabled ? 0 : 2,
+            GradientColor = state == AccentDisabled ? 0 : dark ? unchecked((int)0xCC0A1020) : unchecked((int)0xCCF2F6FF),
+            AnimationId = 0
+        };
+
+        var size = Marshal.SizeOf<AccentPolicy>();
+        var pointer = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.StructureToPtr(policy, pointer, false);
+            var data = new WindowCompositionAttributeData
+            {
+                Attribute = 19, // WCA_ACCENT_POLICY
+                Data = pointer,
+                SizeOfData = size
+            };
+            SetWindowCompositionAttribute(handle, ref data);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(pointer);
         }
     }
 }

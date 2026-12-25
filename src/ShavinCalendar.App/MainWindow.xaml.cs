@@ -95,6 +95,16 @@ public partial class MainWindow : Window
     private TaskCompletionSource<bool>? _shutdownCompletion;
     private bool _effectsApplied;
     private bool _themeDark = true;
+    // High contrast owns a solid window and asks for no entrance fade; the UI
+    // reports both flags so the native shell never animates what the user (or
+    // Windows) asked to keep still.
+    private bool _highContrast;
+    private bool _reducedMotion;
+    // The native shape currently applied. A dock/popup round trip changes it,
+    // and that is when the composition surface (blur/shadow) has to be rebuilt.
+    private WindowRegionPlan _surfacePlan;
+    private bool _hasSurfacePlan;
+    private bool _backdropSuspended;
     private DateTimeOffset _lastSaveAt = DateTimeOffset.MinValue;
     private string? _lastNotificationDate;
     // The exact record the last notification was about, so a click opens it
@@ -1581,9 +1591,18 @@ public partial class MainWindow : Window
                     await RespondAsync(requestId, new { ok = true, enabled = StartupRegistration.IsEnabled() });
                     break;
                 case "theme":
-                    _themeDark = !IsLightThemeName(GetString(message.Root, "theme"));
-                    WindowEffects.Apply(this, _themeDark);
+                    var theme = GetString(message.Root, "theme");
+                    // IsLightThemeName knows every light identity (Warm Paper and
+                    // Nordic); high contrast owns its own opaque surface.
+                    _themeDark = !IsLightThemeName(theme);
+                    _highContrast = string.Equals(theme, "high-contrast", StringComparison.OrdinalIgnoreCase);
+                    WindowEffects.Apply(this, _themeDark, OpaqueSurface);
                     WindowEffects.SetSquareCorners(this, _mode == "full");
+                    break;
+                case "motion":
+                    // Reduced motion and high contrast skip the native entrance
+                    // fade; the page owns the same rule for its own transitions.
+                    _reducedMotion = GetBool(message.Root, "reduced");
                     break;
                 case "dockSize":
                     ApplyDockSize(GetString(message.Root, "size"));
@@ -2586,6 +2605,23 @@ public partial class MainWindow : Window
         var trackHoverCrossing = next == "popup" && !activate &&
             string.Equals(source, "hover", StringComparison.Ordinal) &&
             previousMode == "dock" && IsVisible && TryReadWindowPixels(out hoverDockRect);
+        // A real surface switch is a new box. Drop the previous rounded region
+        // and the blur cached for it before the resize, so the frame between the
+        // move and the new shape cannot paint the popup as a rectangle at the
+        // dock (the reported desktop residue). ApplyWindowRegion rebuilds both
+        // after the layout pass. A same-mode re-placement (tray activation, a
+        // display change, a popup size change) keeps its effect: the page has no
+        // transparent guard then, so suspending would blink the blur.
+        var surfaceSwitch = !string.Equals(previousMode, next, StringComparison.Ordinal);
+        if (surfaceSwitch)
+        {
+            if (IsLoaded)
+            {
+                WindowEffects.SuspendBackdrop(this);
+                _backdropSuspended = true;
+            }
+            ClearWindowRegion();
+        }
         ApplyPlacement(placement);
         if (keepMaximized && !keepMinimized) WindowState = WindowState.Maximized;
         _settingWindowState = false;
@@ -2618,7 +2654,8 @@ public partial class MainWindow : Window
         if (!_effectsApplied)
         {
             _effectsApplied = true;
-            WindowEffects.Apply(this, _themeDark);
+            WindowEffects.Apply(this, _themeDark, OpaqueSurface);
+            _backdropSuspended = false;
         }
         WindowEffects.SetSquareCorners(this, next == "full");
         // The system-menu bits are what make Alt+Space, the taskbar menu and the
@@ -3144,6 +3181,11 @@ public partial class MainWindow : Window
         _dockWidth = nextWidth;
         _dockHeight = nextHeight;
         if (_mode != "dock" || !IsLoaded) return;
+        // The capsule changes box, so the previous region and the blur are
+        // retired the same way a dock/popup switch retires them.
+        WindowEffects.SuspendBackdrop(this);
+        _backdropSuspended = true;
+        ClearWindowRegion();
         Width = _dockWidth;
         Height = _dockHeight;
         UpdateLayout();
@@ -3168,7 +3210,11 @@ public partial class MainWindow : Window
 
     private void AnimateIn(string mode)
     {
-        if (mode == "dock")
+        // Dock expansion is immediate on purpose (an entrance fade on the orb
+        // is the dock "appearing" every time the popup closes). Reduced motion,
+        // Windows' own animation setting and high contrast also keep the change
+        // instant; the window is already at its final box and opacity.
+        if (mode == "dock" || AnimationsReduced)
         {
             BeginAnimation(OpacityProperty, null);
             Opacity = EffectiveOpacity;
@@ -3178,6 +3224,32 @@ public partial class MainWindow : Window
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
         });
+    }
+
+    private bool AnimationsReduced
+    {
+        get
+        {
+            if (_reducedMotion) return true;
+            try
+            {
+                return SystemParameters.HighContrast || !SystemParameters.ClientAreaAnimation;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
+    private bool OpaqueSurface
+    {
+        get
+        {
+            if (_highContrast) return true;
+            try { return SystemParameters.HighContrast; }
+            catch { return false; }
+        }
     }
 
     private IReadOnlyList<MonitorWorkArea> GetMonitors() => MonitorMap.WorkAreas(WindowDpiScale());
@@ -3232,33 +3304,75 @@ public partial class MainWindow : Window
             var handle = new WindowInteropHelper(this).Handle;
             if (handle == IntPtr.Zero) return;
 
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var plan = WindowSurface.Plan(
+                _mode,
+                _fullscreen,
+                WindowState == WindowState.Maximized,
+                ActualWidth,
+                ActualHeight,
+                Width,
+                Height,
+                dpi.DpiScaleX,
+                dpi.DpiScaleY,
+                _dockHeight);
+
             // A full desktop surface is square and owns the monitor edges; the
             // rounded region is only for the dock orb and the popup card. A
             // maximized window must also drop the previous region, otherwise the
             // maximized corners would be clipped.
-            if (_fullscreen || WindowState == WindowState.Maximized || _mode == "full")
+            if (plan.Square)
             {
                 NativeMethods.SetWindowRgn(handle, IntPtr.Zero, true);
-                return;
             }
-
-            var dpi = VisualTreeHelper.GetDpi(this);
-            var logicalWidth = ActualWidth > 0 ? ActualWidth : Width;
-            var logicalHeight = ActualHeight > 0 ? ActualHeight : Height;
-            var width = (int)Math.Max(1, Math.Round(logicalWidth * dpi.DpiScaleX));
-            var height = (int)Math.Max(1, Math.Round(logicalHeight * dpi.DpiScaleY));
-            // The dock island is a capsule, so its region uses the full window
-            // height as the corner diameter (a pill); the popup keeps the shared
-            // 44 DIP card radius.
-            var radius = _mode == "dock"
-                ? height
-                : (int)Math.Max(1, Math.Round(44 * dpi.DpiScaleX));
-            var region = NativeMethods.CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
-            NativeMethods.SetWindowRgn(handle, region, true);
+            else
+            {
+                var region = NativeMethods.CreateRoundRectRgn(
+                    0, 0, plan.WidthPx + 1, plan.HeightPx + 1, plan.RadiusPx, plan.RadiusPx);
+                NativeMethods.SetWindowRgn(handle, region, true);
+            }
+            RefreshCompositionSurface(handle, plan);
         }
         catch (Exception error)
         {
             AppLog.Exception("ApplyWindowRegion", error);
+        }
+    }
+
+    // The window is one composition surface that changes box between the dock
+    // and the popup. A shape from the previous box (and the blur DWM cached for
+    // it) must not survive the switch: re-apply the effect for the new box,
+    // force the window manager to recalculate the frame and flush composition
+    // before the page is revealed. A same-shape call is a no-op, so a live
+    // resize never pays for this.
+    private void RefreshCompositionSurface(IntPtr handle, WindowRegionPlan plan)
+    {
+        var changed = !_hasSurfacePlan || !string.Equals(_surfacePlan.Signature, plan.Signature, StringComparison.Ordinal);
+        _surfacePlan = plan;
+        _hasSurfacePlan = true;
+        if (_backdropSuspended) changed = true;
+        if (!changed) return;
+        // The very first paint applies the full effect set in SetMode; there is
+        // no previous surface to retire yet.
+        if (!_effectsApplied) return;
+
+        _backdropSuspended = false;
+        WindowEffects.RefreshSurface(this, _themeDark, OpaqueSurface);
+        NativeMethods.ForceFrameRefresh(handle);
+        NativeMethods.DwmFlushComposition();
+        AppLog.Info($"Surface shape applied. Region={plan.Signature}");
+    }
+
+    private void ClearWindowRegion()
+    {
+        try
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            if (handle != IntPtr.Zero) NativeMethods.SetWindowRgn(handle, IntPtr.Zero, false);
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("ClearWindowRegion", error);
         }
     }
 
@@ -3657,13 +3771,45 @@ public partial class MainWindow : Window
         private static extern bool GetWindowRect(IntPtr hWnd, out WindowRect rect);
 
         private const uint SwpNoSize = 0x0001;
+        private const uint SwpNoMove = 0x0002;
         private const uint SwpNoZOrder = 0x0004;
         private const uint SwpNoActivate = 0x0010;
+        private const uint SwpFrameChanged = 0x0020;
 
         [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
         [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
         private static extern bool SetWindowPos(
             IntPtr hWnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        private static extern int DwmFlush();
+
+        // Makes the window manager recalculate the frame/shape after
+        // SetWindowRgn. The size, position and z-order are untouched, so this
+        // never raises or moves the window.
+        internal static bool ForceFrameRefresh(IntPtr hWnd)
+        {
+            if (hWnd == IntPtr.Zero) return false;
+            try
+            {
+                return SetWindowPos(hWnd, IntPtr.Zero, 0, 0, 0, 0,
+                    SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        // Waits for the desktop compositor to present the new frame. It is a
+        // synchronisation point, not a delay: it returns as soon as the frame
+        // being composed is on screen, so a stale surface cannot be shown to
+        // the user before the page paints the next one.
+        internal static void DwmFlushComposition()
+        {
+            try { DwmFlush(); }
+            catch { }
+        }
 
         // Device pixels, not DIPs: this is the canonical dock coordinate.
         internal static bool TryGetWindowRect(IntPtr hWnd, out WindowRect rect)

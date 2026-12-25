@@ -102,7 +102,7 @@ test('the mocked host drives fullscreen, maximize and minimize state into the pa
   const modes = [];
   bridge.on((type, payload) => {
     if (type === 'window-state') states.push(payload);
-    if (type === 'mode') modes.push(payload);
+    if (type === 'host-mode') modes.push(payload);
   });
 
   assert.equal(bridge.isHost, true);

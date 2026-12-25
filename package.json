@@ -62,6 +62,7 @@
     "test:browser:dayreadability": "node tests-js/browser/day-readability.mjs",
     "test:browser:uipolish": "node tests-js/browser/ui-polish.mjs",
     "test:browser:windowstate": "node tests-js/browser/window-state.mjs",
+    "test:browser:motion": "node tests-js/browser/motion.mjs",
     "test:browser:contrast": "node tests-js/browser/high-contrast.mjs",
     "release:gate": "node scripts/release-gate.mjs"
   },

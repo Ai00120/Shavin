@@ -9,6 +9,7 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
 const mainWindow = read('src/ShavinCalendar.App/MainWindow.xaml.cs');
+const windowSurface = read('src/ShavinCalendar.Core/WindowSurface.cs');
 const appJs = read('src/ShavinCalendar.App/Web/js/ui/app.js');
 const styleCss = read('src/ShavinCalendar.App/Web/style.css');
 
@@ -53,7 +54,11 @@ test('a live resize of a full or fullscreen window does not reapply a window reg
 });
 
 test('the popup region radius follows the monitor scale', () => {
-  assert.match(mainWindow, /: \(int\)Math\.Max\(1, Math\.Round\(44 \* dpi\.DpiScaleX\)\);/);
+  // The shape lives in Core so it is testable off Windows; the host applies it.
+  assert.match(windowSurface, /PopupCornerRadiusDip = 44;/);
+  assert.match(windowSurface, /: \(int\)Math\.Max\(1, Math\.Round\(PopupCornerRadiusDip \* scaleX\)\);/);
+  assert.match(mainWindow, /var plan = WindowSurface\.Plan\(/);
+  assert.match(mainWindow, /CreateRoundRectRgn\(\s*0, 0, plan\.WidthPx \+ 1, plan\.HeightPx \+ 1, plan\.RadiusPx, plan\.RadiusPx\)/);
 });
 
 test('the closing path flushes pending placement and stops both debounced timers', () => {

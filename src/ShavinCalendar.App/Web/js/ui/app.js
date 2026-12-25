@@ -120,6 +120,13 @@ import { createReminderTray } from './reminder-actions.js';
 // cut off mid-interpolation.
 const THEME_SWITCH_MS = 180;
 const THEME_SWITCH_CLEAR_MS = THEME_SWITCH_MS + 60;
+// View changes inside the full surface share one short entrance animation
+// (mirrored in style.css). It is skippable state, never a data change.
+const VIEW_TRANSITION_MS = 140;
+// A surface request resizes the one native window. The page stays unpainted
+// until the host confirms the new box; this bounds the wait if that message is
+// lost, so a missing message can never leave the app blank for good.
+const SURFACE_SWITCH_TIMEOUT_MS = 400;
 
 export class ShavinApp {
   constructor(data) {
@@ -275,6 +282,11 @@ export class ShavinApp {
     this._appliedTheme = null;
     this._themeMotionReady = false;
     this._themeSwitchTimer = null;
+    // The mode the page asked the host for, while the native box is still the
+    // previous one. Only a host confirmation clears it.
+    this._surfaceSwitchTarget = null;
+    this._surfaceSwitchTimer = null;
+    this._viewMotionTimer = null;
   }
 
   async init() {
@@ -283,6 +295,12 @@ export class ShavinApp {
     this.applyDocumentPreferences();
     this.bindEvents();
     bridge.on((type, payload) => this.onBridgeEvent(type, payload));
+    // The OS reduced-motion preference can change while the app runs; the
+    // native fade has to follow it, not only the stored preference.
+    const motionQuery = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+    if (motionQuery?.addEventListener) motionQuery.addEventListener('change', () => this.syncMotionToHost());
     let initial;
     try {
       initial = await bridge.initialData;
@@ -482,6 +500,75 @@ export class ShavinApp {
     document.documentElement.classList.remove('theme-switching');
   }
 
+  // ---------- surface transitions ----------
+  // The dock, the popup and the full surface are three trees of one native
+  // window. A mode change moves and resizes that window, so the page must not
+  // paint the previous surface in the new box: for the hop it takes the host to
+  // resize, a full-height popup in the 88 DIP dock box is an opaque rectangle
+  // on the desktop (the reported residue). The app stays transparent until the
+  // host confirms the new mode; the browser fallback has no native box, so it
+  // switches immediately. A same-mode request is not a resize and is not hidden.
+  beginSurfaceSwitch(target) {
+    if (!bridge.isHost || this._mode === target) return false;
+    this._surfaceSwitchTarget = target;
+    document.body.classList.add('surface-switching');
+    if (this._surfaceSwitchTimer) clearTimeout(this._surfaceSwitchTimer);
+    this._surfaceSwitchTimer = setTimeout(() => {
+      this._surfaceSwitchTimer = null;
+      this.endSurfaceSwitch(target);
+    }, SURFACE_SWITCH_TIMEOUT_MS);
+    return true;
+  }
+
+  endSurfaceSwitch(mode) {
+    if (this._surfaceSwitchTarget === null) return false;
+    if (mode && mode !== this._surfaceSwitchTarget) return false;
+    this._surfaceSwitchTarget = null;
+    if (this._surfaceSwitchTimer) {
+      clearTimeout(this._surfaceSwitchTimer);
+      this._surfaceSwitchTimer = null;
+    }
+    document.body.classList.remove('surface-switching');
+    // The surface finished its entrance animation while it was hidden; replay
+    // it now so the reveal is the short fade the user expects.
+    const el = mode === 'popup' ? byId('popupView') : mode === 'full' ? byId('fullView') : null;
+    if (el && !el.classList.contains('hidden')) this.restartSurfaceMotion(el);
+    return true;
+  }
+
+  restartSurfaceMotion(el) {
+    if (this.prefs.reducedMotion) return;
+    el.style.animation = 'none';
+    void el.offsetWidth;
+    el.style.animation = '';
+  }
+
+  // ---------- view transitions ----------
+  // Switching a view inside the full surface is the only place the panel and
+  // the calendar stage are rebuilt wholesale. One short opacity/translate
+  // entrance marks it without a layout animation; reduced motion and high
+  // contrast keep the swap instant.
+  viewMotionAnimated() {
+    if (this.prefs.reducedMotion) return false;
+    if ((document.body.dataset.theme || '') === 'high-contrast') return false;
+    return !(typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  beginViewTransition() {
+    if (!this.viewMotionAnimated()) return false;
+    const surfaces = [byId('calendarStage'), byId('dayPanel')].filter(Boolean);
+    for (const el of surfaces) el.classList.remove('view-enter');
+    void surfaces[0]?.offsetWidth;
+    for (const el of surfaces) el.classList.add('view-enter');
+    if (this._viewMotionTimer) clearTimeout(this._viewMotionTimer);
+    this._viewMotionTimer = setTimeout(() => {
+      this._viewMotionTimer = null;
+      for (const el of surfaces) el.classList.remove('view-enter');
+    }, VIEW_TRANSITION_MS + 40);
+    return true;
+  }
+
   // Appearance (P7-01).  The accent keeps its contrast floor, the font, text
   // size and density are attribute switches on the CSS token layer, and the
   // popup size plus window opacity are host-owned native effects.  High
@@ -500,6 +587,16 @@ export class ShavinApp {
     document.documentElement.dataset.density = this.prefs.density || 'comfortable';
     bridge.popupSize(this.prefs.popupSize || 'medium');
     bridge.opacity(theme === 'high-contrast' ? 100 : this.prefs.windowOpacity);
+    this.syncMotionToHost(theme);
+  }
+
+  // The native entrance fade obeys the same rule as the page's transitions.
+  // Windows' own reduced-motion setting is read host-side; the stored
+  // preference, the OS query and high contrast are decided here.
+  syncMotionToHost(theme = this.prefs.theme || 'dark') {
+    const osReduced = typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    bridge.motion(Boolean(this.prefs.reducedMotion) || osReduced || theme === 'high-contrast');
   }
 
   localize(value) {
@@ -617,8 +714,12 @@ export class ShavinApp {
 
   setView(mode) {
     if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus', 'review', 'reports', 'trades', 'search'].includes(mode)) return;
+    const changed = this.viewMode !== mode;
     this.viewMode = mode;
     if (mode === 'week' || mode === 'day') this.syncViewToSelection();
+    // A real view change gets the short entrance; re-rendering the same view
+    // (a selection, a save) must not replay it.
+    if (changed) this.beginViewTransition();
     this.refresh();
   }
 
@@ -915,8 +1016,18 @@ export class ShavinApp {
     } else if (type === 'mode') {
       this._hoverOpen.cancel();
       this.render(payload);
+    } else if (type === 'host-mode') {
+      // The native box is now the one this mode belongs to. Paint it and drop
+      // the transparent guard, so the previous surface was never visible at
+      // the new size.
+      this._hoverOpen.cancel();
+      this.render(payload);
+      this.endSurfaceSwitch(payload);
     } else if (type === 'window-state') {
+      const previous = this._mode;
       this.applyWindowState(payload);
+      if (this._mode !== previous) this.paintActiveSurface();
+      this.endSurfaceSwitch(payload?.mode);
     } else if (type === 'dock-drag-end') {
       // A native move can swallow the pointerup, so the host is the authority
       // on when the gesture is over (and whether the window actually moved).
@@ -1784,7 +1895,25 @@ export class ShavinApp {
   openPopup({ source = 'user', activate = true } = {}) {
     this._lastOpenSource = source;
     this._hoverOpen.cancel();
+    this.beginSurfaceSwitch('popup');
     bridge.mode('popup', { activate, source });
+  }
+
+  // The popup and the full surface are the same native window at another box.
+  // The page requests the mode through this one place so the transparent
+  // surface guard is applied before the host resizes.
+  openFull() {
+    this.beginSurfaceSwitch('full');
+    bridge.mode('full');
+  }
+
+  // Returning to the dock shrinks the one window. The page paints the dock
+  // first and asks the host to close after that, so the popup/full surface is
+  // never painted in the dock-sized box.
+  closeToDock() {
+    this.beginSurfaceSwitch('dock');
+    this.applyMode('dock');
+    bridge.close();
   }
 
   // One pointer position feeds both the click/drag threshold and the portable
@@ -2023,16 +2152,14 @@ export class ShavinApp {
     // after the pointer leaves the orb; otherwise the popup could reopen in a
     // loop right after closing (R-08).
     this._hoverReopenBlocked = true;
-    bridge.close();
-    this.closePopupSession();
+    this.closeToDock();
   }
 
   // Escape, the close button and an explicit dismissal all end the session,
   // including a temporary pin.
   dismissPopup() {
     this._hoverReopenBlocked = false;
-    bridge.close();
-    this.closePopupSession();
+    this.closeToDock();
   }
 
   setContextMenuOpen(open) {
@@ -2249,7 +2376,7 @@ export class ShavinApp {
 
   openNowNext() {
     this.setView('nownext');
-    bridge.mode('full');
+    this.openFull();
   }
 
   // ---------- inbox (P4-01) ----------
@@ -2567,7 +2694,7 @@ export class ShavinApp {
 
   openFocus() {
     this.setView('focus');
-    bridge.mode('full');
+    this.openFull();
   }
 
   deleteInboxItem(id) {
@@ -4958,7 +5085,7 @@ export class ShavinApp {
     click('popupFocus', () => this.openFocus());
     click('popupPrev', () => this.navigate(-1));
     click('popupNext', () => this.navigate(1));
-    click('popupFull', () => bridge.mode('full'));
+    click('popupFull', () => this.openFull());
     click('popupAdd', () => this.addEvent());
     click('popupSettings', () => openSettings(this));
     click('popupCapture', () => this.openQuickCapture());
@@ -4984,7 +5111,7 @@ export class ShavinApp {
       });
     }
     click('popupClearNote', () => { byId('popupNote').value = ''; fitTextarea(byId('popupNote')); this.setNote(this.selectedISO, ''); this.renderPopupSummaryOnly(); });
-    click('fullClose', () => bridge.close());
+    click('fullClose', () => this.closeToDock());
     click('fullPopup', () => this.openPopup());
     click('fullFullscreen', () => bridge.fullscreen(!this._fullscreen));
     click('fullMaximize', () => bridge.maximize(!this._maximized));
@@ -5080,7 +5207,7 @@ export class ShavinApp {
       if (event.key === 'F11') {
         event.preventDefault();
         if (this._mode === 'full') bridge.fullscreen(!this._fullscreen);
-        else bridge.mode('full');
+        else this.openFull();
         return;
       }
       if (event.key === 'Escape') {
@@ -5098,8 +5225,8 @@ export class ShavinApp {
       else if (event.key === 'ArrowLeft') this.navigate(this.locale === 'fa' ? 1 : -1);
       else if (event.key.toLowerCase() === 't') this.today();
       else if (event.key.toLowerCase() === 'n') this.addEvent();
-      else if (event.key.toLowerCase() === 'f') bridge.mode('full');
-      else if (event.key.toLowerCase() === 'p') bridge.mode('popup');
+      else if (event.key.toLowerCase() === 'f') this.openFull();
+      else if (event.key.toLowerCase() === 'p') this.openPopup();
       else if (event.key === 'PageUp') this.navigate(-1);
       else if (event.key === 'PageDown') this.navigate(1);
       else if (event.key === 'ArrowDown') this.select(addDaysToISO(this.selectedISO, 7));
