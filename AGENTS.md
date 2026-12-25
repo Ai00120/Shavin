@@ -1137,6 +1137,39 @@ python3 scripts/make_manifest.py --final
   and LTR; screenshots live in `docs/screenshots/ui-polish/`. Real
   WPF/WebView2 rendering is NOT RUN.
 
+- Visual acceptance (VISUAL-QA-01) has two layers and one evidence set.
+  `tests-js/visual-redesign.test.js` is the fast layer: every theme block must
+  redeclare the whole surface token set, Ember Dusk (`--bg` `#14100f`,
+  `--accent` `#ff9e78`) and Warm Paper (`--bg` `#f7f1e8`, `--accent` `#ab3f24`)
+  stay warm, high contrast stays neutral with `--accent` `#ffd400`, no component
+  keeps a literal hex (the only allowance is the label fallback
+  `var(--on-accent,#fff)`), the floating surfaces share the 24px radius and the
+  full surface stays square. `tests-js/browser/visual-redesign.mjs` is the
+  painted layer: in Persian RTL and English LTR across dark/light/high contrast
+  it measures the dock island (square, centred, 33 % radius, no clipped
+  clock/day/month line, badge inside the native 76/88/100 DIP window box), the
+  popup (42 cells, equal columns and rows, weekday header over its column,
+  header/footer buttons inside the surface and not overlapping, list above the
+  footer, 44–132px note), the full surface (three toolbar groups that do not
+  overlap, 42 cells with equal columns/rows and 54px minimum, day panel ≥260px,
+  stage and panel never intersecting) and the settings dialog (label/control
+  pairs that never overlap, 20px checkboxes, no sideways scroll), plus that
+  today paints the theme accent and every surface actually changes between
+  themes. Reference images come from `scripts/ui-screenshots.mjs`, which is
+  locale-aware (`--locales fa,en`) and theme-complete (`--themes
+  dark,light,high-contrast`, both defaults) and writes 36
+  `docs/screenshots/ui-polish/<surface>-<locale>-<theme>.png` frames for six
+  surfaces — settings is captured twice, from the top of the dialog and on the
+  appearance group, because one frame of a dialog taller than the screen reads
+  as clipping — hiding the transient toast and answering every mock-host request
+  so a "not available" notice never lands in a shot. The review of those frames
+  is `docs/evidence/visual-review-*.md` (result per criterion, the accepted
+  scroll affordances, and what stays NOT RUN) and the unit test fails without
+  it. Both layers are Chromium evidence only: the
+  native rows live in section ۳-د of
+  `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md` and in the `VISUAL-REDESIGN` status
+  row, which stays `NOT RUN` until a Windows record exists. Docs live in
+  `docs/APPEARANCE_FA.md`.
 - Installer upgrade/repair/rollback (P8-07 / REL-01, R-17) is one staged file
   transaction in `installer/ShavinCalendar.nsi`: the new build is extracted to
   `<InstallDir>.__stage`, verified, the installed tree is renamed to

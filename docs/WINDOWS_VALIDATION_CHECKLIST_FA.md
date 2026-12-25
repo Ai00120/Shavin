@@ -23,6 +23,7 @@
 | `UNINSTALL-TESTED` | حذف و حفظ داده | همان هارنس، بخش uninstall/reinstall + مقایسه hash داده | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
 | `WEBVIEW2-RUNTIME` | اجرای WPF/WebView2، Dock/Popup/Full، Tray، Startup، یادآور | اجرای دستی `ShavinCalendar.exe` و چک‌لیست بخش ۲ تا ۱۰ | Windows 10/11 x64 با WebView2 Evergreen | `docs/evidence/windows/` (رکوردهای `runtime`/`reminders`) | NOT RUN |
 | `DPI-MULTI-MONITOR` | DPI 100/125/150/200 و چندمانیتور | چک‌لیست بخش ۳ تا ۳-ج با نمایشگر واقعی | Windows 10/11 x64 | `docs/evidence/windows/` (رکوردهای `dpi`/`multi-monitor`) | NOT RUN |
+| `VISUAL-REDESIGN` | بازبینی چشمی بازطراحی در سه سطح Dock/Popup/Full و Settings | بخش ۳-د (۱۵ سناریو) + رکورد `scenario: runtime` با اسکرین‌شات همان ویندوز | Windows 10/11 x64 با WebView2 Evergreen و DPI ۱۰۰–۲۰۰٪ | `docs/evidence/windows/` (اجرای دستی)؛ همتای Chromium: `tests-js/browser/visual-redesign.mjs` و `docs/screenshots/ui-polish/` | NOT RUN (Chromium PASS؛ شاهد WPF/WebView2 نیست) |
 | `AUTHENTICODE-VERIFIED` | امضا و Timestamp | `signtool verify /pa /all` روی EXE/DLL/Setup | Windows + گواهی Code Signing | `docs/SIGNING_FA.md` و خروجی `signtool` | NOT RUN (بسته unsigned است) |
 
 نکته‌های شاهد:
@@ -279,6 +280,40 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 | ۱۰ | خروج از برنامه در حالت Popup و اجرای دوباره | Dock بدون مستطیل/سایه‌ی باقی‌مانده از اجرای قبل بالا می‌آید | |
 | ۱۱ | کلیک روی مرکز Orb پس از Reveal | Hit-Test درست است؛ کلیک به Orb می‌رسد و به دسکتاپ نمی‌افتد | |
 | ۱۲ | `windowOpacity` روی ۶۰٪ و چرخه‌ی Dock↔Popup | شفافیت ذخیره‌شده پس از هر چرخه برمی‌گردد؛ لایه‌ی اوپک باقی نمی‌ماند | |
+
+### ۳-د. بازبینی چشمی بازطراحی (VISUAL-QA-01) — Critical
+
+این بخش «کیفیت دیده‌شده» را می‌سنجد، نه فقط کامپایل را: تراز، خوانایی فونت،
+فاصله‌ها، یکدستی حاشیه‌ها، تناسب تقویم، یکدستی تم، بریدگی و روی‌هم‌افتادگی.
+مرجع تصویریِ مخزن `docs/screenshots/ui-polish/` است که با
+`node scripts/ui-screenshots.mjs` در هر دو تم و هر دو زبان ساخته می‌شود.
+آن تصاویر و سوئیت Chromium (`tests-js/browser/visual-redesign.mjs`) شاهد
+رندر WPF/WebView2 نیستند؛ هر ردیف زیر فقط با اجرای واقعی روی Windows و یک
+رکورد در `docs/evidence/windows/` تأیید می‌شود. تا آن زمان همه ردیف‌ها
+`NOT RUN` هستند.
+
+| # | سناریو | انتظار | نتیجه |
+|---|---|---|---|
+| ۱ | اولین باز شدن نمای کامل | نوار تب‌ها، نوار ابزار، تقویم و پنل روز در یک قاب دیده می‌شوند؛ هیچ بخشی بریده یا پنهان نیست و گذار Dock→Full بدون پرش است | NOT RUN |
+| ۲ | تغییر اندازه‌ی معمول پنجره (۸۰۰×۶۰۰ تا ۱۹۲۰×۱۰۸۰) | ستون‌های تقویم هم‌عرض می‌مانند، پنل روز باریک‌تر از حد خواندن نمی‌شود و هیچ کارت/دکمه‌ای روی دیگری نمی‌افتد | NOT RUN |
+| ۳ | Minimize و Restore | همان نما، همان موقعیت و همان اندازه برمی‌گردد؛ هیچ آرتیفکت یا قاب خالی از Dock باقی نمی‌ماند | NOT RUN |
+| ۴ | Maximize و Snap Layout | Maximize روی Dock/Popup به Normal برمی‌گردد؛ Snap نیمی از صفحه، Region و گردی گوشه‌ها را درست می‌کشد و بعد از Restore چیزی از ناحیه‌ی قبلی نمی‌ماند | NOT RUN |
+| ۵ | Taskbar | Dock و Popup هرگز زیر Taskbar نمی‌روند؛ آیکن و نام برنامه در Taskbar درست است | NOT RUN |
+| ۶ | Alt+Tab | یک ورودی با آیکن و عنوان درست؛ پیش‌نمایش همان نمای فعلی را نشان می‌دهد و Popup ورودی جدا نمی‌سازد | NOT RUN |
+| ۷ | ورود و خروج Fullscreen | نوار عنوان مخفی می‌شود، تقویم کل صفحه را پر می‌کند، و خروج دقیقاً به نمای قبلی و همان موقعیت برمی‌گردد | NOT RUN |
+| ۸ | موقعیت و تناسب Dock | جزیره مربع است، گوشه‌ها یکدست گرد، نشان تعداد داخل پنجره می‌ماند، ساعت بزرگ‌تر از روز و روز بزرگ‌تر از ماه خوانده می‌شود، و Snap با فاصله‌ی ۸ DIP می‌چسبد | NOT RUN |
+| ۹ | گذار Dock→Popup | Popup در کادر ذخیره‌شده باز می‌شود، Region درست است، اولین کلیک کار می‌کند و هیچ لبه‌ی اضافه‌ای دیده نمی‌شود | NOT RUN |
+| ۱۰ | ظاهر جزیره روی لبه‌های صفحه | در لبه‌ی چپ/راست/بالا/پایین، گردی، سایه و متن جزیره بریده نمی‌شوند | NOT RUN |
+| ۱۱ | DPI ۱۰۰٪، ۱۲۵٪، ۱۵۰٪، ۲۰۰٪ | متن و اندازه‌ها با مقیاس درست بزرگ می‌شوند، هدف‌های لمسی/کلیکی ۳۶px می‌مانند، شبکه‌ی ماه و اعداد بدون تاری یا بریدگی خوانده می‌شوند | NOT RUN |
+| ۱۲ | چندمانیتور | Popup و Full روی مانیتور درست باز می‌شوند، با DPI مختلط نمی‌پرند و هیچ بخشی بیرون از صفحه نمی‌ماند | NOT RUN |
+| ۱۳ | تغییر تم (تیره/روشن/کنتراست بالا) | همه‌ی سطوح با هم عوض می‌شوند (بدون رنگ ترکیبی)، گذار کوتاه و بدون لگ است و کنتراست بالا مشکی/زرد می‌ماند | NOT RUN |
+| ۱۴ | فارسی RTL و انگلیسی LTR | چیدمان آینه می‌شود، ترتیب تب‌ها و کلیدهای جهت درست است، سرستون‌های روز هفته روی ستون خود می‌مانند و هیچ رشته‌ای بریده نمی‌شود | NOT RUN |
+| ۱۵ | چرخه‌های تکراری Dock/Popup و بررسی آرتیفکت دسکتاپ | پس از حدود ۲۰ چرخه هیچ ناحیه‌ی باقی‌مانده، سایه‌ی روحی یا ورودی Taskbar جامانده روی دسکتاپ نمی‌ماند | NOT RUN |
+
+همتای خودکار همین بخش (فقط Chromium/Linux، نه شاهد Windows):
+`node --test tests-js/visual-redesign.test.js`،
+`node tests-js/browser/visual-redesign.mjs` (فارسی و انگلیسی × سه تم) و
+`npm run audit:contrast`.
 
 ## ۴. قابلیت‌های تقویم — Critical
 
