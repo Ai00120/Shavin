@@ -47,7 +47,7 @@
 - شیشه و عمق: `.popup`، `.full`، مودال و منوی سریع یک گرادیان ملایم روی `--glass` دارند، حاشیهٔ روشن و سایهٔ چندلایه (سایهٔ بیرونی + هایلایت داخلی). شعاع‌ها نرم‌تر شده‌اند (`--radius-lg` ۲۶، `--radius` ۱۸، `--radius-sm` ۱۲).
 - حالت‌ها: «امروز» یک سلول پر با حاشیه و هالهٔ تأکید است، «انتخاب‌شده» فقط outline جداست تا روزی که هم امروز و هم انتخاب‌شده است هر دو معنی را نشان دهد، و hover با روشن‌شدن سطح و بالا آمدن یک‌پیکسلی پاسخ می‌دهد.
 - کف کنتراست تغییر نکرده است. `scripts/contrast-audit.mjs` (`npm run audit:contrast`) هر سطح نیمه‌شفاف را روی `--bg` ترکیب می‌کند و ۱۴۷ جفت متن/کنترل را با آستانهٔ ۴٫۵:۱ می‌سنجد؛ هر افت، اسکریپت را با کد خطا می‌بندد.
-- تصاویر مرجع هر دو تم (Dock، Popup، Full month، Settings و حالت امروز/انتخاب) با `node scripts/ui-screenshots.mjs` در `docs/screenshots/ui-polish/` ساخته می‌شوند.
+- تصاویر مرجع هر سه تم و هر دو زبان (Dock، Popup، Full month، Settings و حالت امروز/انتخاب) با `node scripts/ui-screenshots.mjs` در `docs/screenshots/ui-polish/` ساخته می‌شوند؛ نام فایل‌ها `-<locale>-<theme>` است، پیش‌فرض `--locales fa,en` و `--themes dark,light,high-contrast` است (۳۶ فریم)، و Settings دو فریم دارد: قاب از بالای دیالوگ و گروه «ظاهر».
 
 ## وضعیت کنترل‌ها (چک‌باکس، فوکوس، فشار)
 
@@ -114,6 +114,7 @@ node --test tests-js/checkbox-visibility.test.js
 node --test tests-js/day-readability.test.js
 node --test tests-js/icons.test.js
 node --test tests-js/theme-motion.test.js
+node --test tests-js/visual-redesign.test.js
 npm run audit:contrast
 python3 -m http.server 8099 --bind 127.0.0.1 --directory src/ShavinCalendar.App/Web &
 node tests-js/browser/appearance.mjs
@@ -123,9 +124,36 @@ node tests-js/browser/high-contrast.mjs
 node tests-js/browser/icon-targets.mjs
 node tests-js/browser/theme-motion.mjs
 node tests-js/browser/ui-polish.mjs
+node tests-js/browser/visual-redesign.mjs
 ```
 
 تست واحد، اعتبارسنجی هر کلید، کف کنتراست، fallback تم، جدول اندازه‌ها، تطابق اندازه‌های Native با `MainWindow.xaml.cs` و پوشش کامل توکن‌های تایپوگرافی را بررسی می‌کند. تست Chromium تغییر زنده‌ی هر هفت تنظیم از خود رابط تنظیمات، ذخیره از مسیر Host، بازیابی پس از restart، رفتار تم کنتراست بالا، بازگردانی تک‌تنظیمی و سند آسیب‌دیده را تأیید می‌کند. سوئیت‌های تازه اندازه‌ی واقعی جعبه/تیک چک‌باکس، کنتراست ترکیب‌شده‌ی روزها، همه‌ی متن‌های دیده‌شده در کنتراست بالا، هدف اشاره‌گر آیکون‌ها، گذار تم، و رنگ/شعاع/سایه‌ی هر سه تم را می‌سنجند.
+
+## پذیرش چشمی بازطراحی (VISUAL-QA-01)
+
+`tests-js/visual-redesign.test.js` پیش از باز شدن Chromium، قرارداد سریع را
+می‌سنجد: هر سه بلوک تم همهٔ توکن‌های سطح را دوباره اعلام می‌کنند، پالت‌های
+«Ember Dusk» و «Warm Paper» گرم و از مستندات جدا نمی‌شوند، کنتراست بالا خنثی
+می‌ماند، هیچ کامپوننتی رنگ هگز ثابت ندارد (به‌جز fallback برچسب
+`var(--on-accent,#fff)`)، شعاع شناور ۲۴px مشترک است و ابزار شاهد
+(`scripts/ui-screenshots.mjs` و سوئیت مرورگر) هر چهار سطح را پوشش می‌دهد.
+
+`tests-js/browser/visual-redesign.mjs` همان قرارداد را روی پیکسل می‌سنجد، در
+فارسی (RTL) و انگلیسی (LTR) و در سه تم: جزیرهٔ Dock مربع و هم‌مرکز با شعاع
+۳۳٪، عدم بریدگی ساعت/روز/ماه و نشان تعداد، شبکهٔ ۴۲ سلولی Popup و ماه با
+ستون‌های هم‌عرض و سرستون هم‌تراز، عدم هم‌پوشانی دکمه‌های سرصفحه/پانویس و
+فهرست رویداد، یادداشت فشردهٔ ۴۴–۱۳۲px، نوار ابزار سه‌گروهی و پنل روز ≥ ۲۶۰px،
+گروه ظاهری تنظیمات بدون روی‌هم‌افتادگی برچسب/کنترل و چک‌باکس ۲۰px، و این‌که
+«امروز» رنگ تأکید همان تم را می‌پوشد و هر سطح بین تم‌ها واقعاً عوض می‌شود
+(رنگ ثابت در کد نمی‌ماند). نقض هر کدام تست را می‌بندد.
+
+تصاویر خودشان هم بازبینی و نتیجه در `docs/evidence/visual-review-2026-12-25.md`
+ثبت شده است: جدول نتیجه به‌ازای هر معیار (تراز، خوانایی، فاصله، حاشیه، تناسب
+تقویم، یکدستی تم، بریدگی، روی‌هم‌افتادگی، تناسب جزیره) و یادداشت‌های پذیرفته‌شده.
+این دو، شاهد Chromium روی Linux هستند. رندر واقعی WPF/WebView2، حالت‌های
+بومی پنجره، Snap، Taskbar، Alt+Tab و DPI سیستم با بخش «۳-د» چک‌لیست
+`docs/WINDOWS_VALIDATION_CHECKLIST_FA.md` فقط روی Windows تأیید می‌شود و اکنون
+`NOT RUN` است.
 
 ## وضعیت اعتبارسنجی Windows
 

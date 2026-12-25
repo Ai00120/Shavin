@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Captures the visual identity of both themes for docs/screenshots/ui-polish.
+// Captures the visual identity of every theme and locale for docs/screenshots/ui-polish.
 //
 // Starts its own static server, boots the app with the mock host used by the
-// browser suites, seeds a small document and screenshots the dock orb, the
-// popup, the full month and the settings dialog in the dark and light themes.
+// browser suites, seeds a small document and screenshots the dock island, the
+// popup (today and a selected day), the full month and the settings dialog in
+// the dark and light themes, in Persian RTL and English LTR.
 //
 // Usage:
-//   node scripts/ui-screenshots.mjs [--out <dir>] [--themes dark,light]
+//   node scripts/ui-screenshots.mjs [--out <dir>] [--themes dark,light,high-contrast] [--locales fa,en]
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -24,7 +25,11 @@ const outIndex = process.argv.indexOf('--out');
 const OUT = path.resolve(outIndex > 0 ? process.argv[outIndex + 1] : path.join(ROOT, 'docs', 'screenshots', 'ui-polish'));
 fs.mkdirSync(OUT, { recursive: true });
 const themeIndex = process.argv.indexOf('--themes');
-const THEMES = themeIndex > 0 ? process.argv[themeIndex + 1].split(',') : ['dark', 'light'];
+// All three shipped themes: the redesign owns two warm palettes and high
+// contrast owns the system one, so a regeneration keeps every reference frame.
+const THEMES = themeIndex > 0 ? process.argv[themeIndex + 1].split(',') : ['dark', 'light', 'high-contrast'];
+const localeIndex = process.argv.indexOf('--locales');
+const LOCALES = localeIndex > 0 ? process.argv[localeIndex + 1].split(',') : ['fa', 'en'];
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -119,6 +124,10 @@ await context.addInitScript((initial) => {
             host.hostEvent({ requestId: message.requestId, ok: true, path: 'C:\\Users\\Shavin\\AppData\\Local\\ShavinCalendar' });
             break;
           default:
+            // Any other host-owned request (hotkey, backup health, …) is
+            // answered so the page does not paint a "not available" toast over
+            // a reference shot.
+            if (message.requestId) host.hostEvent({ requestId: message.requestId, ok: true });
             break;
         }
       }, 5);
@@ -138,6 +147,13 @@ async function setTheme(theme) {
   await page.waitForTimeout(250);
 }
 
+// The browser context stays Persian; the app's own locale drives the RTL/LTR
+// direction and the numbering system, which is what a Windows user sees.
+async function setLocale(locale) {
+  await page.evaluate((value) => window.ShavinApp.setLocale(value), locale);
+  await page.waitForTimeout(320);
+}
+
 async function setMode(mode) {
   await page.evaluate((value) => {
     window.ShavinApp.applyMode(value);
@@ -147,40 +163,53 @@ async function setMode(mode) {
 }
 
 async function shot(name, options = {}) {
+  // A transient notice (an unavailable host feature, a save hint) is not part
+  // of the visual identity this script documents.
+  await page.evaluate(() => document.getElementById('toast')?.classList.add('hidden'));
   const file = path.join(OUT, name);
   await page.screenshot({ path: file, ...options });
-  console.log(`saved ${path.relative(ROOT, file)}`);
+  const shown = path.relative(ROOT, file);
+  console.log(`saved ${shown.startsWith('..') ? file : shown}`);
 }
 
-async function capture(theme) {
+async function capture(theme, locale) {
   await setTheme(theme);
+  await setLocale(locale);
+  const name = (surface) => `${surface}-${locale}-${theme}.png`;
 
-  await page.setViewportSize({ width: 180, height: 180 });
+  // The dock window is the island plus 8 DIP, so the frame is the real one and
+  // the island is not floating in a large empty page.
+  await page.setViewportSize({ width: 88, height: 88 });
   await setMode('dock');
-  await page.locator('#dockBtn').screenshot({ path: path.join(OUT, `dock-fa-${theme}.png`) });
-  console.log(`saved docs/screenshots/ui-polish/dock-fa-${theme}.png`);
+  await shot(name('dock'));
 
   await page.setViewportSize({ width: 400, height: 650 });
   await setMode('popup');
-  await shot(`popup-fa-${theme}.png`);
+  await shot(name('popup'));
 
-  // Today (28) and a selected day (30) in one frame: the two states are
-  // separate, so a selected day never hides which day is today.
+  // Today and a selected day in one frame: the two states are separate, so a
+  // selected day never hides which day is today.
   await page.evaluate((iso) => window.ShavinApp.select(iso), shift(2));
   await page.waitForTimeout(250);
-  await shot(`popup-states-fa-${theme}.png`);
+  await shot(name('popup-states'));
   await page.evaluate(() => window.ShavinApp.today());
   await page.waitForTimeout(250);
 
   await page.setViewportSize({ width: 1180, height: 820 });
   await setMode('full');
-  await shot(`full-month-fa-${theme}.png`);
+  await shot(name('full-month'));
 
+  // The dialog is taller than a screen, so it is captured twice: the frame from
+  // its top (no unexplained cut) and the appearance group the redesign owns.
+  await page.setViewportSize({ width: 1180, height: 1100 });
   await page.evaluate(() => document.getElementById('fullSettings').click());
   await page.waitForSelector('#appearanceSection');
+  await page.evaluate(() => { document.querySelector('.modal-card').scrollTop = 0; });
+  await page.waitForTimeout(350);
+  await shot(name('settings'));
   await page.evaluate(() => document.getElementById('appearanceSection').scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(350);
-  await shot(`settings-fa-${theme}.png`);
+  await shot(name('settings-appearance'));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
 }
@@ -191,7 +220,9 @@ await page.evaluate(() => {
   window.ShavinApp.refresh();
 });
 
-for (const theme of THEMES) await capture(theme);
+for (const theme of THEMES) {
+  for (const locale of LOCALES) await capture(theme, locale);
+}
 
 await browser.close();
 await new Promise((resolve) => server.close(resolve));
