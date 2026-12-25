@@ -6,7 +6,8 @@ import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
 import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPRESS_MS } from './dock-drag.js';
 import { createPanelDrag, clampPanelBox } from './panel-drag.js';
 import { canStartWindowDrag } from './window-drag.js';
-import { normalizeWindowState } from './window-state.js';
+import { normalizeWindowState, windowPresentation } from './window-state.js';
+import { buildWindowChrome } from './window-chrome.js';
 import { createResizeCoalescer } from './resize-coalescer.js';
 import { renderPlan } from './render-plan.js';
 import { createIcon, setIcon } from './icons.js';
@@ -172,6 +173,11 @@ export class ShavinApp {
     this._fullscreen = false;
     this._maximized = false;
     this._minimized = false;
+    this._presentation = 'normal';
+    // Whether the host currently holds a caption report for the full window.
+    // The report is cleared once on leaving the surface instead of on every
+    // resize of the dock or the popup.
+    this._chromeReported = false;
     this._lastOpenSource = 'user';
     this._hoverReopenBlocked = false;
     // The host numbers every cursor sample while a hover-opened popup is open
@@ -1661,6 +1667,9 @@ export class ShavinApp {
     // A notice or reminder card raised while the window was the dock orb waits
     // for a surface that can show it (UI-01).
     if (next !== 'dock') this.flushDeferredOverlays();
+    // The full surface is laid out now, so its caption boxes can be measured
+    // and reported to the host for native hit testing.
+    this.syncWindowChrome();
   }
 
   // Body-level overlays are clipped by the dock-sized window, so the toast and
@@ -1684,12 +1693,54 @@ export class ShavinApp {
     this._fullscreen = next.fullscreen;
     this._maximized = next.maximized;
     this._minimized = next.minimized;
+    this._presentation = windowPresentation(next);
     document.body.dataset.fullscreen = this._fullscreen ? 'true' : 'false';
     document.body.dataset.maximized = this._maximized ? 'true' : 'false';
+    // Maximized and genuine fullscreen are two different states; the surface
+    // reads the name instead of inferring it from the two flags.
+    document.body.dataset.presentation = this._presentation;
     this.syncWindowControls();
   }
 
+  // The host answers the full window's non-client hit test from these boxes:
+  // the header is the caption (native move, Aero Snap, double-click maximize),
+  // the window buttons are real caption buttons (Windows 11 Snap Layouts) and
+  // the edges are a resize border. The page owns the layout, so it measures and
+  // reports; the host validates the report against the window it is on.
+  syncWindowChrome() {
+    if (this._mode !== 'full') {
+      if (this._chromeReported) {
+        this._chromeReported = false;
+        bridge.windowChrome(null);
+      }
+      return;
+    }
+    const box = (el) => {
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    };
+    this._chromeReported = true;
+    bridge.windowChrome(buildWindowChrome({
+      mode: 'full',
+      width: window.innerWidth,
+      height: window.innerHeight,
+      drag: box(document.querySelector('.full-head')),
+      buttons: {
+        minimize: box(byId('fullMinimize')),
+        maximize: box(byId('fullMaximize')),
+        close: box(byId('fullClose'))
+      },
+      // Every control the header paints stays a client area inside the native
+      // caption, so a search or quick-view click never becomes a window move.
+      content: [...document.querySelectorAll('.full-head button')].map(box)
+    }));
+  }
+
   syncWindowControls() {
+    // A re-render can move or resize the header, so the caption report follows
+    // every repaint of the full surface.
+    this.syncWindowChrome();
     if (!this.i18n) return;
     const set = (id, key, pressed, icon) => {
       const el = byId(id);
@@ -5063,6 +5114,8 @@ export class ShavinApp {
       this.flushDeferredOverlays();
       this.fitNoteFields();
       this.updatePanelScrollAffordance();
+      // A live resize moves the caption boxes with the window.
+      this.syncWindowChrome();
     });
     window.addEventListener('resize', onResize);
   }

@@ -64,8 +64,8 @@ test('the closing path flushes pending placement and stops both debounced timers
 test('a maximized full window reopens maximized after minimize', () => {
   const setMode = mainWindow.match(/private void SetMode\([\s\S]*?private void RestoreFromMinimized/)?.[0] ?? '';
   assert.match(setMode, /var wasMaximized = WindowState == WindowState\.Maximized \|\| _minimizedFromMaximized \|\| _pendingMaximized;/);
-  assert.match(setMode, /if \(keepMinimized && next == "full" && wasMaximized\) _pendingMaximized = true;/);
-  assert.match(setMode, /var keepMaximized = next == "full" && wasMaximized;/);
+  assert.match(setMode, /if \(keepMinimized && keepMaximized\) _pendingMaximized = true;/);
+  assert.match(setMode, /var keepMaximized = next == "full" &&\s*\(wasMaximized \|\| firstFullOpen \|\| _fullPresentation == WindowPresentation\.Maximized\);/);
   assert.match(setMode, /if \(keepMaximized && !keepMinimized\) WindowState = WindowState\.Maximized;/);
   assert.match(setMode, /if \(next == "full" && wasMaximized && WindowState != WindowState\.Minimized\)\s*WindowState = WindowState\.Maximized;/);
   assert.match(mainWindow, /if \(state == WindowState\.Minimized && _lastWindowState == WindowState\.Maximized\)\s*_minimizedFromMaximized = true;/);
@@ -160,7 +160,7 @@ test('the root colour scheme follows the page theme for native surfaces', () => 
 });
 
 test('the page normalizes host window flags and coalesces resize work', () => {
-  assert.match(appJs, /import \{ normalizeWindowState \} from '\.\/window-state\.js';/);
+  assert.match(appJs, /import \{ normalizeWindowState, windowPresentation \} from '\.\/window-state\.js';/);
   assert.match(appJs, /import \{ createResizeCoalescer \} from '\.\/resize-coalescer\.js';/);
   assert.match(appJs, /const next = normalizeWindowState\(state, this\._mode\);/);
   assert.match(appJs, /if \(next\.mode !== this\._mode\) this\.applyMode\(next\.mode\);/);
@@ -183,4 +183,149 @@ test('every theme declares its own scrollbar colours and a light colour scheme',
 
 test('the placeholder uses the validated secondary text token in every theme', () => {
   assert.match(styleCss, /::placeholder\{color:var\(--muted\);opacity:1\}/);
+});
+
+// ---------- native full-window frame (WIN-WINDOW-01) ----------
+
+test('the first full opening is maximized inside the work area', () => {
+  const setMode = mainWindow.match(/private void SetMode\([\s\S]*?private void RestoreFromMinimized/)?.[0] ?? '';
+  assert.match(setMode, /var firstFullOpen = next == "full" && !_hasFullPlacement;/);
+  assert.match(
+    setMode,
+    /var snapshot = firstFullOpen\s*\? WindowPresentationPlanner\.FirstOpen\(area, FullWidth, FullHeight, FullMinWidth, FullMinHeight\)\s*: WindowPresentationPlanner\.Capture\(_fullPresentation, _fullPlacement\);/);
+  // The maximize is a real WindowState.Maximized, so the taskbar stays visible
+  // and Restore returns to the documented windowed box.
+  assert.match(setMode, /if \(keepMaximized && !keepMinimized\) WindowState = WindowState\.Maximized;/);
+  // A maximized borderless window would cover the taskbar, so the native
+  // maximize box stays inside the work area.
+  assert.match(
+    mainWindow,
+    /if \(msg == NativeMethods\.WmGetMinMaxInfo && _mode == "full" && !_fullscreen\)\s*\{\s*handled = NativeMethods\.TryConstrainMaximizedToWorkArea\(hwnd, lParam\);/);
+});
+
+test('the full window persists its presentation with its restore-down box', () => {
+  assert.match(mainWindow, /private WindowPresentation _fullPresentation = WindowPresentation\.Normal;/);
+  assert.match(mainWindow, /WindowPlacementText\.TryParse\(text, out var placement, out var presentation\)/);
+  assert.match(mainWindow, /WindowPlacementText\.Format\(_fullPlacement, _fullPresentation\)/);
+  const core = read('src/ShavinCalendar.Core/WindowPlacementText.cs');
+  assert.match(core, /public const string Tag = "wp2";/);
+  assert.match(core, /public const string LegacyTag = "wp1";/);
+  // A maximize or restore the host did not perform is the user's choice.
+  assert.match(
+    mainWindow,
+    /if \(_mode == "full" && !_fullscreen && !_settingMode && state != WindowState\.Minimized\)[\s\S]*?var presentation = state == WindowState\.Maximized\s*\? WindowPresentation\.Maximized\s*: WindowPresentation\.Normal;[\s\S]*?CaptureFullPlacement\(\);\s*SaveFullPlacement\(\);/);
+  assert.match(mainWindow, /_fullPresentation = enabled \? WindowPresentation\.Maximized : WindowPresentation\.Normal;/);
+  assert.match(mainWindow, /_fullPresentation = restore == WindowPresentation\.Maximized/);
+});
+
+test('the full window answers the native hit test and the fullscreen one does not resize', () => {
+  assert.match(mainWindow, /internal const int WmNcHitTest = 0x0084;/);
+  assert.match(
+    mainWindow,
+    /else if \(msg == NativeMethods\.WmNcHitTest && _mode == "full"\)[\s\S]*?if \(TryFullWindowHitTest\(out var area\)\)\s*\{\s*handled = true;\s*return \(IntPtr\)HitTestCode\(area\);/);
+  assert.match(
+    mainWindow,
+    /resizable: !_fullscreen && WindowState == WindowState\.Normal,\s*_fullscreen \? WindowChrome\.None : _windowChrome\);/);
+  for (const [area, code] of [
+    ['Caption', 'HtCaption'], ['Minimize', 'HtMinButton'], ['Maximize', 'HtMaxButton'], ['Close', 'HtClose'],
+    ['ResizeLeft', 'HtLeft'], ['ResizeTopLeft', 'HtTopLeft'], ['ResizeBottomRight', 'HtBottomRight']
+  ]) {
+    assert.ok(mainWindow.includes(`WindowHitArea.${area} => NativeMethods.${code},`), `HT mapping must keep ${area} -> ${code}`);
+  }
+  // The dock and the popup keep their rounded transparent box untouched.
+  assert.match(mainWindow, /if \(next != "full"\) _windowChrome = WindowChrome\.None;/);
+  assert.match(mainWindow, /if \(_fullscreen \|\| WindowState == WindowState\.Maximized \|\| _mode == "full"\)/);
+});
+
+test('the hit test is measured from the client origin in device pixels', () => {
+  const hit = mainWindow.match(/private bool TryFullWindowHitTest\(out WindowHitArea area\)[\s\S]*?\n    \}/)?.[0] ?? '';
+  // A resizable borderless WPF window can carry a thin native frame, so the
+  // window rect's top-left is not necessarily the client origin the page
+  // measured against.
+  assert.match(hit, /NativeMethods\.TryGetClientOriginPixels\(handle, out var originX, out var originY\)/);
+  assert.match(hit, /DockGeometry\.ToDip\(xPx - originX, scale\)/);
+  assert.match(hit, /DockGeometry\.ToDip\(yPx - originY, scale\)/);
+  assert.ok(!hit.includes('TryReadWindowPixels'), 'the hit test must not measure from the window rect');
+  assert.match(mainWindow, /internal static bool TryGetClientOriginPixels\(IntPtr hWnd, out double x, out double y\)/);
+  assert.match(mainWindow, /private static extern bool ClientToScreen\(IntPtr hWnd, ref NativePoint point\);/);
+});
+
+test('the caption style helper uses the pointer-width user32 entry point', () => {
+  assert.match(mainWindow, /IntPtr\.Size == 8 \? GetWindowLongPtr64\(hWnd, GwlStyle\)\.ToInt64\(\) : GetWindowLong32\(hWnd, GwlStyle\)/);
+  assert.match(mainWindow, /EntryPoint = "GetWindowLongW"/);
+  assert.match(mainWindow, /EntryPoint = "SetWindowLongW"/);
+  // WPF rewrites the whole style when it changes the window frame, so a
+  // same-mode request for the surface re-asserts the caption bits.
+  const sameMode = mainWindow.match(/if \(!force && _mode == next && IsVisible\)[\s\S]*?\n        \}/)?.[0] ?? '';
+  assert.match(sameMode, /if \(next == "full"\) ApplyCaptionStyles\(true\);/);
+});
+
+test('the caption buttons are answered by the host instead of a drawn frame', () => {
+  assert.match(mainWindow, /internal const int WmNcLButtonDown = 0x00A1;/);
+  assert.match(mainWindow, /internal const int WmNcLButtonDblClk = 0x00A3;/);
+  const press = mainWindow.match(/private bool TryFullWindowCaptionPress\(\)[\s\S]*?\n    \}/)?.[0] ?? '';
+  assert.match(press, /if \(!WindowFrameHitTest\.IsCaptionButton\(area\)\) return false;/);
+  assert.match(press, /case WindowHitArea\.Minimize:\s*MinimizeWindow\(\);/);
+  assert.match(press, /case WindowHitArea\.Maximize:\s*SetMaximized\(WindowState != WindowState\.Maximized\);/);
+  assert.match(press, /default:\s*SetMode\("dock"\);/);
+  // The double-click must not run the action a second time.
+  assert.match(
+    mainWindow,
+    /else if \(msg == NativeMethods\.WmNcLButtonDblClk && _mode == "full" && !_fullscreen\)[\s\S]*?handled = TryFullWindowHitTest\(out var doubleArea\) &&\s*WindowFrameHitTest\.IsCaptionButton\(doubleArea\);/);
+});
+
+test('a reported caption that does not match the window is dropped', () => {
+  const apply = mainWindow.match(/private void ApplyWindowChrome\(JsonElement root\)[\s\S]*?\n    \}/)?.[0] ?? '';
+  assert.match(apply, /if \(_mode != "full" \|\| _fullscreen \|\| WindowState == WindowState\.Minimized\)\s*\{\s*_windowChrome = WindowChrome\.None;\s*return;/);
+  assert.match(apply, /var matches = Math\.Abs\(width - currentWidth\) <= WindowChromeSizeToleranceDip &&\s*Math\.Abs\(height - currentHeight\) <= WindowChromeSizeToleranceDip;/);
+  assert.match(apply, /_windowChrome = matches && chrome\.IsUsable \? chrome : WindowChrome\.None;/);
+  // The page controls inside the caption are client islands, bounded on both
+  // sides of the bridge.
+  assert.match(apply, /if \(content\.Count >= WindowChromeMaxContent\) break;/);
+  assert.match(apply, /var chrome = new WindowChrome\(ReadChromeRect\(root, "drag"\), minimize, maximize, close, content\);/);
+  // A page reload must not leave the previous geometry as a drag handle.
+  assert.match(mainWindow, /_dialogOpen = false;[\s\S]*?_windowChrome = WindowChrome\.None;[\s\S]*?ApplyEffectiveOpacity\(\);/);
+});
+
+test('the full window carries the system-menu bits and the dock does not', () => {
+  assert.match(mainWindow, /private const int WsSysMenu = 0x00080000;/);
+  assert.match(mainWindow, /private const int WsMinimizeBox = 0x00020000;/);
+  assert.match(mainWindow, /private const int WsMaximizeBox = 0x00010000;/);
+  assert.match(mainWindow, /internal static bool TrySetCaptionStyles\(IntPtr hWnd, bool enabled\)/);
+  assert.match(mainWindow, /var next = enabled \? style \| WsCaptionBits : style & ~WsCaptionBits;/);
+  assert.match(mainWindow, /ApplyCaptionStyles\(next == "full"\);/);
+  assert.match(mainWindow, /ApplyCaptionStyles\(true\);/);
+});
+
+test('a native move or resize persists the box the user settled on', () => {
+  assert.match(mainWindow, /internal const int WmExitSizeMove = 0x0232;/);
+  assert.match(
+    mainWindow,
+    /else if \(msg == NativeMethods\.WmExitSizeMove && _mode == "full" && !_fullscreen\)\s*\{(?:\s*\/\/[^\n]*)*\s*CaptureFullPlacement\(\);\s*ApplyFullMinimumSize\(GetFullTargetMonitor\(\)\);\s*SaveFullPlacement\(\);/);
+});
+
+test('the host names the presentation instead of leaving the page to guess', () => {
+  assert.match(
+    mainWindow,
+    /presentation = _fullscreen\s*\? "fullscreen"\s*: WindowState == WindowState\.Maximized \? "maximized" : "normal"/);
+  assert.match(appJs, /document\.body\.dataset\.presentation = this\._presentation;/);
+  assert.match(appJs, /this\._presentation = windowPresentation\(next\);/);
+});
+
+test('the page reports the caption boxes and clears them off the full surface', () => {
+  assert.match(appJs, /import \{ buildWindowChrome \} from '\.\/window-chrome\.js';/);
+  const sync = appJs.match(/syncWindowChrome\(\) \{[\s\S]*?\n  \}/)?.[0] ?? '';
+  assert.match(sync, /if \(this\._mode !== 'full'\) \{[\s\S]*?bridge\.windowChrome\(null\);/);
+  assert.match(sync, /drag: box\(document\.querySelector\('\.full-head'\)\)/);
+  assert.match(sync, /minimize: box\(byId\('fullMinimize'\)\)/);
+  assert.match(sync, /maximize: box\(byId\('fullMaximize'\)\)/);
+  assert.match(sync, /close: box\(byId\('fullClose'\)\)/);
+  // The header controls stay client islands inside the caption.
+  assert.match(sync, /content: \[\.\.\.document\.querySelectorAll\('\.full-head button'\)\]\.map\(box\)/);
+  // The report follows a mode change, a re-render and a live resize.
+  assert.match(appJs, /if \(next !== 'dock'\) this\.flushDeferredOverlays\(\);[\s\S]*?this\.syncWindowChrome\(\);/);
+  assert.match(appJs, /syncWindowControls\(\) \{\s*(?:\/\/[^\n]*\n\s*)*this\.syncWindowChrome\(\);/);
+  assert.match(appJs, /this\.updatePanelScrollAffordance\(\);\s*(?:\/\/[^\n]*\n\s*)*this\.syncWindowChrome\(\);/);
+  // The message is allow-listed by the host validator.
+  assert.match(read('src/ShavinCalendar.Core/BridgeMessageValidator.cs'), /"windowChrome",/);
 });

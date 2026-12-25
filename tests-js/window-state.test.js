@@ -8,7 +8,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { normalizeWindowState } from '../src/ShavinCalendar.App/Web/js/ui/window-state.js';
+import {
+  normalizeWindowState, windowPresentation, WINDOW_PRESENTATIONS
+} from '../src/ShavinCalendar.App/Web/js/ui/window-state.js';
 import { createResizeCoalescer } from '../src/ShavinCalendar.App/Web/js/ui/resize-coalescer.js';
 
 const BRIDGE_FILE = path.resolve(
@@ -58,6 +60,38 @@ test('an unknown or missing mode falls back to the surface the page is painting'
     normalizeWindowState({ fullscreen: true }, 'full'),
     { mode: 'full', fullscreen: true, maximized: false, minimized: false });
   assert.equal(normalizeWindowState(null, 'invalid').mode, 'dock');
+});
+
+test('maximized and genuine fullscreen are named as different presentations', () => {
+  assert.deepEqual(WINDOW_PRESENTATIONS, ['normal', 'maximized', 'fullscreen']);
+  assert.equal(windowPresentation({ fullscreen: true, maximized: false }), 'fullscreen');
+  assert.equal(windowPresentation({ fullscreen: false, maximized: true }), 'maximized');
+  assert.equal(windowPresentation({ fullscreen: false, maximized: false }), 'normal');
+  // A stale pair of flags must never name both states at once.
+  assert.equal(windowPresentation({ fullscreen: true, maximized: true }), 'fullscreen');
+  assert.equal(windowPresentation(null), 'normal');
+  assert.equal(windowPresentation({}), 'normal');
+});
+
+test('the page reports the full caption geometry to the host and clears it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const messages = installMockHost(t);
+  const bridge = await loadBridge();
+  messages.length = 0;
+
+  bridge.windowChrome({
+    width: 1100,
+    height: 780,
+    drag: { left: 0, top: 0, width: 1100, height: 56 },
+    buttons: { close: { left: 1000, top: 10, width: 36, height: 36 } }
+  });
+  bridge.windowChrome(null);
+
+  assert.deepEqual(messages.map((message) => message.action), ['windowChrome', 'windowChrome']);
+  assert.equal(messages[0].drag.height, 56);
+  assert.equal(messages[0].buttons.close.left, 1000);
+  assert.equal(messages[1].drag, undefined, 'a null report clears the caption');
+  assert.equal(messages[1].buttons, undefined);
 });
 
 test('the mocked host drives fullscreen, maximize and minimize state into the page', async (t) => {

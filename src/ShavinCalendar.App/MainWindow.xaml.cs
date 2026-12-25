@@ -54,6 +54,14 @@ public partial class MainWindow : Window
     // The popup keeps its own registry value so a dock move never rewrites the
     // popup choice.
     private const string PopupPositionValueName = "PopupPosition";
+    // The page reports its caption boxes in DIPs of the client box. A report
+    // that does not match the window the user sees is dropped, so a stale
+    // layout can never turn the whole full surface into a drag handle.
+    private const double WindowChromeSizeToleranceDip = 2;
+    // Mirrored in js/ui/window-chrome.js (WINDOW_CHROME_MAX_CONTENT): the page
+    // reports the header controls that must stay clickable, and a report is
+    // untrusted input.
+    private const int WindowChromeMaxContent = 16;
 
     private readonly DataFileStore _store = new();
     // Attachment copies live in their own store; the document only keeps the
@@ -143,6 +151,15 @@ public partial class MainWindow : Window
     // independent of the dock position and survives a fullscreen round-trip.
     private WindowPlacement _fullPlacement;
     private bool _hasFullPlacement;
+    // The presentation the full surface was left in (WIN-WINDOW-01). Maximized
+    // and genuine fullscreen are different states: only the first is persisted,
+    // because a crash inside fullscreen must not reopen the window over the
+    // taskbar. A window that has never been placed opens maximized.
+    private WindowPresentation _fullPresentation = WindowPresentation.Normal;
+    // The caption geometry the page reports for the full surface, in DIPs of the
+    // client box. It is what lets the host answer WM_NCHITTEST like a real
+    // desktop window while the page keeps painting its own header.
+    private WindowChrome _windowChrome = WindowChrome.None;
     private DispatcherTimer? _fullSaveTimer;
     // WindowState changes raised by our own transitions must not be treated as
     // a user maximize/restore.
@@ -252,6 +269,39 @@ public partial class MainWindow : Window
         if (msg == NativeMethods.WmGetMinMaxInfo && _mode == "full" && !_fullscreen)
         {
             handled = NativeMethods.TryConstrainMaximizedToWorkArea(hwnd, lParam);
+        }
+        else if (msg == NativeMethods.WmNcHitTest && _mode == "full")
+        {
+            // A borderless window has no drawn non-client area, so Windows would
+            // treat the whole surface as client pixels. Answering the hit test
+            // here is what gives the full window a real resize border, a real
+            // caption and real caption buttons (and with them Aero Snap, the
+            // Windows 11 Snap Layouts flyout and the system menu).
+            if (TryFullWindowHitTest(out var area))
+            {
+                handled = true;
+                return (IntPtr)HitTestCode(area);
+            }
+        }
+        else if (msg == NativeMethods.WmNcLButtonDown && _mode == "full" && !_fullscreen)
+        {
+            handled = TryFullWindowCaptionPress();
+        }
+        else if (msg == NativeMethods.WmNcLButtonDblClk && _mode == "full" && !_fullscreen)
+        {
+            // The first press already ran the action; the double-click must not
+            // run it a second time.
+            handled = TryFullWindowHitTest(out var doubleArea) &&
+                WindowFrameHitTest.IsCaptionButton(doubleArea);
+        }
+        else if (msg == NativeMethods.WmExitSizeMove && _mode == "full" && !_fullscreen)
+        {
+            // A native caption move or an edge resize never reaches the page, so
+            // the box the user settled on is captured here instead of by the
+            // page-driven drag completion.
+            CaptureFullPlacement();
+            ApplyFullMinimumSize(GetFullTargetMonitor());
+            SaveFullPlacement();
         }
         return IntPtr.Zero;
     }
@@ -611,6 +661,24 @@ public partial class MainWindow : Window
         _lastWindowState = state;
         if (_settingWindowState || !IsLoaded) return;
 
+        // A maximize or restore the host did not perform (Win+Up, the system
+        // menu, a Snap gesture, a taskbar command) is the user's choice for the
+        // full surface, so it is persisted with the box to return to. The
+        // programmatic transitions above are skipped by _settingWindowState.
+        if (_mode == "full" && !_fullscreen && !_settingMode && state != WindowState.Minimized)
+        {
+            var presentation = state == WindowState.Maximized
+                ? WindowPresentation.Maximized
+                : WindowPresentation.Normal;
+            if (presentation != _fullPresentation)
+            {
+                _fullPresentation = presentation;
+                CaptureFullPlacement();
+                SaveFullPlacement();
+                AppLog.Info($"Full window presentation changed. Presentation={presentation}");
+            }
+        }
+
         // A display/DPI re-placement that waited while the window was minimized
         // is applied now that Windows has given it a real placement box.
         if (WindowState != WindowState.Minimized && _pendingPlacement)
@@ -760,9 +828,10 @@ public partial class MainWindow : Window
         {
             using var key = Registry.CurrentUser.OpenSubKey(@"Software\ShavinCalendar", writable: false);
             if (key?.GetValue("FullWindowPlacement") is string text &&
-                WindowPlacementText.TryParse(text, out var placement))
+                WindowPlacementText.TryParse(text, out var placement, out var presentation))
             {
                 _fullPlacement = placement;
+                _fullPresentation = presentation;
                 _hasFullPlacement = true;
             }
         }
@@ -778,7 +847,10 @@ public partial class MainWindow : Window
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(@"Software\ShavinCalendar", writable: true);
-            key?.SetValue("FullWindowPlacement", WindowPlacementText.Format(_fullPlacement), RegistryValueKind.String);
+            key?.SetValue(
+                "FullWindowPlacement",
+                WindowPlacementText.Format(_fullPlacement, _fullPresentation),
+                RegistryValueKind.String);
         }
         catch (Exception error)
         {
@@ -1309,6 +1381,9 @@ public partial class MainWindow : Window
         _overlayOpen = false;
         _popupPinned = false;
         _dialogOpen = false;
+        // The new document has not reported its caption yet, so the previous
+        // geometry must not stay a native drag handle.
+        _windowChrome = WindowChrome.None;
         ApplyEffectiveOpacity();
     }
 
@@ -1409,6 +1484,9 @@ public partial class MainWindow : Window
                         $"window.ShavinHost.dockDragEnded({dragId}, {(accepted ? "true" : "false")});");
                     break;
                 }
+                case "windowChrome":
+                    ApplyWindowChrome(message.Root);
+                    break;
                 case "fullscreen":
                     // The UI asks for an explicit state so a stale control
                     // cannot toggle the wrong way.
@@ -2387,6 +2465,9 @@ public partial class MainWindow : Window
             // An explicit activation request still reaches the window; a
             // hover-open passes activate:false and stays in the background.
             if (activate && next != "dock" && WindowState != WindowState.Minimized) Activate();
+            // WPF rewrites the whole style when it changes the window frame, so
+            // the caption bits are re-asserted on every request for the surface.
+            if (next == "full") ApplyCaptionStyles(true);
             // Restoring from minimized is host-owned, so StateChanged does not
             // report it; send the current flags for the same-mode request and
             // re-apply the rounded region in case Windows dropped it.
@@ -2401,6 +2482,9 @@ public partial class MainWindow : Window
         if (next != "full" && _fullscreen) LeaveFullscreenState();
 
         _mode = next;
+        // The dock and the popup keep their rounded, transparent, page-dragged
+        // shape; only the full surface has a native caption.
+        if (next != "full") _windowChrome = WindowChrome.None;
         if (next == "dock")
         {
             // The dialog layer is page-owned and stays mounted when the window
@@ -2416,12 +2500,18 @@ public partial class MainWindow : Window
         // the dock, so a popup never spills onto a display with another scale.
         var area = GetDockMonitor();
         var (dockLeftPx, dockTopPx) = DockPointPx(area);
-        var keepMaximized = next == "full" && wasMaximized;
+        // A full window the user has never placed opens maximized inside the
+        // work area; afterwards it returns to the presentation the user left it
+        // in, so a maximized full window reopens maximized and a resized one
+        // reopens at its own box (WIN-WINDOW-01).
+        var firstFullOpen = next == "full" && !_hasFullPlacement;
+        var keepMaximized = next == "full" &&
+            (wasMaximized || firstFullOpen || _fullPresentation == WindowPresentation.Maximized);
         // A display/DPI re-placement (animate:false) must not unminimize the
         // window; only an explicit surface request brings it back.
         var keepMinimized = WindowState == WindowState.Minimized && !animate;
         _pendingPlacement = keepMinimized;
-        if (keepMinimized && next == "full" && wasMaximized) _pendingMaximized = true;
+        if (keepMinimized && keepMaximized) _pendingMaximized = true;
         else if (!keepMinimized) _pendingMaximized = false;
         var monitors = GetMonitors();
         WindowPlacement fullPlacement = default;
@@ -2430,13 +2520,14 @@ public partial class MainWindow : Window
         {
             // The stored full-window box wins over the centred default, and the
             // restore clamp keeps it visible after a resolution or monitor
-            // change. A first run still gets the documented 1100x780 box.
-            var preferred = _hasFullPlacement
-                ? _fullPlacement
-                : DockGeometry.PlaceFull(FullWidth, FullHeight, FullMinWidth, FullMinHeight, area);
-            var restored = WindowPresentationPlanner.Restore(
-                WindowPresentationPlanner.Capture(WindowPresentation.Normal, preferred), monitors);
+            // change. A first run gets the documented 1100x780 box, maximized:
+            // the box is what Restore returns to, not what the user first sees.
+            var snapshot = firstFullOpen
+                ? WindowPresentationPlanner.FirstOpen(area, FullWidth, FullHeight, FullMinWidth, FullMinHeight)
+                : WindowPresentationPlanner.Capture(_fullPresentation, _fullPlacement);
+            var restored = WindowPresentationPlanner.Restore(snapshot, monitors);
             fullPlacement = restored.Placement;
+            _fullPresentation = restored.Presentation;
             var index = DockGeometry.FindMonitorIndexForPlacement(monitors, fullPlacement);
             fullMonitor = monitors[Math.Max(0, index)];
             _fullPlacement = fullPlacement;
@@ -2530,6 +2621,9 @@ public partial class MainWindow : Window
             WindowEffects.Apply(this, _themeDark);
         }
         WindowEffects.SetSquareCorners(this, next == "full");
+        // The system-menu bits are what make Alt+Space, the taskbar menu and the
+        // Windows 11 Snap Layouts flyout available without a drawn frame.
+        ApplyCaptionStyles(next == "full");
 
         if (animate && previousMode != next)
         {
@@ -2635,6 +2729,9 @@ public partial class MainWindow : Window
         SaveFullPlacement();
 
         _fullscreen = true;
+        // Genuine fullscreen owns the whole monitor: no caption, no resize
+        // border, no Snap target. The windowed caption comes back on exit.
+        _windowChrome = WindowChrome.None;
         _settingMode = true;
         _settingWindowState = true;
         try
@@ -2691,6 +2788,9 @@ public partial class MainWindow : Window
             ApplyFullMinimumSize(monitors[Math.Max(0, index)]);
             _fullPlacement = restored.Placement;
             _hasFullPlacement = true;
+            _fullPresentation = restore == WindowPresentation.Maximized
+                ? WindowPresentation.Maximized
+                : WindowPresentation.Normal;
             SaveFullPlacement();
 
             // Apply the windowed box first even when the target is maximized:
@@ -2709,6 +2809,7 @@ public partial class MainWindow : Window
         UpdateLayout();
         ApplyWindowRegion();
         WindowEffects.SetSquareCorners(this, true);
+        ApplyCaptionStyles(true);
         NotifyWindowState();
         AppLog.Info($"Fullscreen exited. Restored={restore}");
     }
@@ -2747,6 +2848,7 @@ public partial class MainWindow : Window
         _settingWindowState = true;
         try
         {
+            _fullPresentation = enabled ? WindowPresentation.Maximized : WindowPresentation.Normal;
             if (enabled)
             {
                 CaptureFullPlacement();
@@ -2808,6 +2910,155 @@ public partial class MainWindow : Window
         MinHeight = Math.Min(FullMinHeight, Math.Max(240, work.Height - (2 * margin)));
     }
 
+    // The full surface is the only surface that behaves like a desktop window,
+    // so it is the only one that carries the system-menu style bits. They draw
+    // nothing on a borderless window; they are what make Alt+Space, the taskbar
+    // menu and the Snap Layouts flyout available (WIN-WINDOW-01).
+    private void ApplyCaptionStyles(bool enabled)
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+        NativeMethods.TrySetCaptionStyles(handle, enabled);
+    }
+
+    // WM_NCHITTEST is answered from the geometry the page reports, converted to
+    // DIPs of the window it was measured in. The dock and the popup are not
+    // touched: they keep their rounded transparent box and the page's own drag.
+    private bool TryFullWindowHitTest(out WindowHitArea area)
+    {
+        area = WindowHitArea.Client;
+        if (!IsLoaded || WindowState == WindowState.Minimized) return false;
+        if (!NativeMethods.TryGetCursorPosition(out var xPx, out var yPx)) return false;
+        // The page reports DIPs of the client box, so the pointer has to be
+        // measured from the client origin: a resizable borderless WPF window can
+        // carry a thin native frame, and the window rect's top-left would then be
+        // off by that frame width.
+        var handle = new WindowInteropHelper(this).Handle;
+        if (!NativeMethods.TryGetClientOriginPixels(handle, out var originX, out var originY)) return false;
+        var scale = WindowDpiScale();
+        area = WindowFrameHitTest.HitTest(
+            DockGeometry.ToDip(xPx - originX, scale),
+            DockGeometry.ToDip(yPx - originY, scale),
+            ActualWidth > 0 ? ActualWidth : Width,
+            ActualHeight > 0 ? ActualHeight : Height,
+            // A maximized window is not resized from its edges, but its caption
+            // still moves (which is how dragging a maximized window restores it).
+            resizable: !_fullscreen && WindowState == WindowState.Normal,
+            _fullscreen ? WindowChrome.None : _windowChrome);
+        return true;
+    }
+
+    private static int HitTestCode(WindowHitArea area) => area switch
+    {
+        WindowHitArea.Caption => NativeMethods.HtCaption,
+        WindowHitArea.Minimize => NativeMethods.HtMinButton,
+        WindowHitArea.Maximize => NativeMethods.HtMaxButton,
+        WindowHitArea.Close => NativeMethods.HtClose,
+        WindowHitArea.ResizeLeft => NativeMethods.HtLeft,
+        WindowHitArea.ResizeRight => NativeMethods.HtRight,
+        WindowHitArea.ResizeTop => NativeMethods.HtTop,
+        WindowHitArea.ResizeBottom => NativeMethods.HtBottom,
+        WindowHitArea.ResizeTopLeft => NativeMethods.HtTopLeft,
+        WindowHitArea.ResizeTopRight => NativeMethods.HtTopRight,
+        WindowHitArea.ResizeBottomLeft => NativeMethods.HtBottomLeft,
+        WindowHitArea.ResizeBottomRight => NativeMethods.HtBottomRight,
+        _ => NativeMethods.HtClient
+    };
+
+    // The three caption buttons are answered by the host instead of
+    // DefWindowProc, so the result does not depend on the window's native style
+    // bits and the same host path runs whether the press arrived as a native
+    // caption click or as a page button.
+    private bool TryFullWindowCaptionPress()
+    {
+        if (!TryFullWindowHitTest(out var area)) return false;
+        if (!WindowFrameHitTest.IsCaptionButton(area)) return false;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!IsLoaded || _mode != "full") return;
+            switch (area)
+            {
+                case WindowHitArea.Minimize:
+                    MinimizeWindow();
+                    break;
+                case WindowHitArea.Maximize:
+                    SetMaximized(WindowState != WindowState.Maximized);
+                    break;
+                default:
+                    SetMode("dock");
+                    break;
+            }
+        }), DispatcherPriority.Input);
+        return true;
+    }
+
+    // The page owns the layout of its header, so it reports the caption boxes
+    // after every change that can move them. Only a report that matches the
+    // window the user sees is kept: a stale box would otherwise turn a part of
+    // the surface into a drag handle or a caption button.
+    private void ApplyWindowChrome(JsonElement root)
+    {
+        if (_mode != "full" || _fullscreen || WindowState == WindowState.Minimized)
+        {
+            _windowChrome = WindowChrome.None;
+            return;
+        }
+
+        WindowChromeRect minimize = default, maximize = default, close = default;
+        if (root.TryGetProperty("buttons", out var buttons) && buttons.ValueKind == JsonValueKind.Object)
+        {
+            minimize = ReadChromeRect(buttons, "minimize");
+            maximize = ReadChromeRect(buttons, "maximize");
+            close = ReadChromeRect(buttons, "close");
+        }
+
+        // The header also holds page controls; they are client islands inside
+        // the caption, not part of the drag strip.
+        var content = new List<WindowChromeRect>();
+        if (root.TryGetProperty("content", out var islands) && islands.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var island in islands.EnumerateArray())
+            {
+                if (content.Count >= WindowChromeMaxContent) break;
+                var rect = ReadChromeRect(island);
+                if (rect.IsValid) content.Add(rect);
+            }
+        }
+
+        var chrome = new WindowChrome(ReadChromeRect(root, "drag"), minimize, maximize, close, content);
+
+        var width = ReadChromeNumber(root, "width");
+        var height = ReadChromeNumber(root, "height");
+        var currentWidth = ActualWidth > 0 ? ActualWidth : Width;
+        var currentHeight = ActualHeight > 0 ? ActualHeight : Height;
+        var matches = Math.Abs(width - currentWidth) <= WindowChromeSizeToleranceDip &&
+                      Math.Abs(height - currentHeight) <= WindowChromeSizeToleranceDip;
+        _windowChrome = matches && chrome.IsUsable ? chrome : WindowChrome.None;
+    }
+
+    private static WindowChromeRect ReadChromeRect(JsonElement parent, string name) =>
+        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var rect)
+            ? ReadChromeRect(rect)
+            : default;
+
+    private static WindowChromeRect ReadChromeRect(JsonElement rect)
+    {
+        if (rect.ValueKind != JsonValueKind.Object) return default;
+        return new WindowChromeRect(
+            ReadChromeNumber(rect, "left"),
+            ReadChromeNumber(rect, "top"),
+            ReadChromeNumber(rect, "width"),
+            ReadChromeNumber(rect, "height"));
+    }
+
+    private static double ReadChromeNumber(JsonElement parent, string name) =>
+        parent.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.Number &&
+        value.TryGetDouble(out var number) &&
+        double.IsFinite(number)
+            ? number
+            : double.NaN;
+
     // The UI paints its window controls from this host-owned state. It carries
     // no user content, only the mode and the three window flags.
     private void NotifyWindowState()
@@ -2818,7 +3069,13 @@ public partial class MainWindow : Window
             mode = _mode,
             fullscreen = _fullscreen,
             maximized = WindowState == WindowState.Maximized,
-            minimized = WindowState == WindowState.Minimized
+            minimized = WindowState == WindowState.Minimized,
+            // Maximized and genuine fullscreen are two different states, and the
+            // page paints its controls from this name instead of guessing from
+            // the two flags.
+            presentation = _fullscreen
+                ? "fullscreen"
+                : WindowState == WindowState.Maximized ? "maximized" : "normal"
         };
         _ = ExecuteScriptAsync(
             $"window.ShavinHost && window.ShavinHost.windowStateChanged({JsonSerializer.Serialize(payload)});");
@@ -3307,7 +3564,78 @@ public partial class MainWindow : Window
     private static class NativeMethods
     {
         internal const int WmGetMinMaxInfo = 0x0024;
+        internal const int WmNcHitTest = 0x0084;
+        internal const int WmNcLButtonDown = 0x00A1;
+        internal const int WmNcLButtonDblClk = 0x00A3;
+        internal const int WmExitSizeMove = 0x0232;
         private const uint MonitorDefaultToNearest = 2;
+
+        // Non-client hit-test codes (HT*). The caption buttons are what make the
+        // Windows 11 Snap Layouts flyout appear on hover.
+        internal const int HtClient = 1;
+        internal const int HtCaption = 2;
+        internal const int HtMinButton = 8;
+        internal const int HtMaxButton = 9;
+        internal const int HtLeft = 10;
+        internal const int HtRight = 11;
+        internal const int HtTop = 12;
+        internal const int HtTopLeft = 13;
+        internal const int HtTopRight = 14;
+        internal const int HtBottom = 15;
+        internal const int HtBottomLeft = 16;
+        internal const int HtBottomRight = 17;
+        internal const int HtClose = 20;
+
+        private const int GwlStyle = -16;
+        private const int WsSysMenu = 0x00080000;
+        private const int WsMinimizeBox = 0x00020000;
+        private const int WsMaximizeBox = 0x00010000;
+        private const int WsCaptionBits = WsSysMenu | WsMinimizeBox | WsMaximizeBox;
+
+        // GetWindowLongPtrW only exists as a real export in 64-bit user32; on a
+        // 32-bit process the pointer-width call is GetWindowLongW.
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+        private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int index);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+        private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int index, IntPtr value);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+        private static extern int GetWindowLong32(IntPtr hWnd, int index);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+        private static extern int SetWindowLong32(IntPtr hWnd, int index, int value);
+
+        private static long GetWindowStyle(IntPtr hWnd) =>
+            IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, GwlStyle).ToInt64() : GetWindowLong32(hWnd, GwlStyle);
+
+        private static void SetWindowStyle(IntPtr hWnd, long style)
+        {
+            if (IntPtr.Size == 8) SetWindowLongPtr64(hWnd, GwlStyle, new IntPtr(style));
+            else SetWindowLong32(hWnd, GwlStyle, unchecked((int)style));
+        }
+
+        // The dock and the popup are tray surfaces and must not offer a system
+        // menu, a taskbar maximize or a Snap target; the full window must. These
+        // bits draw nothing on a WS_POPUP window, so adding and removing them at
+        // runtime never changes the painted frame or the composition surface.
+        internal static bool TrySetCaptionStyles(IntPtr hWnd, bool enabled)
+        {
+            if (hWnd == IntPtr.Zero) return false;
+            try
+            {
+                var style = GetWindowStyle(hWnd);
+                if (style == 0) return false;
+                var next = enabled ? style | WsCaptionBits : style & ~WsCaptionBits;
+                if (next == style) return true;
+                SetWindowStyle(hWnd, next);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         [System.Runtime.InteropServices.DllImport("gdi32.dll")]
         internal static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
@@ -3361,6 +3689,37 @@ public partial class MainWindow : Window
                 return SetWindowPos(hWnd, IntPtr.Zero,
                     (int)Math.Round(leftPx), (int)Math.Round(topPx), 0, 0,
                     SwpNoSize | SwpNoZOrder | SwpNoActivate);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool GetClientRect(IntPtr hWnd, out WindowRect rect);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool ClientToScreen(IntPtr hWnd, ref NativePoint point);
+
+        // Device pixels of the client area's top-left corner. The client origin
+        // is what a page-measured DIP belongs to; the window rect's top-left is
+        // only the same point when the window has no native frame.
+        internal static bool TryGetClientOriginPixels(IntPtr hWnd, out double x, out double y)
+        {
+            x = 0;
+            y = 0;
+            if (hWnd == IntPtr.Zero) return false;
+            try
+            {
+                if (!GetClientRect(hWnd, out var client) || client.Right <= client.Left) return false;
+                var origin = new NativePoint();
+                if (!ClientToScreen(hWnd, ref origin)) return false;
+                x = origin.X;
+                y = origin.Y;
+                return true;
             }
             catch
             {
