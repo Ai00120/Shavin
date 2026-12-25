@@ -231,7 +231,7 @@ async function scrollbarOf(page, selector) {
 
 // ---------- dock ----------
 {
-  const { context, page } = await openPage('high-contrast', 'dock', { width: 88, height: 88 });
+  const { context, page } = await openPage('high-contrast', 'dock', { width: 148, height: 72 });
   assert.equal(await page.evaluate(() => document.body.dataset.theme), 'high-contrast');
   assert.equal(await page.evaluate(() => document.documentElement.style.colorScheme), 'dark');
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent').trim()), '#ffd400');
@@ -276,8 +276,8 @@ async function scrollbarOf(page, selector) {
   await page.click('#fullSettings');
   await page.waitForFunction(() => Boolean(document.querySelector('#modalRoot .modal-card')));
   await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => document.querySelector('#modalRoot .segmented button.on:last-of-type')?.textContent), 'High contrast');
-  await assertReadable(page, '#modalRoot .segmented button.on:last-of-type', 'high-contrast settings');
+  assert.equal(await page.evaluate(() => document.querySelector('#themePicker .theme-option.on')?.dataset.themeChoice), 'high-contrast');
+  await assertReadable(page, '#themePicker .theme-option.on', 'high-contrast settings');
   await assertReadable(page, '#modalRoot h3', 'high-contrast settings');
   await assertAllTextReadable(page, 'high-contrast settings');
   await page.mouse.move(1, 1);
@@ -297,7 +297,7 @@ async function scrollbarOf(page, selector) {
   await page.click('#popupSettings');
   await page.waitForFunction(() => Boolean(document.querySelector('#modalRoot .modal-card')));
   await page.waitForTimeout(300);
-  await assertReadable(page, '#modalRoot .segmented button.on:last-of-type', 'high-contrast narrow settings');
+  await assertReadable(page, '#themePicker .theme-option.on', 'high-contrast narrow settings');
   await assertAllTextReadable(page, 'high-contrast narrow settings');
   await page.screenshot({ path: path.join(OUT, 'high-contrast-settings-narrow.png') });
   await context.close();

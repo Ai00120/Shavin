@@ -63,14 +63,48 @@ export function openSettings(state) {
     h('button', { type: 'button', class: prefs.uiLocale === 'en' ? 'on' : '', onclick: () => { state.setLocale('en'); rerender(); } }, 'English')
   ]);
 
-  const themeButtons = h('div', { class: 'segmented' }, ['dark', 'light', 'high-contrast'].map((theme) => h('button', {
-    type: 'button', class: prefs.theme === theme ? 'on' : '',
-    onclick: (event) => {
-      apply({ theme });
-      for (const btn of themeButtons.children) btn.classList.remove('on');
-      event.currentTarget.classList.add('on');
-    }
-  }, theme === 'dark' ? t('dark') : theme === 'light' ? t('light') : 'High contrast')));
+  // Premium theme picker: one preview card per identity.  The stored ids `dark`
+  // and `light` keep their meaning, so a document saved before these identities
+  // existed still selects Ember Dusk or Warm Paper.
+  const THEME_CHOICES = [
+    { id: 'dark', labelKey: 'themeEmberDusk' },
+    { id: 'light', labelKey: 'themeWarmPaper' },
+    { id: 'high-contrast', labelKey: 'themeHighContrast' },
+    { id: 'obsidian', labelKey: 'themeObsidian' },
+    { id: 'midnight', labelKey: 'themeMidnight' },
+    { id: 'nordic', labelKey: 'themeNordic' }
+  ];
+  const themePicker = h('div', {
+    class: 'theme-picker',
+    id: 'themePicker',
+    role: 'group'
+  }, THEME_CHOICES.map((choice) => {
+    const name = t(choice.labelKey);
+    const selected = prefs.theme === choice.id;
+    return h('button', {
+      type: 'button', class: `theme-option${selected ? ' on' : ''}`,
+      dataset: { themeChoice: choice.id },
+      'aria-pressed': selected ? 'true' : 'false',
+      'aria-label': name,
+      title: name,
+      onclick: (event) => {
+        apply({ theme: choice.id });
+        for (const btn of themePicker.children) {
+          const on = btn === event.currentTarget;
+          btn.classList.toggle('on', on);
+          btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        }
+      }
+    }, [
+      h('span', { class: 'theme-preview', 'aria-hidden': 'true' }, [
+        h('span', { class: 'theme-preview-panel' }),
+        h('span', { class: 'theme-preview-line' }),
+        h('span', { class: 'theme-preview-line low' }),
+        h('span', { class: 'theme-preview-dot' })
+      ]),
+      h('span', { class: 'theme-option-name' }, name)
+    ]);
+  }));
 
   const secondaryBox = h('div', { class: 'segmented', id: 'secondaryCalendarControl' });
   // The dialog is not re-rendered after a toggle, so every handler reads the
@@ -985,7 +1019,7 @@ export function openSettings(state) {
       : null,
     h('div', { class: 'settings-grid' }, [
       formRow(t('language'), langButtons),
-      formRow(t('theme'), themeButtons),
+      formRow(t('theme'), themePicker),
       formRow(t('primaryCalendar'), primarySelect),
       formRow(t('secondaryCalendars'), secondaryBox),
       formRow(t('firstDayOfWeek'), firstDaySelect),

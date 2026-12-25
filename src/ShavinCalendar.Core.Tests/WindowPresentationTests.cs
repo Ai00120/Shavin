@@ -158,9 +158,39 @@ public sealed class WindowPresentationTests
     {
         var placement = new WindowPlacement(1512.5, 843, 1100, 780);
         var text = WindowPlacementText.Format(placement);
-        Assert.True(WindowPlacementText.TryParse(text, out var restored));
+        Assert.True(WindowPlacementText.TryParse(text, out var restored, out var presentation));
         Assert.Equal(placement, restored);
-        Assert.StartsWith("wp1|", text);
+        Assert.Equal(WindowPresentation.Normal, presentation);
+        Assert.StartsWith("wp2|", text);
+    }
+
+    [Fact]
+    public void The_maximized_presentation_round_trips_with_its_restore_down_box()
+    {
+        var placement = new WindowPlacement(300, 220, 1100, 780);
+        var text = WindowPlacementText.Format(placement, WindowPresentation.Maximized);
+
+        Assert.True(WindowPlacementText.TryParse(text, out var restored, out var presentation));
+        Assert.Equal(placement, restored);
+        Assert.Equal(WindowPresentation.Maximized, presentation);
+        Assert.EndsWith("|maximized", text);
+    }
+
+    [Fact]
+    public void Genuine_fullscreen_is_never_written_to_the_registry()
+    {
+        var text = WindowPlacementText.Format(
+            new WindowPlacement(0, 0, 1920, 1080), WindowPresentation.Fullscreen);
+        Assert.EndsWith("|normal", text);
+        Assert.DoesNotContain("fullscreen", text);
+    }
+
+    [Fact]
+    public void A_windowed_only_legacy_value_still_loads_as_a_normal_window()
+    {
+        Assert.True(WindowPlacementText.TryParse("wp1|300|220|1100|780", out var placement, out var presentation));
+        Assert.Equal(new WindowPlacement(300, 220, 1100, 780), placement);
+        Assert.Equal(WindowPresentation.Normal, presentation);
     }
 
     [Theory]
@@ -172,8 +202,55 @@ public sealed class WindowPresentationTests
     [InlineData("wp1|1|2|0|4")]
     [InlineData("wp1|1|2|3|-4")]
     [InlineData("wp1|one|2|3|4")]
+    [InlineData("wp2|1|2|3")]
+    [InlineData("wp2|1|2|3|4|5|6")]
+    [InlineData("wp2|1|2|3|4|fullscreen")]
+    [InlineData("wp2|1|2|3|4|")]
+    [InlineData("wp2|nan|2|3|4|normal")]
+    [InlineData("wp2|1|2|0|4|normal")]
     public void A_damaged_placement_text_is_rejected(string text)
     {
         Assert.False(WindowPlacementText.TryParse(text, out _));
+    }
+
+    [Fact]
+    public void A_first_opening_is_maximized_over_a_windowed_restore_box()
+    {
+        var first = WindowPresentationPlanner.FirstOpen(PrimaryWork, 1100, 780, 900, 600);
+
+        Assert.Equal(WindowPresentation.Maximized, first.Presentation);
+        // The restore-down box is the documented windowed size, centred, so the
+        // maximize control has a real destination instead of the work area.
+        Assert.Equal(1100, first.Placement.WidthDip, 6);
+        Assert.Equal(780, first.Placement.HeightDip, 6);
+        Assert.InRange(first.Placement.LeftPx, PrimaryWork.Left, PrimaryWork.Right - 1100);
+        Assert.InRange(first.Placement.TopPx, PrimaryWork.Top, PrimaryWork.Bottom - 780);
+
+        var maximized = WindowPresentationPlanner.MaximizedBox(PrimaryWork);
+        Assert.True(maximized.HeightDip > first.Placement.HeightDip);
+    }
+
+    [Fact]
+    public void A_first_opening_on_a_small_work_area_is_clamped_by_the_restore_policy()
+    {
+        var tiny = new MonitorWorkArea(0, 0, 800, 600, 1.0);
+        var first = WindowPresentationPlanner.FirstOpen(tiny, 1100, 780, 900, 600);
+        var restored = WindowPresentationPlanner.Restore(first, new[] { tiny });
+
+        Assert.Equal(WindowPresentation.Maximized, restored.Presentation);
+        Assert.True(restored.Placement.WidthDip <= 800);
+        Assert.True(restored.Placement.HeightDip <= 600);
+    }
+
+    [Fact]
+    public void A_maximized_snapshot_from_a_missing_display_stays_maximized_and_visible()
+    {
+        var snapshot = WindowPresentationPlanner.Capture(
+            WindowPresentation.Maximized, new WindowPlacement(5000, 3000, 1100, 780));
+        var restored = WindowPresentationPlanner.Restore(snapshot, new[] { PrimaryWork });
+
+        Assert.Equal(WindowPresentation.Maximized, restored.Presentation);
+        Assert.InRange(restored.Placement.LeftPx, PrimaryWork.Left, PrimaryWork.Right - 1100);
+        Assert.InRange(restored.Placement.TopPx, PrimaryWork.Top, PrimaryWork.Bottom - 780);
     }
 }

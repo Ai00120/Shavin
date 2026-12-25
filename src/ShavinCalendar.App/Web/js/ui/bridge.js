@@ -149,7 +149,10 @@ if (HOST) {
       scheduleRetry(reason);
     },
     hostModeChanged(mode) {
-      notifyListeners('mode', mode);
+      // A host confirmation is distinct from the page's own mode request: the
+      // page paints a surface only after the native box has moved, so the
+      // previous surface is never shown at the new size.
+      notifyListeners('host-mode', mode);
     },
     // The host owns genuine fullscreen and the native maximize/minimize state;
     // the page only paints the controls from this snapshot.
@@ -265,6 +268,13 @@ export const bridge = {
     if (Number.isInteger(dragId) && dragId >= 0) payload.dragId = dragId;
     window.chrome.webview.postMessage(payload);
   },
+  // The caption boxes of the full surface, so the host can answer the window's
+  // native hit test (drag, edge resize, Snap Layouts) instead of treating the
+  // whole surface as client pixels. A null payload clears the report.
+  windowChrome(chrome = null) {
+    if (!HOST) return;
+    window.chrome.webview.postMessage({ protocol: 1, action: 'windowChrome', ...(chrome || {}) });
+  },
   // Genuine desktop fullscreen, not a CSS enlargement. The host applies the
   // monitor bounds and reports the resulting state back.
   fullscreen(enabled = true) {
@@ -300,6 +310,12 @@ export const bridge = {
   // The host clamps the distance; the UI only persists and forwards it.
   dockSnap(distance) {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'dockSnap', distance });
+  },
+  // The native entrance fade follows the same rule as the page: reduced
+  // motion, the OS preference or high contrast keeps the surface instant.
+  // The browser fallback has no native window and needs no message.
+  motion(reduced) {
+    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'motion', reduced: Boolean(reduced) });
   },
   // The host applies only the fields it receives, so a message that carries
   // just one of them keeps the other state untouched.

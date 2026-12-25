@@ -12,7 +12,8 @@ import {
 } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
 import {
   ACCENT_THEME, ACCENT_CONTRAST_MIN, ACCENT_VARIABLES, LEGACY_ACCENT_DEFAULT,
-  THEME_ACCENTS, THEME_BACKGROUNDS, FONT_FAMILY_DEFAULT, TEXT_SIZES, TEXT_SIZE_DEFAULT,
+  THEME_ACCENTS, THEME_BACKGROUNDS, THEME_IDS, LIGHT_THEME_IDS, THEME_DEFAULT,
+  isLightTheme, isKnownTheme, FONT_FAMILY_DEFAULT, TEXT_SIZES, TEXT_SIZE_DEFAULT,
   DENSITIES, DENSITY_DEFAULT, POPUP_SIZES, POPUP_SIZE_DEFAULT,
   WINDOW_OPACITY_MIN_PERCENT, WINDOW_OPACITY_MAX_PERCENT, WINDOW_OPACITY_DEFAULT_PERCENT,
   normalizeAccentPreference, normalizeFontFamily, normalizeTextSize, normalizeDensity,
@@ -31,7 +32,7 @@ const settingsJs = read('src/ShavinCalendar.App/Web/js/ui/settings.js');
 const indexHtml = read('src/ShavinCalendar.App/Web/index.html');
 const validator = read('src/ShavinCalendar.Core/BridgeMessageValidator.cs');
 
-const THEMES = ['dark', 'light', 'high-contrast'];
+const THEMES = ['dark', 'light', 'high-contrast', 'obsidian', 'midnight', 'nordic'];
 
 test('every appearance key has its documented default', () => {
   const defaults = defaultPreferences();
@@ -340,7 +341,7 @@ test('the CSS token layer covers every font size and both multipliers', () => {
   assert.match(css, /:root\[data-density="compact"\]\{--density:\.85\}/);
   assert.ok(css.includes('calc(8px * var(--density))'), 'density must drive real spacing');
   // The dock keeps its own scale (DCK-01) and is not rescaled by text size.
-  assert.match(css, /\.dock\{--dock-orb:80px;--dock-clock:16\.5px;/);
+  assert.match(css, /\.dock\{--dock-w:140px;--dock-h:64px;--dock-clock:17px;/);
   assert.doesNotMatch(css, /--dock-clock:calc\(/);
 });
 
@@ -352,7 +353,11 @@ test('the accent, font and density switches are declared in the stylesheet', () 
     'the automatic font keeps the shipped English behaviour');
   assert.match(css, /body\[data-accent="custom"\] \.primary-btn/,
     'a user accent must carry readable label text');
-  assert.match(css, /body\[data-accent="custom"\] \.dock-orb\{background:linear-gradient\(150deg,var\(--accent\),var\(--accent-2\)\)\}/);
+  // The dock island is a theme surface, so a user accent recolours its mark and
+  // indicator instead of flooding the whole capsule with a gradient.
+  assert.match(css, /\.dock-mark\{[^}]*color:var\(--accent\)/, 'the dock mark follows the accent');
+  assert.doesNotMatch(css, /body\[data-accent="custom"\] \.dock-orb\{/,
+    'a user accent never repaints the island surface');
 });
 
 test('every appearance label exists in both locales', () => {
@@ -360,7 +365,8 @@ test('every appearance label exists in both locales', () => {
     'appearance', 'appearanceHint', 'accentThemeDefault', 'accentContrastAdjusted',
     'appearanceHighContrast', 'fontFamily', 'fontAuto', 'fontVazirmatn', 'textSizeHint',
     'densityHint', 'popupSize', 'windowOpacity', 'opacityPercent', 'opacityHint', 'resetSetting',
-    'accent', 'density', 'fontSize', 'dockSize', 'small', 'medium', 'large', 'comfortable', 'compact'
+    'accent', 'density', 'fontSize', 'dockSize', 'small', 'medium', 'large', 'comfortable', 'compact',
+    'themeEmberDusk', 'themeWarmPaper', 'themeHighContrast', 'themeObsidian', 'themeMidnight', 'themeNordic'
   ];
   for (const key of keys) {
     for (const locale of ['fa', 'en']) {
@@ -370,3 +376,87 @@ test('every appearance label exists in both locales', () => {
     }
   }
 });
+
+function blockTokens(selector) {
+  const start = css.indexOf(selector);
+  assert.ok(start >= 0, `style.css must declare ${selector}`);
+  const open = css.indexOf('{', start);
+  const close = css.indexOf('}', open);
+  const tokens = {};
+  for (const match of css.slice(open + 1, close).matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) tokens[match[1]] = match[2].trim();
+  return tokens;
+}
+
+test('the six theme identities are distinct, complete and readable', () => {
+  assert.deepEqual([...THEME_IDS], ['dark', 'light', 'high-contrast', 'obsidian', 'midnight', 'nordic']);
+  assert.equal(THEME_DEFAULT, 'dark');
+  assert.deepEqual([...LIGHT_THEME_IDS], ['light', 'nordic']);
+  assert.equal(isLightTheme('light'), true);
+  assert.equal(isLightTheme('nordic'), true);
+  assert.equal(isLightTheme('obsidian'), false);
+  assert.equal(isLightTheme('midnight'), false);
+  assert.equal(isKnownTheme('nordic'), true);
+  assert.equal(isKnownTheme('neon'), false);
+
+  // The original ids keep the exact background and accent a saved document
+  // already rendered; the new ids are accepted by the same validator.
+  assert.equal(THEME_BACKGROUNDS.dark, '#14100f');
+  assert.equal(THEME_BACKGROUNDS.light, '#f7f1e8');
+  assert.equal(THEME_BACKGROUNDS['high-contrast'], '#000000');
+  for (const theme of THEME_IDS) {
+    assert.equal(normalizePreferences({ theme }).theme, theme);
+    const resolved = resolveAccent(ACCENT_THEME, theme);
+    assert.ok(resolved.contrast >= 3, `${theme}: curated accent is washed out (${resolved.contrast.toFixed(2)})`);
+  }
+  const backgrounds = new Set(THEME_IDS.map((theme) => THEME_BACKGROUNDS[theme]));
+  assert.equal(backgrounds.size, THEME_IDS.length, 'every identity paints its own background');
+  const accents = new Set(THEME_IDS.map((theme) => THEME_ACCENTS[theme]));
+  assert.equal(accents.size, THEME_IDS.length, 'every identity ships its own accent');
+
+  const base = blockTokens(':root{');
+  const shared = [
+    'bg', 'glass', 'glass-strong', 'surface', 'surface-hover', 'surface-pressed',
+    'scrollbar-track', 'scrollbar-thumb', 'scrollbar-thumb-hover', 'line', 'line-strong',
+    'text', 'muted', 'faint', 'accent', 'accent-2', 'accent-soft', 'accent-line',
+    'accent-glow', 'on-accent', 'today-a', 'today-b', 'outside', 'outside-faint',
+    'outside-red', 'outside-gold', 'field', 'card', 'scrim', 'check', 'gold', 'gold-line',
+    'gold-soft', 'red', 'red-line', 'red-soft', 'on-red', 'green', 'green-line',
+    'green-soft', 'on-green', 'purple', 'purple-line', 'orange', 'orange-line',
+    'orange-soft', 'shadow', 'focus', 'blur'
+  ];
+  for (const theme of THEME_IDS) {
+    const block = theme === 'dark' ? base : blockTokens(`body[data-theme="${theme}"]`);
+    const tokens = theme === 'dark' ? base : { ...base, ...block };
+    for (const token of shared) {
+      assert.ok(tokens[token], `${theme} declares --${token}`);
+    }
+    const bg = tokens.bg.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+    assert.equal(bg, THEME_BACKGROUNDS[theme], `${theme}: --bg matches the contrast background`);
+    assert.equal(tokens.accent, THEME_ACCENTS[theme], `${theme}: --accent is the curated accent`);
+    assert.equal(tokens['on-accent'], tokens.check, `${theme}: the checkbox tick mirrors --on-accent`);
+    if (isLightTheme(theme)) {
+      assert.match(css, new RegExp(`body\\[data-theme="${theme}"\\]\\{[^}]*color-scheme:light;`),
+        `${theme}: native surfaces use the light palette`);
+    }
+    // The page gradient for each identity exists, so the body never falls
+    // back to the Ember Dusk ambient light.
+    if (theme !== 'dark') {
+      assert.ok(css.includes(`body.web[data-theme="${theme}"]{background:`), `${theme}: page background is declared`);
+    }
+  }
+});
+
+test('the settings surface previews every identity and drives the stored theme', () => {
+  assert.match(settingsJs, /class: 'theme-picker'/);
+  assert.match(settingsJs, /id: 'themePicker'/);
+  assert.match(settingsJs, /dataset: \{ themeChoice: choice\.id \}/);
+  assert.match(settingsJs, /apply\(\{ theme: choice\.id \}\)/);
+  for (const theme of THEME_IDS) {
+    assert.ok(settingsJs.includes(`id: '${theme}'`), `the picker offers ${theme}`);
+    assert.match(css, new RegExp(`\\.theme-option\\[data-theme-choice="${theme}"\\]\\{[^}]*--pv-bg:[^;]+;[^}]*--pv-accent:[^;]+`),
+      `${theme} needs a preview swatch`);
+  }
+  // The preview is a fixed-size grid, so a selection never reflows the dialog.
+  assert.match(css, /\.theme-picker\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+});
+

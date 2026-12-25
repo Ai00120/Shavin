@@ -149,15 +149,28 @@ public static class DockGeometry
     /// <summary>
     /// The dock window box. The canonical position is clamped first, so a stored
     /// point from a display that is gone lands inside the monitor that now owns
-    /// it; the result is still in device pixels.
+    /// it; the result is still in device pixels. The dock is an edge island, so
+    /// its width and height differ; this square overload is kept for callers
+    /// that model the dock as a square fixture.
     /// </summary>
     public static WindowPlacement PlaceDock(
-        double leftPx, double topPx, double sizeDip, MonitorWorkArea area, double marginDip)
+        double leftPx, double topPx, double sizeDip, MonitorWorkArea area, double marginDip) =>
+        PlaceDock(leftPx, topPx, sizeDip, sizeDip, area, marginDip);
+
+    /// <summary>
+    /// The edge-island dock box: a capsule of widthDip x heightDip DIPs, clamped
+    /// inside the monitor work area by a margin that is also measured in device
+    /// pixels so it stays a constant DIP gap on every scale.
+    /// </summary>
+    public static WindowPlacement PlaceDock(
+        double leftPx, double topPx, double widthDip, double heightDip,
+        MonitorWorkArea area, double marginDip)
     {
         var scale = SafeScale(area.Scale);
-        var sizePx = sizeDip * scale;
-        var (left, top) = ClampIntoWorkArea(leftPx, topPx, sizePx, sizePx, area, marginDip * scale);
-        return new WindowPlacement(left, top, sizeDip, sizeDip);
+        var widthPx = Math.Max(1, widthDip) * scale;
+        var heightPx = Math.Max(1, heightDip) * scale;
+        var (left, top) = ClampIntoWorkArea(leftPx, topPx, widthPx, heightPx, area, marginDip * scale);
+        return new WindowPlacement(left, top, widthDip, heightDip);
     }
 
     /// <summary>
@@ -168,6 +181,16 @@ public static class DockGeometry
     /// </summary>
     public static WindowPlacement PlacePopup(
         double dockLeftPx, double dockTopPx, double dockSizeDip,
+        double widthDip, double heightDip, MonitorWorkArea area) =>
+        PlacePopup(dockLeftPx, dockTopPx, dockSizeDip, dockSizeDip, widthDip, heightDip, area);
+
+    /// <summary>
+    /// The popup box next to the edge-island dock. The island is wider than it
+    /// is tall, so the popup flips above/below its height and stays aligned with
+    /// its inward edge; the result opens toward the interior of the monitor.
+    /// </summary>
+    public static WindowPlacement PlacePopup(
+        double dockLeftPx, double dockTopPx, double dockWidthDip, double dockHeightDip,
         double widthDip, double heightDip, MonitorWorkArea area)
     {
         var scale = SafeScale(area.Scale);
@@ -177,9 +200,9 @@ public static class DockGeometry
         var height = Math.Max(1, Math.Min(heightDip, work.Height - PopupShrink));
         var dockLeft = ToDip(dockLeftPx, scale);
         var dockTop = ToDip(dockTopPx, scale);
-        var left = Clamp(dockLeft + dockSizeDip - width, work.Left + margin, work.Right - width - margin);
+        var left = Clamp(dockLeft + dockWidthDip - width, work.Left + margin, work.Right - width - margin);
         var above = dockTop - height - PopupGap;
-        var below = dockTop + dockSizeDip + PopupGap;
+        var below = dockTop + dockHeightDip + PopupGap;
         var top = Clamp(
             above >= work.Top + margin ? above : below,
             work.Top + margin,
@@ -199,12 +222,26 @@ public static class DockGeometry
         bool hasStoredPosition, double storedLeftPx, double storedTopPx,
         double dockLeftPx, double dockTopPx, double dockSizeDip,
         double widthDip, double heightDip,
+        IReadOnlyList<MonitorWorkArea> monitors, MonitorWorkArea dockArea) =>
+        ResolvePopup(
+            hasStoredPosition, storedLeftPx, storedTopPx,
+            dockLeftPx, dockTopPx, dockSizeDip, dockSizeDip,
+            widthDip, heightDip, monitors, dockArea);
+
+    /// <summary>
+    /// The popup box at a user-chosen position, with the edge-island dock box
+    /// used for the default placement when no usable position is stored.
+    /// </summary>
+    public static WindowPlacement ResolvePopup(
+        bool hasStoredPosition, double storedLeftPx, double storedTopPx,
+        double dockLeftPx, double dockTopPx, double dockWidthDip, double dockHeightDip,
+        double widthDip, double heightDip,
         IReadOnlyList<MonitorWorkArea> monitors, MonitorWorkArea dockArea)
     {
         if (!hasStoredPosition || !double.IsFinite(storedLeftPx) || !double.IsFinite(storedTopPx) ||
             monitors is null || monitors.Count == 0)
         {
-            return PlacePopup(dockLeftPx, dockTopPx, dockSizeDip, widthDip, heightDip, dockArea);
+            return PlacePopup(dockLeftPx, dockTopPx, dockWidthDip, dockHeightDip, widthDip, heightDip, dockArea);
         }
 
         var index = FindMonitorIndexForPlacement(

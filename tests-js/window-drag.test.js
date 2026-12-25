@@ -18,6 +18,7 @@ const indexHtml = read('src/ShavinCalendar.App/Web/index.html');
 const styleCss = read('src/ShavinCalendar.App/Web/style.css');
 const i18nJs = read('src/ShavinCalendar.App/Web/js/core/i18n.js');
 const mainWindow = read('src/ShavinCalendar.App/MainWindow.xaml.cs');
+const windowSurface = read('src/ShavinCalendar.Core/WindowSurface.cs');
 const validator = read('src/ShavinCalendar.Core/BridgeMessageValidator.cs');
 const presentation = read('src/ShavinCalendar.Core/WindowPresentation.cs');
 
@@ -121,7 +122,11 @@ test('leaving fullscreen restores maximized or the exact windowed box', () => {
 });
 
 test('fullscreen and maximized drop the rounded window region', () => {
-  assert.match(mainWindow, /if \(_fullscreen \|\| WindowState == WindowState\.Maximized \|\| _mode == "full"\)\s*\{\s*NativeMethods\.SetWindowRgn\(handle, IntPtr\.Zero, true\);/);
+  // Core decides the shape (it is pure and testable off Windows); a square
+  // surface clears the region instead of applying a rounded one.
+  assert.match(windowSurface, /if \(fullscreen \|\| maximized \|\| string\.Equals\(mode, "full", StringComparison\.Ordinal\)\)\s*return WindowRegionPlan\.SquareSurface;/);
+  assert.match(mainWindow, /if \(plan\.Square\)\s*\{\s*NativeMethods\.SetWindowRgn\(handle, IntPtr\.Zero, true\);/);
+  assert.doesNotMatch(mainWindow, /if \(_fullscreen \|\| WindowState == WindowState\.Maximized \|\| _mode == "full"\)/);
 });
 
 test('Escape and F11 leave fullscreen from the keyboard', () => {
@@ -154,7 +159,7 @@ test('the window state reaches the page and paints the controls', () => {
   assert.match(mainWindow, /window\.ShavinHost && window\.ShavinHost\.windowStateChanged\(/);
   assert.match(mainWindow, /hostModeChanged\('\{_mode\}'\);[\s\S]*?NotifyWindowState\(\);/);
   assert.match(mainWindow, /fullscreen = _fullscreen,\s*maximized = WindowState == WindowState\.Maximized,\s*minimized = WindowState == WindowState\.Minimized/);
-  assert.match(appJs, /} else if \(type === 'window-state'\) \{\s*this\.applyWindowState\(payload\);/);
+  assert.match(appJs, /} else if \(type === 'window-state'\) \{\s*const previous = this\._mode;\s*this\.applyWindowState\(payload\);\s*if \(this\._mode !== previous\) this\.paintActiveSurface\(\);\s*this\.endSurfaceSwitch\(payload\?\.mode\);/);
   assert.match(appJs, /document\.body\.dataset\.fullscreen = this\._fullscreen \? 'true' : 'false';/);
   assert.match(appJs, /set\('fullFullscreen', this\._fullscreen \? 'exitFullscreen' : 'enterFullscreen', this\._fullscreen,\s*this\._fullscreen \? 'exit-fullscreen' : 'fullscreen'\);/);
   assert.match(appJs, /set\('fullMaximize', this\._maximized \? 'restoreWindow' : 'maximize', this\._maximized,\s*this\._maximized \? 'restore' : 'maximize'\);/);

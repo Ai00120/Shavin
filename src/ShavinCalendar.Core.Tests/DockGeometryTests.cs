@@ -244,6 +244,54 @@ public sealed class DockGeometryTests
     }
 
     [Fact]
+    public void A_capsule_dock_is_clamped_with_its_own_width_and_height()
+    {
+        // The edge island is wider than it is tall, so the clamp has to use the
+        // real box instead of a square: the old square clamp would leave the
+        // island hanging off the right/bottom work-area edge.
+        var placement = DockGeometry.PlaceDock(5000, 5000, 124, 70, Primary, 8);
+        Assert.Equal(1920 - 124 - 8, placement.LeftPx);
+        Assert.Equal(1040 - 70 - 8, placement.TopPx);
+        Assert.Equal(124, placement.WidthDip);
+        Assert.Equal(70, placement.HeightDip);
+    }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(2.0)]
+    public void A_capsule_dock_stays_inside_the_work_area_at_every_scale(double scale)
+    {
+        var area = new MonitorWorkArea(0, 0, 1920 * scale, 1040 * scale, scale);
+        var marginPx = DockSnap.EdgeMargin * scale;
+        foreach (var (left, top) in new[] { (-10.0, -10.0), (99999.0, 99999.0), (0.0, 5000.0) })
+        {
+            var placement = DockGeometry.PlaceDock(left, top, 124, 70, area, DockSnap.EdgeMargin);
+            Assert.InRange(placement.LeftPx, marginPx, area.Right - 124 * scale - marginPx);
+            Assert.InRange(placement.TopPx, marginPx, area.Bottom - 70 * scale - marginPx);
+            Assert.Equal(124, placement.WidthDip);
+            Assert.Equal(70, placement.HeightDip);
+        }
+    }
+
+    [Fact]
+    public void The_popup_sits_above_a_capsule_dock_using_its_height()
+    {
+        var placement = DockGeometry.PlacePopup(1700, 900, 124, 70, 400, 650, Primary);
+        Assert.Equal(1700 + 124 - 400, placement.LeftPx);
+        Assert.Equal(900 - 650 - DockGeometry.PopupGap, placement.TopPx);
+    }
+
+    [Fact]
+    public void The_popup_flips_below_a_capsule_dock_at_the_top_edge()
+    {
+        var placement = DockGeometry.PlacePopup(100, 8, 124, 70, 400, 650, Primary);
+        Assert.Equal(8, placement.LeftPx);
+        Assert.Equal(8 + 70 + DockGeometry.PopupGap, placement.TopPx);
+    }
+
+    [Fact]
     public void The_full_window_is_centred_on_the_dock_monitor()
     {
         var placement = DockGeometry.PlaceFull(1100, 780, 900, 600, Primary);

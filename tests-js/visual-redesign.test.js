@@ -1,0 +1,278 @@
+// Visual redesign acceptance (VISUAL-QA-01): the fast half of the contract.
+//
+// The browser suite (tests-js/browser/visual-redesign.mjs) measures the painted
+// dock, popup, full calendar and settings in Chromium and reviews the reference
+// screenshots.  This test fails before Chromium starts when a theme stops
+// redeclaring a surface token, a component keeps a literal colour, or a shipped
+// palette drifts away from its documented identity.  Neither is Windows
+// runtime evidence: real WPF/WebView2 rendering stays NOT RUN.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseColor, relativeLuminance } from '../src/ShavinCalendar.App/Web/js/core/a11y.js';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
+const CSS = read('src/ShavinCalendar.App/Web/style.css');
+const SCREENSHOTS = read('scripts/ui-screenshots.mjs');
+const VISUAL_SUITE = read('tests-js/browser/visual-redesign.mjs');
+
+const THEMES = {
+  dark: ':root{',
+  light: 'body[data-theme="light"]{',
+  'high-contrast': 'body[data-theme="high-contrast"]{',
+  obsidian: 'body[data-theme="obsidian"]{',
+  midnight: 'body[data-theme="midnight"]{',
+  nordic: 'body[data-theme="nordic"]{'
+};
+// The dock is one capsule in every identity, so its depth tokens are part of
+// the shared set: a theme without them falls back to the dark island and the
+// capsule no longer matches the surface it sits on.
+const ISLAND_TOKENS = ['--island-sheen', '--island-line', '--island-ring', '--island-shadow', '--island-shadow-hover'];
+
+// Every colour a surface can paint.  A theme that forgets one of these falls
+// back to the dark palette, which is exactly the mixed-theme render the
+// redesign removed, so all three blocks must declare all of them.
+const SHARED_TOKENS = [
+  '--bg', '--glass', '--glass-strong', '--surface', '--surface-hover', '--surface-pressed',
+  '--scrollbar-track', '--scrollbar-thumb', '--scrollbar-thumb-hover',
+  '--line', '--line-strong', '--text', '--muted', '--faint',
+  '--accent', '--accent-2', '--accent-soft', '--accent-line', '--accent-glow', '--on-accent',
+  '--today-a', '--today-b',
+  '--outside', '--outside-faint', '--outside-red', '--outside-gold',
+  '--field', '--card', '--scrim', '--check', '--focus',
+  '--gold', '--gold-line', '--gold-soft',
+  '--red', '--red-line', '--red-soft', '--on-red',
+  '--green', '--green-line', '--green-soft', '--on-green',
+  '--purple', '--purple-line', '--orange', '--orange-line', '--orange-soft'
+];
+
+function blockSpan(source, selector) {
+  const selectorIndex = source.indexOf(selector);
+  assert.ok(selectorIndex >= 0, `style.css must declare ${selector}`);
+  const open = source.indexOf('{', selectorIndex);
+  let depth = 0;
+  for (let index = open; index < source.length; index += 1) {
+    if (source[index] === '{') depth += 1;
+    else if (source[index] === '}') {
+      depth -= 1;
+      if (depth === 0) return { start: open + 1, end: index, body: source.slice(open + 1, index) };
+    }
+  }
+  assert.fail(`${selector} must close`);
+}
+
+const themeBlocks = Object.fromEntries(
+  Object.entries(THEMES).map(([name, selector]) => [name, blockSpan(CSS, selector)])
+);
+
+function token(theme, name) {
+  const match = themeBlocks[theme].body.match(new RegExp(`${name}\\s*:\\s*([^;]+);`));
+  assert.ok(match, `the ${theme} theme must declare ${name}`);
+  return match[1].trim();
+}
+
+const hexToRgb = (value) => {
+  const parsed = parseColor(value);
+  assert.ok(parsed, `${value} must be a colour`);
+  return parsed;
+};
+
+test('every theme redeclares the whole surface token set', () => {
+  for (const [name, block] of Object.entries(themeBlocks)) {
+    const declared = new Set([...block.body.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]));
+    const missing = SHARED_TOKENS.filter((tokenName) => !declared.has(tokenName));
+    assert.deepEqual(missing, [], `the ${name} theme must redeclare every surface token`);
+  }
+  // The geometry/typography layer belongs to :root and is inherited, so the
+  // light and high-contrast blocks stay colour-only.
+  for (const name of Object.keys(themeBlocks)) {
+    const declared = new Set([...themeBlocks[name].body.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]));
+    const missing = ISLAND_TOKENS.filter((tokenName) => !declared.has(tokenName));
+    assert.deepEqual(missing, [], `the ${name} theme must declare the dock island depth tokens`);
+  }
+  // The geometry/typography layer belongs to :root and is inherited, so no
+  // theme block restates either scale.
+  for (const name of Object.keys(themeBlocks).filter((theme) => theme !== 'dark')) {
+    assert.equal(/--fs-/.test(themeBlocks[name].body), false, `${name} must not redeclare the type scale`);
+    assert.equal(/--dock-/.test(themeBlocks[name].body), false, `${name} must not redeclare the dock scale`);
+  }
+});
+
+test('the two shipped themes stay one warm family and high contrast stays system', () => {
+  // Ember Dusk and Warm Paper are described in docs/APPEARANCE_FA.md; these are
+  // the two identities the redesign shipped, not a grey default.
+  assert.equal(token('dark', '--bg'), '#14100f');
+  assert.equal(token('dark', '--accent'), '#ff9e78');
+  assert.equal(token('light', '--bg'), '#f7f1e8');
+  assert.equal(token('light', '--accent'), '#ab3f24');
+
+  const warm = (value) => {
+    const { r, g, b } = hexToRgb(value);
+    return r > b && r >= g;
+  };
+  for (const theme of ['dark', 'light']) {
+    for (const name of ['--bg', '--accent', '--accent-2']) {
+      assert.ok(warm(token(theme, name)), `the ${theme} theme keeps a warm ${name} (${token(theme, name)})`);
+    }
+  }
+
+  const dark = relativeLuminance(hexToRgb(token('dark', '--bg')));
+  const light = relativeLuminance(hexToRgb(token('light', '--bg')));
+  assert.ok(dark < 0.05, `the dark background stays an ink surface (${dark.toFixed(3)})`);
+  assert.ok(light > 0.7, `the light background stays a paper surface (${light.toFixed(3)})`);
+
+  // High contrast owns a neutral black surface and its own accent, so no warm
+  // colour survives a system-contrast switch.
+  for (const name of ['--bg', '--card', '--field', '--scrim']) {
+    const { r, g, b } = hexToRgb(token('high-contrast', name));
+    assert.ok(r === g && g === b, `high contrast keeps a neutral ${name} (${token('high-contrast', name)})`);
+  }
+  assert.equal(token('high-contrast', '--accent'), '#ffd400');
+  assert.equal(token('high-contrast', '--accent-glow'), 'transparent');
+});
+
+test('components paint from tokens, not from literal colours', () => {
+  // The ambient fallback behind the transparent native window is the one place
+  // that must restate a palette, because it paints a page background rather
+  // than a component.  Everything else reads a token, so a theme is one block.
+  const ambient = [
+    blockSpan(CSS, 'body.web{'),
+    blockSpan(CSS, 'body.web[data-theme="light"]{'),
+    blockSpan(CSS, 'body.web[data-theme="high-contrast"]{'),
+    blockSpan(CSS, 'body.web[data-theme="obsidian"]{'),
+    blockSpan(CSS, 'body.web[data-theme="midnight"]{'),
+    blockSpan(CSS, 'body.web[data-theme="nordic"]{')
+  ];
+  const themed = Object.values(themeBlocks).map((block) => [block.start, block.end]);
+  // The theme picker previews each identity with that identity's own literals,
+  // so these rules are palette declarations, not component colours.
+  const pickerPreview = [...CSS.matchAll(/^\.theme-option\[data-theme-choice="[a-z-]+"\]\{[^}]*\}/gm)]
+    .map((match) => [match.index, match.index + match[0].length]);
+  // The only literal fallback is a label colour when no accent owns the
+  // surface; it is masked with the same length so the line numbers still match.
+  const allowed = 'var(--on-accent,#fff)';
+  const masked = CSS.replaceAll(allowed, 'var(--on-accent,#XXX)');
+  const offenders = [];
+  for (const match of masked.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) {
+    const index = match.index;
+    if (themed.some(([start, end]) => index >= start && index <= end)) continue;
+    if (pickerPreview.some(([start, end]) => index >= start && index <= end)) continue;
+    if (ambient.some((block) => index >= block.start - 20 && index <= block.end + 20)) continue;
+    const line = masked.slice(0, index).split('\n').length;
+    offenders.push(`line ${line}: ${match[0]}`);
+  }
+  assert.deepEqual(offenders, [], 'a component must read a colour token instead of a literal hex');
+});
+
+test('the browser-build ambient fallback follows each theme background', () => {
+  const dark = blockSpan(CSS, 'body.web{').body;
+  assert.ok(dark.includes(token('dark', '--bg')), 'the dark ambient gradient ends on the dark background token');
+  for (const theme of ['light', 'obsidian', 'midnight', 'nordic']) {
+    const ambient = blockSpan(CSS, `body.web[data-theme="${theme}"]{`).body;
+    assert.ok(ambient.includes(token(theme, '--bg')), `the ${theme} ambient gradient ends on its own background token`);
+  }
+  const light = blockSpan(CSS, 'body.web[data-theme="light"]{').body;
+  assert.ok(light.includes(token('light', '--bg')), 'the light ambient gradient ends on the light background token');
+  assert.match(blockSpan(CSS, 'body.web[data-theme="high-contrast"]{').body, /background:#000/,
+    'high contrast paints a solid black page instead of an ambient gradient');
+});
+
+test('the floating surfaces share one corner radius and the full surface fills its window', () => {
+  const radius = (selector) => {
+    const rule = CSS.slice(CSS.indexOf(`${selector}{`) + selector.length + 1);
+    const match = rule.slice(0, rule.indexOf('}')).match(/border-radius:([^;]+)/);
+    assert.ok(match, `${selector} must declare a corner radius`);
+    return match[1].trim();
+  };
+  assert.equal(radius('.popup'), radius('.modal-card'), 'the popup and a dialog share one corner radius');
+  assert.equal(radius('.popup'), '24px', 'the floating corner radius is the shipped 24px');
+  assert.equal(radius('.full'), '0', 'the full surface is square because it fills the window');
+});
+
+test('the dock is the approved horizontal capsule inside its native frame', () => {
+  // The product decision is a wide, edge-anchored capsule: a pill radius, a
+  // painted island 4 DIP inside the native window at every scale. The painted
+  // half is measured in Chromium (tests-js/browser/visual-redesign.mjs); this
+  // half keeps the declarations in agreement.
+  const mainWindow = read('src/ShavinCalendar.App/MainWindow.xaml.cs');
+  const native = {};
+  for (const size of ['Small', 'Medium', 'Large']) {
+    const width = mainWindow.match(new RegExp(`DockWidth${size}\\s*=\\s*(\\d+);`));
+    const height = mainWindow.match(new RegExp(`DockHeight${size}\\s*=\\s*(\\d+);`));
+    assert.ok(width && height, `MainWindow must declare the ${size} capsule box`);
+    native[size.toLowerCase()] = { width: Number(width[1]), height: Number(height[1]) };
+  }
+  assert.deepEqual(native, {
+    small: { width: 126, height: 66 },
+    medium: { width: 148, height: 72 },
+    large: { width: 164, height: 80 }
+  }, 'the native dock window keeps the approved capsule boxes');
+  // The old square dock was one dimension for both axes.
+  assert.doesNotMatch(mainWindow, /DockSize(Small|Medium|Large)/, 'the dock no longer uses one square size per scale');
+
+  const painted = {
+    small: { width: 118, height: 58 },
+    medium: { width: 140, height: 64 },
+    large: { width: 156, height: 72 }
+  };
+  const islandBlock = (scale) => (scale === 'medium'
+    ? blockSpan(CSS, '.dock{').body
+    : blockSpan(CSS, `body[data-dock-size="${scale}"] .dock{`).body);
+  for (const [scale, box] of Object.entries(painted)) {
+    const block = islandBlock(scale);
+    assert.ok(block.includes(`--dock-w:${box.width}px`), `${scale}: the painted island is ${box.width}px wide`);
+    assert.ok(block.includes(`--dock-h:${box.height}px`), `${scale}: the painted island is ${box.height}px tall`);
+    assert.equal(native[scale].width - box.width, 8, `${scale}: the native window keeps the 4 DIP frame`);
+    assert.equal(native[scale].height - box.height, 8, `${scale}: the native window keeps the 4 DIP frame`);
+    assert.ok(box.width > box.height * 1.8, `${scale}: the island keeps its horizontal capsule proportion`);
+  }
+  const capsule = blockSpan(CSS, '.dock-orb{').body;
+  assert.match(capsule, /border-radius:calc\(var\(--dock-h\)\/2\)/, 'the capsule keeps a full pill radius');
+  assert.doesNotMatch(capsule, /--dock-orb/, 'the old square orb variable is gone');
+  assert.doesNotMatch(capsule, /border-radius:calc\([^)]*0\.33/, 'the 33% square-corner proportion is gone');
+
+  // Edge anchoring: the host places the capsule at the work-area corner with a
+  // small inset and clamps it with the capsule geometry, never centred as a
+  // floating desktop surface.
+  assert.match(mainWindow, /DockDefaultInsetDip = 12;/, 'the island keeps a small edge inset');
+  assert.match(mainWindow, /DockGeometry\.PlaceDock\(leftPx, topPx, _dockWidth, _dockHeight, area, DockSnap\.EdgeMargin\)/,
+    'the host clamps the capsule with its width and height');
+  assert.match(mainWindow, /area\.Right - widthPx - insetPx, area\.Bottom - heightPx - insetPx/,
+    'the default dock position is the bottom-inline work-area corner');
+  assert.match(read('src/ShavinCalendar.Core/WindowSurface.cs'), /var radius = string\.Equals\(mode, "dock", StringComparison\.Ordinal\)\s*\? heightPx/,
+    'the native region is a pill whose diameter is the window height');
+});
+
+test('the redesign keeps its visual evidence tooling', () => {
+  // The screenshots and the browser suite are the acceptance evidence for the
+  // redesign; removing a surface from either would silently drop the check.
+  for (const surface of ['dock', 'popup', 'popup-states', 'full-month', 'settings', 'settings-appearance']) {
+    assert.ok(SCREENSHOTS.includes(`name('${surface}')`), `scripts/ui-screenshots.mjs must capture the ${surface} surface`);
+  }
+  for (const theme of ['dark', 'light', 'high-contrast']) {
+    assert.ok(SCREENSHOTS.includes(`'${theme}'`), `scripts/ui-screenshots.mjs must cover the ${theme} theme by default`);
+  }
+  assert.match(SCREENSHOTS, /--locales/, 'the screenshot tool must cover both locales');
+  for (const locale of ["'fa'", "'en'"]) {
+    assert.ok(SCREENSHOTS.includes(locale), `scripts/ui-screenshots.mjs must declare the ${locale} locale`);
+  }
+  for (const marker of ["getElementById('dockBtn')", '#popupGrid', '.month-view .days-grid',
+    '.full-toolbar', '#appearanceSection', "getElementById('popupNote')"]) {
+    assert.ok(VISUAL_SUITE.includes(marker), `tests-js/browser/visual-redesign.mjs must measure ${marker}`);
+  }
+});
+
+test('the reviewed evidence record stays with the reference frames', () => {
+  // The images are only evidence while the review that read them is recorded.
+  const records = fs.readdirSync(path.join(ROOT, 'docs', 'evidence'))
+    .filter((name) => /^visual-review-.*\.md$/.test(name));
+  assert.ok(records.length > 0, 'docs/evidence must keep a visual review record');
+  const record = read(path.join('docs', 'evidence', records[0]));
+  assert.match(record, /NOT RUN/, 'the record must name what is not run');
+  assert.match(record, /chromium/i, 'the record must say which renderer produced the frames');
+  for (const surface of ['dock', 'popup', 'full-month', 'settings-appearance']) {
+    assert.ok(record.includes(surface), `the review record must cover the ${surface} frames`);
+  }
+});

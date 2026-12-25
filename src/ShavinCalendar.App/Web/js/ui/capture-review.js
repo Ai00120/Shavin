@@ -103,7 +103,7 @@ export function openCaptureReview(state, { rawText, parsed = null, parseFailed =
   syncDateLabel();
   syncTimeEnabled();
 
-  const candidateGroup = (labelKey, candidates, onPick, format) => h('fieldset', { class: 'capture-candidates full' }, [
+  const candidateGroup = (labelKey, candidates, onPick, format) => h('fieldset', { class: 'capture-candidates span-full' }, [
     h('legend', {}, t(labelKey)),
     ...candidates.map((candidate, index) => {
       const id = `${labelKey}-${index}`;

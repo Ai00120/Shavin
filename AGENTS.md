@@ -112,12 +112,24 @@ python3 scripts/make_manifest.py --final
   `storage.js` (5 MB document, 20 MB raw JSON import, 5 MB `.ics`, 5.5 MB
   export); a Node test compares both declarations, so change them together.
 - Never log event/note content; diagnostics are sanitized.
-- Dock scale is the persisted `dockSize` preference (`small|medium|large`,
-  default `medium`). `MainWindow.xaml.cs` owns the native window size
-  (76/88/100 DIP) and `style.css` owns the orb (68/80/92 px) and typography
-  (clock > day > month); the UI posts the `dockSize` bridge action after load
-  and on change. `tests-js/dock-readability.test.js` keeps both declarations in
-  sync, so change them together.
+- Dock is a compact **edge island** (UI-08), not a square orb: `MainWindow.xaml.cs`
+  owns the native capsule window (126×66 / 148×72 / 164×80 DIP for
+  small/medium/large) and `style.css` owns the painted island
+  (118×58 / 140×64 / 156×72 px), so the native window is 8 DIP larger in both
+  directions and keeps a 4 DIP transparent frame for the shadow. The island is
+  `--card` + `--island-sheen`/`--island-line`/`--island-shadow` per theme with a
+  full pill radius, a `.dock-mark` Shavin coin drawn from `#icon-dock-mark`, and
+  one accent `.dock-indicator` dot that grows on hover/focus; a user accent
+  recolours the mark and indicator only, never the surface. Clock > day > month
+  is the hierarchy (`--dock-clock` 15/17/19 px), the event badge rides the mark
+  coin at the inline end (so it never covers the clock), and the hover lift is
+  1px with no scale. The UI posts the `dockSize` bridge action after load and on
+  change; the native region is a pill (`WindowSurface.Plan`, radius = window
+  height) and the host clamps the capsule with `DockGeometry.PlaceDock` inside
+  the work area, 12 DIP from the corner when no position is stored;
+  `tests-js/dock-readability.test.js` keeps both declarations and the capsule
+  contract in sync, so change them together. Docs live in
+  `docs/EDGE_ISLAND_DOCK_FA.md` and `docs/DOCK_READABILITY_FA.md`.
 - Appearance is one additive preference group (P7-01, ADR-011): `accent`
   (`#rrggbb`, or `''` for the theme's own accent; the legacy `#5b8cff` default
   also means "theme"), `fontFamily` (`auto|vazirmatn|segoe|tahoma`), `textSize`
@@ -150,8 +162,9 @@ python3 scripts/make_manifest.py --final
   borders, the today fill, the glow and the focus ring. Today is a filled,
   ringed cell and the selected day is a separate outline, so both read at once.
   `scripts/contrast-audit.mjs` (`npm run audit:contrast`) composites every
-  translucent surface over its `--bg` and checks 147 text/control pairs at
-  4.5:1; `scripts/ui-screenshots.mjs` writes the Dock, Popup, Full month and
+  translucent surface over its `--bg` and checks 294 text/control pairs (49 per
+  theme, six themes) at 4.5:1; `scripts/ui-screenshots.mjs` writes the Dock,
+  Popup, Full month and
   Settings reference shots in `docs/screenshots/ui-polish/`. Guarded by the
   existing appearance and a11y tests; docs live in `docs/APPEARANCE_FA.md`.
 - Theme switching is one short, paint-only transition (UI polish): `app.js`
@@ -247,13 +260,13 @@ python3 scripts/make_manifest.py --final
   meaning is also carried by an underline and a `◆` mark, not colour alone.
   `prefers-reduced-motion` and the stored `reducedMotion` both cancel
   transitions, animations and hover transforms, and `forced-colors` keeps a
-  system-colour focus ring. The dock clock is 13.5/16.5/19 px (small/medium/
-  large), paints at full opacity and keeps normal tracking, so its `--on-accent`
-  text clears the 4.5:1 floor on both accent stops in every theme (dark 6.27:1,
-  light 5.57:1, high contrast 14.67:1). It keeps a slight horizontal scale
-  (`scaleX(.88)`) so Persian 12-hour text fits the orb; the scale is sized for
-  the widest reading, because the afternoon suffix `ب.ظ` is wider than the
-  morning `ق.ظ` and medium is the tightest size, and
+  system-colour focus ring. The dock clock is 15/17/19 px (small/medium/
+  large), paints at full opacity on the island surface and keeps normal
+  tracking, so its `--text` clears the 4.5:1 floor in every theme (dark 6.54:1,
+  light 6.92:1, high contrast 14.73:1 measured as the worst of clock/day/month).
+  The capsule is sized for the widest Persian 12-hour reading (`۱۱:۵۹ ب.ظ`)
+  without a horizontal scale, because the afternoon suffix `ب.ظ` is wider than
+  the morning `ق.ظ` and medium is the tightest size, and
   `tests-js/browser/dock-readability.mjs` measures that widest reading and the
   composited contrast at every size, in both locales and both numbering systems
   (`arabext`/`latn`), so the check does not depend on the hour it runs at. No
@@ -267,7 +280,7 @@ python3 scripts/make_manifest.py --final
   takes focus; a click stays immediate and `SetMode` calls `Activate()` only
   when asked. Guarded by `tests-js/dock-hover.test.js` and
   `tests-js/browser/dock-hover.mjs`.
-- Dock drag is the UI gesture in `ui/dock-drag.js`: a primary press on the orb
+- Dock drag is the UI gesture in `ui/dock-drag.js`: a primary press on the island
   takes pointer capture and stays a click until it travels 5 px, then posts one
   `drag` with a `dragId`; the click window and the hover block are set at drag
   start (a native move can swallow the `pointerup`) and refreshed when the
@@ -320,7 +333,7 @@ python3 scripts/make_manifest.py --final
   focused text field also suspend the close and the host keeps the last region
   instead of sampling; Escape blurs a text field before it dismisses,
   outside-click is host `Deactivated` (skipped while pinned, reported through
-  `uiState.popupPinned`), and a hover close requires a fresh orb approach
+  `uiState.popupPinned`), and a hover close requires a fresh island approach
   before hover can reopen (R-08). Tracking stops on any non-popup mode, a
   native drag, minimize and window close, and the browser build (no host) keeps
   the layout budget. Guarded by `tests-js/popup-dismiss.test.js`,
@@ -1107,11 +1120,12 @@ python3 scripts/make_manifest.py --final
   at 1280×800 and 960×700, both locales).
 
 - Calendar day readability (UI-06) is one token-based contract for the popup and
-  the full month grid. The secondary Gregorian number under the day is
-  `--fs-9` at 500 weight in the popup and `--fs-10` inside `.month-view`, never
-  the old 7/8px caption, and it keeps `--muted` so it clears 4.5:1. An
-  out-of-month day (`.day.outside`, `.mini-day.outside`) is de-emphasised by its
-  text colour (`--outside`, `--outside-faint`, `--outside-red`,
+  the full month grid. The secondary Gregorian number is `--fs-9` at 500 weight
+  beside the day number in the popup (the 34px cell keeps the date row on one
+  line so the presence dots own the bottom edge) and `--fs-10` inside
+  `.month-view`, never the old 7/8px caption, and it keeps `--muted` so it
+  clears 4.5:1. An out-of-month day (`.day.outside`, `.mini-day.outside`) is
+  de-emphasised by its text colour (`--outside`, `--outside-faint`, `--outside-red`,
   `--outside-gold`, one block per theme) instead of an opacity on the whole
   cell, because `opacity:.38`/`.25` took the light theme under 3:1; the weekend
   hue, the holiday hue and their dotted underline/`◆` mark survive at 3:1 or
@@ -1128,6 +1142,48 @@ python3 scripts/make_manifest.py --final
   and LTR; screenshots live in `docs/screenshots/ui-polish/`. Real
   WPF/WebView2 rendering is NOT RUN.
 
+- Visual acceptance (VISUAL-QA-01) has two layers and one evidence set.
+  `tests-js/visual-redesign.test.js` is the fast layer: every theme block must
+  redeclare the whole surface token set, Ember Dusk (`--bg` `#14100f`,
+  `--accent` `#ff9e78`) and Warm Paper (`--bg` `#f7f1e8`, `--accent` `#ab3f24`)
+  stay warm, high contrast stays neutral with `--accent` `#ffd400`, no component
+  keeps a literal hex (the allowances are the label fallback
+  `var(--on-accent,#fff)`, the six `body.web` ambient gradients and the theme
+  picker's own preview swatches), the floating surfaces share the 24px radius
+  and the full surface stays square; all six theme blocks (Ember Dusk, Warm
+  Paper, Obsidian, Midnight, Nordic, high contrast) must also declare the island
+  depth tokens, so no capsule falls back to the dark surface.
+  `tests-js/browser/visual-redesign.mjs` is the painted layer: in Persian RTL
+  and English LTR across dark/light/high contrast it measures the dock capsule
+  in its native box (the painted island is exactly 118×58 / 140×64 / 156×72 px
+  inside the 126×66 / 148×72 / 164×80 DIP window, so the 4 DIP transparent
+  frame is on all four sides, ≥1.8:1 horizontal proportions, a full pill radius
+  and never the old 33 %, mark and indicator inside the pill, no clipped
+  clock/day/month line, a badge that stays inside the capsule and never reaches
+  the clock — and that it is not centred as a floating desktop surface but
+  follows the host's edge-anchored box), the
+  popup (42 cells, equal columns and rows, weekday header over its column,
+  header/footer buttons inside the surface and not overlapping, list above the
+  footer, 44–132px note), the full surface (three toolbar groups that do not
+  overlap, 42 cells with equal columns/rows and 54px minimum, day panel ≥260px,
+  stage and panel never intersecting) and the settings dialog (label/control
+  pairs that never overlap, 20px checkboxes, no sideways scroll), plus that
+  today paints the theme accent and every surface actually changes between
+  themes. Reference images come from `scripts/ui-screenshots.mjs`, which is
+  locale-aware (`--locales fa,en`) and theme-complete (`--themes
+  dark,light,high-contrast`, both defaults) and writes 36
+  `docs/screenshots/ui-polish/<surface>-<locale>-<theme>.png` frames for six
+  surfaces — settings is captured twice, from the top of the dialog and on the
+  appearance group, because one frame of a dialog taller than the screen reads
+  as clipping — hiding the transient toast and answering every mock-host request
+  so a "not available" notice never lands in a shot. The review of those frames
+  is `docs/evidence/visual-review-*.md` (result per criterion, the accepted
+  scroll affordances, and what stays NOT RUN) and the unit test fails without
+  it. Both layers are Chromium evidence only: the
+  native rows live in section ۳-د of
+  `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md` and in the `VISUAL-REDESIGN` status
+  row, which stays `NOT RUN` until a Windows record exists. Docs live in
+  `docs/APPEARANCE_FA.md`.
 - Installer upgrade/repair/rollback (P8-07 / REL-01, R-17) is one staged file
   transaction in `installer/ShavinCalendar.nsi`: the new build is extracted to
   `<InstallDir>.__stage`, verified, the installed tree is renamed to
@@ -1172,6 +1228,39 @@ python3 scripts/make_manifest.py --final
   (Windows build/compile/runtime/installer/signing status matrix and workflow
   scope); docs live in `docs/RELEASE_QA_GATES_FA.md` and
   `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md`.
+- Typography and control polish (UI-08) is one token system, not per-screen
+  overrides: `--control-h` 36px (`--control-h-sm` 30), `--control-radius`/
+  `-lg`/`-sm`, `--control-px`, `--label-weight`, `--heading-weight` and the
+  `--leading-tight`/`-snug`/`-body`/`-relaxed` scale live in `:root`, and
+  buttons, fields, selects, segmented and weekday controls, filter chips and
+  dialog actions read them, so a dialog never mixes a 45px select with a 36px
+  button or a 28px reset beside a 34px field. Labels are `--fs-12` at weight
+  500, hints `--fs-11` with `--leading-body`, dialog headings `--fs-19` with
+  their own track clear of the close control, and supporting metadata has a
+  10px floor (the calendar cells keep their measured 8/9/10px contract). Body
+  copy stays 14 and every text-entry control reads `--fs-13` through one
+  `:where()` rule, so a new field needs no own size; only the dense capacity
+  metric keeps its 10px field. A radio is the same 20px box as a checkbox with
+  a filled dot instead of a tick, a field ends a hover on the strong line and
+  a keyboard focus on the accent line with the focus ring on every surface,
+  and date labels are tabular so a month change does not shift them.
+  The form column modifier is `span-full` (`formRow(..., { full: true })` keeps
+  its option name): `full` is the surface class, so `form-row full` used to
+  inherit the surface gradient, border, padding and shadow inside every dialog
+  and distorted the editors. A checkbox row spans the settings grid as one
+  40px card, the zone picker is a two-row grid, the session editor's native
+  fields get the shared themed chrome, the accent swatch fills its box, and the
+  theme choices carry a 14px `aria-hidden` preview chip of their own `--bg` and
+  `--accent` (static values that mirror the theme blocks, so change them
+  together), while the compact tier (task filter, trade link select, weekday
+  toggles, period chips) is exactly `--control-h-sm`. `index.html` declares
+  `assets/app.ico` so a page load never requests a missing `/favicon.ico`.
+  `.head-actions` carries the 3.5px icon hit pad as padding (the header used to
+  report 3px of scrollable overflow) and `.companion-label` uses
+  `unicode-bidi:plaintext` so an IANA id truncates at its own end in RTL. No
+  data, schema or preference change; guarded by the existing a11y, settings,
+  icon and layout suites and the browser shot sets.
+
 - Checkbox visibility (UI-05) is one contract across settings, editors, focus
   and trades: `--check-size` (20px) is the only size, so no surface keeps a
   15/16px override (the time-zone and session toggles used to). The checked
@@ -1201,6 +1290,44 @@ python3 scripts/make_manifest.py --final
   forced colours keep the system ring. No data, schema or preference change.
   Guarded by `tests-js/browser/ui-polish.mjs`; screenshots live in
   `docs/screenshots/ui-polish/`. Real WPF/WebView2 rendering is NOT RUN.
+- Motion is one short, restrained contract (UI-08): `style.css` owns
+  `--motion-fast` 110 ms, `--motion-base` 150 ms, `--motion-ease` (no
+  overshoot) and `--motion-nudge` 2px; the shared interaction list and the
+  dialog scrim read those tokens, the dock capsule lifts 1px
+  (`translateY(-1px)`, no scale-up: a wide island that grew would reflow the
+  desktop edge) and presses to 0.985, every button
+  presses to 0.98, a view change is one 140 ms opacity/3px entrance
+  (`view-enter` on `.calendar-stage`/`.day-panel`, only on a real `setView`
+  change) and the settings dialog adds a 110 ms scrim under the 160 ms card. No layout property animates. `prefers-reduced-motion`, the
+  stored `reducedMotion` and `body[data-theme="high-contrast"]` cancel every
+  transition/animation and hover/press transform; the host mirrors the rule in
+  `AnimateIn` from `_reducedMotion` (bridge action `motion`), the OS
+  `prefers-reduced-motion` query and `SystemParameters.ClientAreaAnimation`/
+  `HighContrast`, and high contrast also makes the native surface opaque
+  (`OpaqueSurface`, no acrylic). Guarded by `tests-js/motion.test.js` and
+  `tests-js/browser/motion.mjs`; docs live in `docs/MOTION_FA.md`.
+- The one native window changes box between surfaces, so the page must not paint
+  the previous surface in the new box (the reported dock residue):
+  `beginSurfaceSwitch` marks `<body class="surface-switching">` before any
+  `mode`/`close` request and `#app` is `opacity:0!important` only (paint-only,
+  still hit-testable) until the host confirms through the distinct `host-mode`
+  event or `window-state`; a stale confirmation is ignored and a 400 ms bound
+  covers a lost message. `closeToDock()` paints the dock and only then calls
+  `bridge.close()`, so the popup is never shown in the capsule box. In the host,
+  `SetMode` calls `WindowEffects.SuspendBackdrop` + `ClearWindowRegion` before
+  `ApplyPlacement` only on a real mode change (a same-mode re-placement keeps
+  its effect, so tray activation and display changes do not blink the blur);
+  `WindowSurface.Plan` (pure, Core) owns the shape signature,
+  the dock/popup radius and the DPI scale — the dock radius is the whole window
+  height (a full pill), never a fraction of a square box, and `ApplyWindowRegion`
+  passes the capsule height — and it re-applies
+  the effect, `SetWindowPos(SWP_FRAMECHANGED)` and `DwmFlush` only when the
+  shape changed. No overlay, no topmost change and no fixed delay. Guarded by
+  the Core `WindowSurfaceTests`, `tests-js/motion.test.js` and
+  `tests-js/browser/motion.mjs` (which also measures the computed hover/press
+  transform and the capsule hit-test after reveal); real WPF/WebView2 composition
+  is NOT RUN, and the manual scenarios live in
+  `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md` §3-د.
 - The native shell owns one window whose mode changes, so a state request must
   always reach a visible window: `SetMode` restores a minimized window before
   its same-mode early return, `ApplyFullscreenBounds` refuses the off-screen
@@ -1219,6 +1346,45 @@ python3 scripts/make_manifest.py --final
   `tests-js/browser/high-contrast.mjs`; screenshots live in
   `docs/screenshots/high-contrast/`. Windows WPF/WebView2 runtime validation is
   still NOT RUN.
+- The Full surface is a real Windows window and the Dock and Popup stay tray
+  surfaces (WIN-WINDOW-01): one shared window and one
+  `WebView2CompositionControl` are kept, and the non-client behaviour comes from
+  `WM_NCHITTEST` answered by the pure `WindowFrameHitTest` in Core plus the
+  `WS_SYSMENU`/`WS_MINIMIZEBOX`/`WS_MAXIMIZEBOX` bits applied only in full mode
+  (they draw nothing on a `WS_POPUP` window, and `AllowsTransparency`/`WindowStyle`
+  are never toggled at runtime because WPF does not support that and the dock and
+  the popup need them). The outer 8 DIP is a resize
+  border, the page-reported `.full-head` strip is `HTCAPTION` (native move, Aero
+  Snap, double-click maximize), the three window buttons are
+  `HTMINBUTTON`/`HTMAXBUTTON`/`HTCLOSE` (the last is what makes the Windows 11
+  Snap Layouts flyout appear) and are answered by the host, and the page controls
+  inside the strip are reported as client islands so a search or quick-view click
+  is never a window move (the three window buttons stay native, so the page's
+  `:hover` tint does not apply to them; their state is painted from
+  `windowStateChanged` and Tab + Enter still works). The hit test is measured from
+  the real client origin (`GetClientRect` + `ClientToScreen`), not the window
+  rect's corner, because a resizable borderless window can carry a thin frame.
+  The page reports the geometry only
+  (`js/ui/window-chrome.js`, bridge action `windowChrome`) on mode change,
+  re-render and resize, and clears it off the full surface; the host drops a
+  report that does not match the current client box (2 DIP) or whose strip is
+  not a caption, so a stale box can never swallow the surface, and the page drag
+  stays the fallback. A first full opening with no saved placement opens
+  **maximized** inside the work area with the 1100x780 box as its restore-down
+  size, the presentation is persisted atomically with the box
+  (`WindowPlacementText` `wp2|left|top|w|h|normal|maximized`, `wp1` still read as
+  normal, fullscreen never written), a native maximize/restore is persisted from
+  `StateChanged`, and a native move/resize is captured on `WM_EXITSIZEMOVE`.
+  `WM_GETMINMAXINFO` keeps the maximized window inside the work area so the
+  taskbar stays usable, and genuine fullscreen stays a separate state
+  (`windowStateChanged.presentation` = `normal|maximized|fullscreen`, mirrored on
+  `body[data-presentation]`). Guarded by the Core
+  `WindowPresentationTests`/`WindowFrameHitTestTests`,
+  `tests-js/window-chrome.test.js`, `tests-js/window-shell.test.js`,
+  `tests-js/window-state.test.js` and `tests-js/browser/window-state.mjs`; docs
+  live in `docs/WINDOW_EXPERIENCE_FA.md` and section ۳-د of
+  `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md`. Real WPF/WebView2 window states,
+  Snap Layouts and the system menu are still NOT RUN on Windows.
 - The recurrence set opens with DTSTART: `expandOccurrences` in
   `js/core/recurrence.js` emits the DTSTART date as occurrence #1 even when a
   BYDAY/BYMONTHDAY/BYMONTH filter does not match it (RFC 5545 3.8.5.3), so it

@@ -120,7 +120,7 @@ await page.screenshot({ path: path.join(OUT, '08-full-month-en-dark.png') });
 // switch theme to light
 await page.locator('#fullSettings').click();
 await page.waitForSelector('.modal-card');
-const light = page.getByRole('button', { name: 'Light', exact: true });
+const light = page.locator('#themePicker [data-theme-choice="light"]');
 if (await light.count()) await light.click();
 await page.waitForTimeout(400);
 assert.equal(await page.evaluate(() => document.body.dataset.theme), 'light');
@@ -141,8 +141,8 @@ await page.evaluate(() => { window.ShavinApp.setLocale('fa'); window.ShavinApp.u
 await page.waitForTimeout(500);
 await page.screenshot({ path: path.join(OUT, '11-popup-fa-dark.png') });
 
-// Dock at the default medium scale (88x88 native window)
-await page.setViewportSize({ width: 88, height: 88 });
+// Dock at the default medium scale (148x72 native capsule window)
+await page.setViewportSize({ width: 148, height: 72 });
 await page.evaluate(() => window.ShavinBridge.mode('dock'));
 await page.waitForTimeout(400);
 await page.screenshot({ path: path.join(OUT, '12-dock-fa-dark.png') });

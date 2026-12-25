@@ -17,3 +17,17 @@ export function normalizeWindowState(state = {}, fallbackMode = 'dock') {
     minimized: full && source.minimized === true
   };
 }
+
+// Maximized and genuine fullscreen are two different states, not two sizes of
+// the same one: a maximized window keeps the taskbar and a normal frame, a
+// fullscreen window owns the whole monitor. The host names the state it applied
+// and the page paints its controls from that name, so a stale flag can never
+// paint one as the other.
+export const WINDOW_PRESENTATIONS = Object.freeze(['normal', 'maximized', 'fullscreen']);
+
+export function windowPresentation(state = {}) {
+  if (!state || typeof state !== 'object') return 'normal';
+  if (state.fullscreen === true) return 'fullscreen';
+  if (state.maximized === true) return 'maximized';
+  return 'normal';
+}

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Captures the visual identity of both themes for docs/screenshots/ui-polish.
+// Captures the visual identity of every theme and locale for docs/screenshots/ui-polish.
 //
 // Starts its own static server, boots the app with the mock host used by the
-// browser suites, seeds a small document and screenshots the dock orb, the
-// popup, the full month and the settings dialog in the dark and light themes.
+// browser suites, seeds a small document and screenshots the dock edge island,
+// the popup (today and a selected day), the full month and the settings dialog
+// in the dark, light and high-contrast themes, in Persian RTL and English LTR.
 //
 // Usage:
-//   node scripts/ui-screenshots.mjs [--out <dir>] [--themes dark,light]
+//   node scripts/ui-screenshots.mjs [--out <dir>] [--themes dark,light,high-contrast] [--locales fa,en]
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -24,7 +25,11 @@ const outIndex = process.argv.indexOf('--out');
 const OUT = path.resolve(outIndex > 0 ? process.argv[outIndex + 1] : path.join(ROOT, 'docs', 'screenshots', 'ui-polish'));
 fs.mkdirSync(OUT, { recursive: true });
 const themeIndex = process.argv.indexOf('--themes');
-const THEMES = themeIndex > 0 ? process.argv[themeIndex + 1].split(',') : ['dark', 'light'];
+// All three shipped themes: the redesign owns two warm palettes and high
+// contrast owns the system one, so a regeneration keeps every reference frame.
+const THEMES = themeIndex > 0 ? process.argv[themeIndex + 1].split(',') : ['dark', 'light', 'high-contrast'];
+const localeIndex = process.argv.indexOf('--locales');
+const LOCALES = localeIndex > 0 ? process.argv[localeIndex + 1].split(',') : ['fa', 'en'];
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -119,6 +124,10 @@ await context.addInitScript((initial) => {
             host.hostEvent({ requestId: message.requestId, ok: true, path: 'C:\\Users\\Shavin\\AppData\\Local\\ShavinCalendar' });
             break;
           default:
+            // Any other host-owned request (hotkey, backup health, …) is
+            // answered so the page does not paint a "not available" toast over
+            // a reference shot.
+            if (message.requestId) host.hostEvent({ requestId: message.requestId, ok: true });
             break;
         }
       }, 5);
@@ -138,6 +147,13 @@ async function setTheme(theme) {
   await page.waitForTimeout(250);
 }
 
+// The browser context stays Persian; the app's own locale drives the RTL/LTR
+// direction and the numbering system, which is what a Windows user sees.
+async function setLocale(locale) {
+  await page.evaluate((value) => window.ShavinApp.setLocale(value), locale);
+  await page.waitForTimeout(320);
+}
+
 async function setMode(mode) {
   await page.evaluate((value) => {
     window.ShavinApp.applyMode(value);
@@ -147,40 +163,93 @@ async function setMode(mode) {
 }
 
 async function shot(name, options = {}) {
+  // A transient notice (an unavailable host feature, a save hint) is not part
+  // of the visual identity this script documents.
+  await page.evaluate(() => document.getElementById('toast')?.classList.add('hidden'));
   const file = path.join(OUT, name);
   await page.screenshot({ path: file, ...options });
-  console.log(`saved ${path.relative(ROOT, file)}`);
+  const shown = path.relative(ROOT, file);
+  console.log(`saved ${shown.startsWith('..') ? file : shown}`);
 }
 
-async function capture(theme) {
+async function capture(theme, locale) {
   await setTheme(theme);
+  await setLocale(locale);
+  const name = (surface) => `${surface}-${locale}-${theme}.png`;
 
-  await page.setViewportSize({ width: 180, height: 180 });
+  // The medium edge island at its real native box (148x72 DIPs): a capsule
+  // with the identity mark, the clock, the day and the accent indicator.
+  await page.setViewportSize({ width: 148, height: 72 });
   await setMode('dock');
-  await page.locator('#dockBtn').screenshot({ path: path.join(OUT, `dock-fa-${theme}.png`) });
-  console.log(`saved docs/screenshots/ui-polish/dock-fa-${theme}.png`);
+  await shot(name('dock'));
+
+  // The three sizes and the keyboard focus state are captured once (dark), so
+  // the docs show the hierarchy and the capsule states without duplicating
+  // every reference in both themes.
+  if (theme === 'dark') {
+    await page.setViewportSize({ width: 126, height: 66 });
+    await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSize: 'small' }));
+    await page.waitForTimeout(200);
+    await page.locator('#dockBtn').screenshot({ path: path.join(OUT, 'dock-small-fa-dark.png') });
+    await page.setViewportSize({ width: 164, height: 80 });
+    await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSize: 'large' }));
+    await page.waitForTimeout(200);
+    await page.locator('#dockBtn').screenshot({ path: path.join(OUT, 'dock-large-fa-dark.png') });
+    await page.setViewportSize({ width: 148, height: 72 });
+    await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSize: 'medium' }));
+    await page.waitForTimeout(200);
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(120);
+    await page.locator('#dockView').screenshot({ path: path.join(OUT, 'dock-focus-fa-dark.png') });
+    await page.evaluate(() => document.getElementById('dockBtn')?.blur());
+    console.log('saved docs/screenshots/ui-polish/dock-small|large|focus-fa-dark.png');
+  }
+
+  // The same island anchored to a screen corner, against the ambient desktop,
+  // so the reference shows the edge attachment rather than a floating square.
+  await page.setViewportSize({ width: 560, height: 240 });
+  await page.evaluate(() => {
+    const view = document.getElementById('dockView');
+    view.style.inset = '0 0 auto auto';
+    view.style.width = '148px';
+    view.style.height = '72px';
+  });
+  await page.waitForTimeout(150);
+  await shot(`dock-edge-fa-${theme}.png`);
+  await page.evaluate(() => {
+    const view = document.getElementById('dockView');
+    view.style.inset = '';
+    view.style.width = '';
+    view.style.height = '';
+  });
 
   await page.setViewportSize({ width: 400, height: 650 });
   await setMode('popup');
-  await shot(`popup-fa-${theme}.png`);
+  await shot(name('popup'));
 
-  // Today (28) and a selected day (30) in one frame: the two states are
-  // separate, so a selected day never hides which day is today.
+  // Today and a selected day in one frame: the two states are separate, so a
+  // selected day never hides which day is today.
   await page.evaluate((iso) => window.ShavinApp.select(iso), shift(2));
   await page.waitForTimeout(250);
-  await shot(`popup-states-fa-${theme}.png`);
+  await shot(name('popup-states'));
   await page.evaluate(() => window.ShavinApp.today());
   await page.waitForTimeout(250);
 
   await page.setViewportSize({ width: 1180, height: 820 });
   await setMode('full');
-  await shot(`full-month-fa-${theme}.png`);
+  await shot(name('full-month'));
 
+  // The dialog is taller than a screen, so it is captured twice: the frame from
+  // its top (no unexplained cut) and the appearance group the redesign owns.
+  await page.setViewportSize({ width: 1180, height: 1100 });
   await page.evaluate(() => document.getElementById('fullSettings').click());
   await page.waitForSelector('#appearanceSection');
+  await page.evaluate(() => { document.querySelector('.modal-card').scrollTop = 0; });
+  await page.waitForTimeout(350);
+  await shot(name('settings'));
   await page.evaluate(() => document.getElementById('appearanceSection').scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(350);
-  await shot(`settings-fa-${theme}.png`);
+  await shot(name('settings-appearance'));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
 }
@@ -191,7 +260,18 @@ await page.evaluate(() => {
   window.ShavinApp.refresh();
 });
 
-for (const theme of THEMES) await capture(theme);
+for (const theme of THEMES) {
+  for (const locale of LOCALES) await capture(theme, locale);
+}
+
+// High contrast is a palette of its own, so the island reference is captured
+// separately instead of repeating every surface in that theme.
+await setTheme('high-contrast');
+await page.waitForTimeout(400);
+await page.setViewportSize({ width: 148, height: 72 });
+await setMode('dock');
+await page.locator('#dockBtn').screenshot({ path: path.join(OUT, 'dock-high-contrast.png') });
+console.log('saved docs/screenshots/ui-polish/dock-high-contrast.png');
 
 await browser.close();
 await new Promise((resolve) => server.close(resolve));
