@@ -161,7 +161,10 @@ test('the root colour scheme follows the page theme for native surfaces', () => 
   assert.match(appJs, /import \{[\s\S]*?isLightTheme[\s\S]*?\} from '\.\.\/core\/appearance\.js';/);
   // The native title bar and acrylic tint share the same light-theme list.
   assert.match(mainWindow, /private static bool IsLightThemeName\(string\? theme\) =>[\s\S]*?"nordic"[\s\S]*?;/);
-  assert.match(mainWindow, /_themeDark = !IsLightThemeName\(GetString\(message\.Root, "theme"\)\);/);
+  // The theme message now also carries the high-contrast flag the composition
+  // work needs, so the light-theme list is read from the local name.
+  assert.match(mainWindow, /var theme = GetString\(message\.Root, "theme"\);\s*\/\/[\s\S]*?_themeDark = !IsLightThemeName\(theme\);/);
+  assert.match(mainWindow, /_highContrast = string\.Equals\(theme, "high-contrast", StringComparison\.OrdinalIgnoreCase\);/);
 });
 
 test('the page normalizes host window flags and coalesces resize work', () => {
@@ -239,7 +242,12 @@ test('the full window answers the native hit test and the fullscreen one does no
   }
   // The dock and the popup keep their rounded transparent box untouched.
   assert.match(mainWindow, /if \(next != "full"\) _windowChrome = WindowChrome\.None;/);
-  assert.match(mainWindow, /if \(_fullscreen \|\| WindowState == WindowState\.Maximized \|\| _mode == "full"\)/);
+  // A full, maximized or fullscreen surface is square and owns the window
+  // rectangle; the decision lives in Core so the capsule dock and the popup are
+  // the only rounded regions.
+  assert.match(mainWindow, /if \(plan\.Square\)\s*\{\s*NativeMethods\.SetWindowRgn\(handle, IntPtr\.Zero, true\);/);
+  const surface = read('src/ShavinCalendar.Core/WindowSurface.cs');
+  assert.match(surface, /if \(fullscreen \|\| maximized \|\| string\.Equals\(mode, "full", StringComparison\.Ordinal\)\)\s*return WindowRegionPlan\.SquareSurface;/);
 });
 
 test('the hit test is measured from the client origin in device pixels', () => {

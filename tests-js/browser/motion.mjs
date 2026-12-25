@@ -276,18 +276,20 @@ await check('a view change animates once and a repeat click does not', async () 
   await page.waitForTimeout(240);
 });
 
-await check('the orb hover lift and press scale compute to real transforms', async () => {
+await check('the capsule hover lift and press scale compute to real transforms', async () => {
   await page.evaluate(() => document.getElementById('fullClose').click());
   await page.waitForFunction(() => document.body.dataset.mode === 'dock' && !document.body.classList.contains('surface-switching'));
-  // Hover-open would take the orb away, so only the pointer motion is measured.
+  // Hover-open would take the capsule away, so only the pointer motion is measured.
   await page.evaluate(() => window.ShavinApp.updatePrefs({ hoverOpenEnabled: false }));
   await page.hover('#dockBtn');
   await page.waitForTimeout(220);
   const hover = await page.evaluate(() => getComputedStyle(document.getElementById('dockBtn')).transform);
   const parts = hover.match(/matrix\(([^)]+)\)/)?.[1].split(',').map(Number);
   assert.ok(parts && parts.length === 6, `a matrix is expected, got ${hover}`);
-  assert.ok(parts[0] > 1.01 && parts[0] < 1.02, `hover scale is 1.015, got ${parts[0]}`);
-  assert.ok(Math.abs(parts[5] + 2) < 0.6, `hover lifts 2px, got ${parts[5]}`);
+  // The edge island lifts one pixel and never scales up: a wide capsule that
+  // grew would reflow the desktop edge it is anchored to.
+  assert.ok(Math.abs(parts[0] - 1) < 0.001, `hover keeps the capsule width, got ${parts[0]}`);
+  assert.ok(Math.abs(parts[5] + 1) < 0.6, `hover lifts 1px, got ${parts[5]}`);
   await page.mouse.down();
   // The press value is transitioned, so read it after the 150 ms token.
   await page.waitForTimeout(220);

@@ -23,7 +23,7 @@
 | `UNINSTALL-TESTED` | حذف و حفظ داده | همان هارنس، بخش uninstall/reinstall + مقایسه hash داده | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
 | `WEBVIEW2-RUNTIME` | اجرای WPF/WebView2، Dock/Popup/Full، Tray، Startup، یادآور | اجرای دستی `ShavinCalendar.exe` و چک‌لیست بخش ۲ تا ۱۰ | Windows 10/11 x64 با WebView2 Evergreen | `docs/evidence/windows/` (رکوردهای `runtime`/`reminders`) | NOT RUN |
 | `DPI-MULTI-MONITOR` | DPI 100/125/150/200 و چندمانیتور | چک‌لیست بخش ۳ تا ۳-ج با نمایشگر واقعی | Windows 10/11 x64 | `docs/evidence/windows/` (رکوردهای `dpi`/`multi-monitor`) | NOT RUN |
-| `VISUAL-REDESIGN` | بازبینی چشمی بازطراحی در سه سطح Dock/Popup/Full و Settings | بخش ۳-د (۱۵ سناریو) + رکورد `scenario: runtime` با اسکرین‌شات همان ویندوز | Windows 10/11 x64 با WebView2 Evergreen و DPI ۱۰۰–۲۰۰٪ | `docs/evidence/windows/` (اجرای دستی)؛ همتای Chromium: `tests-js/browser/visual-redesign.mjs` و `docs/screenshots/ui-polish/` | NOT RUN (Chromium PASS؛ شاهد WPF/WebView2 نیست) |
+| `VISUAL-REDESIGN` | بازبینی چشمی بازطراحی در سه سطح Dock/Popup/Full و Settings، شامل کپسول «جزیرهٔ لبه» | بخش ۲ (کپسول و شش تم) + بخش ۳-د (۱۵ سناریو) + رکورد `scenario: runtime` با اسکرین‌شات همان ویندوز | Windows 10/11 x64 با WebView2 Evergreen و DPI ۱۰۰–۲۰۰٪ | `docs/evidence/windows/` (اجرای دستی)؛ همتای Chromium: `tests-js/browser/visual-redesign.mjs` (۱۲۳۲ بررسی) و `docs/screenshots/ui-polish/` | NOT RUN (Chromium PASS؛ شاهد WPF/WebView2 نیست) |
 | `AUTHENTICODE-VERIFIED` | امضا و Timestamp | `signtool verify /pa /all` روی EXE/DLL/Setup | Windows + گواهی Code Signing | `docs/SIGNING_FA.md` و خروجی `signtool` | NOT RUN (بسته unsigned است) |
 
 نکته‌های شاهد:
@@ -140,7 +140,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 
 - [ ] EXE بدون نیاز به .NET SDK اجرا می‌شود.
 - [ ] WebView2 initialize می‌شود و صفحه سفید نمی‌ماند.
-- [ ] Dock به‌صورت کپسول `dockSize` (پیش‌فرض ۱۴۸×۷۲ DIP؛ ۱۲۶×۶۶ / ۱۴۸×۷۲ / ۱۶۴×۸۰) در گوشه پایین‌راست ظاهر می‌شود.
+- [ ] Dock به‌صورت کپسول افقی «جزیرهٔ لبه» با `dockSize` (پیش‌فرض ۱۴۸×۷۲ DIP؛ ۱۲۶×۶۶ / ۱۴۸×۷۲ / ۱۶۴×۸۰) در گوشهٔ پایین‌راست Work Area ظاهر می‌شود؛ سطح رنگ‌شده ۱۱۸×۵۸ / ۱۴۰×۶۴ / ۱۵۶×۷۲ px و قاب شفاف ۴ DIP در هر چهار سمت است.
+- [ ] گوشه‌های کپسول کاملاً پیل‌شکل و شفاف‌اند: ناحیهٔ پنجره (`SetWindowRgn`، شعاع = ارتفاع پنجره) گوشهٔ مربعی یا شعاع ۳۳٪ به‌جا نمی‌گذارد و سایه/بِلور لبه‌ها را نمی‌بُرد.
+- [ ] ساعت > روز/تاریخ > ماه در کپسول خوانا و بدون بریدگی است و نشان تعداد رویداد روی سکهٔ نشان، بدون پوشاندن ساعت، دیده می‌شود.
+- [ ] همان کپسول در تم‌های Ember Dusk / Warm Paper / Obsidian / Midnight / Nordic / High Contrast با همان هندسه و سطح تم رندر می‌شود (هیچ تنی به پالت تیره برنمی‌گردد).
 - [ ] Dock روز/ماه/ساعت را نشان می‌دهد.
 - [ ] کلیک Dock نمای سریع را باز می‌کند.
 - [ ] «نمای کامل» باز می‌شود.

@@ -39,17 +39,18 @@ test('every interaction motion is short, token-based and restrained', () => {
   assert.match(themeMotionTest, /THEME_SWITCH_MS|theme-switch/i);
 });
 
-test('the dock orb and the pressed state move by a restrained amount', () => {
-  const orb = styleCss.match(/^\.dock-orb\{[^}]*\}/m)?.[0] ?? '';
-  assert.match(orb, /transition:transform var\(--motion-base\) var\(--motion-ease\),box-shadow var\(--motion-base\) var\(--motion-ease\)/);
-  // A unary minus cannot be applied to a var() token, so the lift has to use
-  // calc(); the computed value is checked in tests-js/browser/motion.mjs.
-  assert.match(styleCss, /\.dock-orb:hover\{transform:translateY\(calc\(-1 \* var\(--motion-nudge\)\)\) scale\(1\.015\)/);
+test('the dock capsule and the pressed state move by a restrained amount', () => {
+  const capsule = styleCss.match(/^\.dock-orb\{[^}]*\}/m)?.[0] ?? '';
+  assert.match(capsule, /transition:transform var\(--motion-base\) var\(--motion-ease\),box-shadow var\(--motion-base\) var\(--motion-ease\)/);
+  assert.match(capsule, /border-radius:calc\(var\(--dock-h\)\/2\)/, 'the motion work never restores the square orb');
+  // The edge island lifts one pixel and never scales up on hover: a wide
+  // capsule that grew would reflow its neighbours on the desktop edge.
+  assert.match(styleCss, /\.dock-orb:hover\{transform:translateY\(-1px\);/);
+  assert.doesNotMatch(styleCss, /\.dock-orb:hover\{[^}]*scale\(1\.0/);
   assert.doesNotMatch(styleCss, /[^-]translateY\(-var\(/);
   assert.match(styleCss, /\.dock-orb:active\{transform:scale\(\.985\)\}/);
   assert.match(styleCss, /\.primary-btn:active:not\(:disabled\)[^{]*\{transform:scale\(\.98\)/);
-  // The previous 3.5 % orb lift and 3 % press were the exaggerated values.
-  assert.doesNotMatch(styleCss, /\.dock-orb:hover\{[^}]*scale\(1\.0[3-9]/);
+  // The previous 3.5 % lift and 3 % press were the exaggerated values.
   assert.doesNotMatch(styleCss, /:active[^{]*\{transform:scale\(\.9[0-6]\)/);
 });
 
@@ -155,7 +156,10 @@ test('the native entrance fade follows reduced motion and high contrast', () => 
 test('the window shape is owned by the pure Core planner', () => {
   assert.match(windowSurface, /public static WindowRegionPlan Plan\(/);
   assert.match(windowSurface, /return WindowRegionPlan\.SquareSurface;/);
-  assert.match(windowSurface, /public const double DockCornerRadiusFactor = 0\.55;/);
+  // The dock radius is the approved capsule pill (the window height), so no
+  // fraction-of-a-square constant may come back with the motion work.
+  assert.doesNotMatch(windowSurface, /DockCornerRadiusFactor/);
+  assert.match(windowSurface, /\? heightPx\s*:/);
   assert.match(windowSurface, /public const int PopupCornerRadiusDip = 44;/);
   assert.doesNotMatch(windowSurface, /RepaintArea|DeviceRect/);
   assert.match(windowSurface, /public string Signature => Square \? "square" : \$"\{WidthPx\}x\{HeightPx\}:\{RadiusPx\}";/);

@@ -121,8 +121,12 @@ python3 scripts/make_manifest.py --final
   full pill radius, a `.dock-mark` Shavin coin drawn from `#icon-dock-mark`, and
   one accent `.dock-indicator` dot that grows on hover/focus; a user accent
   recolours the mark and indicator only, never the surface. Clock > day > month
-  is the hierarchy (`--dock-clock` 15/17/19 px). The UI posts the `dockSize`
-  bridge action after load and on change;
+  is the hierarchy (`--dock-clock` 15/17/19 px), the event badge rides the mark
+  coin at the inline end (so it never covers the clock), and the hover lift is
+  1px with no scale. The UI posts the `dockSize` bridge action after load and on
+  change; the native region is a pill (`WindowSurface.Plan`, radius = window
+  height) and the host clamps the capsule with `DockGeometry.PlaceDock` inside
+  the work area, 12 DIP from the corner when no position is stored;
   `tests-js/dock-readability.test.js` keeps both declarations and the capsule
   contract in sync, so change them together. Docs live in
   `docs/EDGE_ISLAND_DOCK_FA.md` and `docs/DOCK_READABILITY_FA.md`.
@@ -158,8 +162,9 @@ python3 scripts/make_manifest.py --final
   borders, the today fill, the glow and the focus ring. Today is a filled,
   ringed cell and the selected day is a separate outline, so both read at once.
   `scripts/contrast-audit.mjs` (`npm run audit:contrast`) composites every
-  translucent surface over its `--bg` and checks 147 text/control pairs at
-  4.5:1; `scripts/ui-screenshots.mjs` writes the Dock, Popup, Full month and
+  translucent surface over its `--bg` and checks 294 text/control pairs (49 per
+  theme, six themes) at 4.5:1; `scripts/ui-screenshots.mjs` writes the Dock,
+  Popup, Full month and
   Settings reference shots in `docs/screenshots/ui-polish/`. Guarded by the
   existing appearance and a11y tests; docs live in `docs/APPEARANCE_FA.md`.
 - Theme switching is one short, paint-only transition (UI polish): `app.js`
@@ -1142,12 +1147,21 @@ python3 scripts/make_manifest.py --final
   redeclare the whole surface token set, Ember Dusk (`--bg` `#14100f`,
   `--accent` `#ff9e78`) and Warm Paper (`--bg` `#f7f1e8`, `--accent` `#ab3f24`)
   stay warm, high contrast stays neutral with `--accent` `#ffd400`, no component
-  keeps a literal hex (the only allowance is the label fallback
-  `var(--on-accent,#fff)`), the floating surfaces share the 24px radius and the
-  full surface stays square. `tests-js/browser/visual-redesign.mjs` is the
-  painted layer: in Persian RTL and English LTR across dark/light/high contrast
-  it measures the dock island (square, centred, 33 % radius, no clipped
-  clock/day/month line, badge inside the native 76/88/100 DIP window box), the
+  keeps a literal hex (the allowances are the label fallback
+  `var(--on-accent,#fff)`, the six `body.web` ambient gradients and the theme
+  picker's own preview swatches), the floating surfaces share the 24px radius
+  and the full surface stays square; all six theme blocks (Ember Dusk, Warm
+  Paper, Obsidian, Midnight, Nordic, high contrast) must also declare the island
+  depth tokens, so no capsule falls back to the dark surface.
+  `tests-js/browser/visual-redesign.mjs` is the painted layer: in Persian RTL
+  and English LTR across dark/light/high contrast it measures the dock capsule
+  in its native box (the painted island is exactly 118×58 / 140×64 / 156×72 px
+  inside the 126×66 / 148×72 / 164×80 DIP window, so the 4 DIP transparent
+  frame is on all four sides, ≥1.8:1 horizontal proportions, a full pill radius
+  and never the old 33 %, mark and indicator inside the pill, no clipped
+  clock/day/month line, a badge that stays inside the capsule and never reaches
+  the clock — and that it is not centred as a floating desktop surface but
+  follows the host's edge-anchored box), the
   popup (42 cells, equal columns and rows, weekday header over its column,
   header/footer buttons inside the surface and not overlapping, list above the
   footer, 44–132px note), the full surface (three toolbar groups that do not
@@ -1279,9 +1293,9 @@ python3 scripts/make_manifest.py --final
 - Motion is one short, restrained contract (UI-08): `style.css` owns
   `--motion-fast` 110 ms, `--motion-base` 150 ms, `--motion-ease` (no
   overshoot) and `--motion-nudge` 2px; the shared interaction list and the
-  dialog scrim read those tokens, the dock orb lifts 2px with
-  `translateY(calc(-1 * var(--motion-nudge)))` (a unary minus on `var()` is
-  invalid and drops the whole `transform`) and presses to 0.985, every button
+  dialog scrim read those tokens, the dock capsule lifts 1px
+  (`translateY(-1px)`, no scale-up: a wide island that grew would reflow the
+  desktop edge) and presses to 0.985, every button
   presses to 0.98, a view change is one 140 ms opacity/3px entrance
   (`view-enter` on `.calendar-stage`/`.day-panel`, only on a real `setView`
   change) and the settings dialog adds a 110 ms scrim under the 160 ms card. No layout property animates. `prefers-reduced-motion`, the
@@ -1299,17 +1313,19 @@ python3 scripts/make_manifest.py --final
   still hit-testable) until the host confirms through the distinct `host-mode`
   event or `window-state`; a stale confirmation is ignored and a 400 ms bound
   covers a lost message. `closeToDock()` paints the dock and only then calls
-  `bridge.close()`, so the popup is never shown in the 88 DIP box. In the host,
+  `bridge.close()`, so the popup is never shown in the capsule box. In the host,
   `SetMode` calls `WindowEffects.SuspendBackdrop` + `ClearWindowRegion` before
   `ApplyPlacement` only on a real mode change (a same-mode re-placement keeps
   its effect, so tray activation and display changes do not blink the blur);
   `WindowSurface.Plan` (pure, Core) owns the shape signature,
-  the dock/popup radius and the DPI scale, and `ApplyWindowRegion` re-applies
+  the dock/popup radius and the DPI scale — the dock radius is the whole window
+  height (a full pill), never a fraction of a square box, and `ApplyWindowRegion`
+  passes the capsule height — and it re-applies
   the effect, `SetWindowPos(SWP_FRAMECHANGED)` and `DwmFlush` only when the
   shape changed. No overlay, no topmost change and no fixed delay. Guarded by
   the Core `WindowSurfaceTests`, `tests-js/motion.test.js` and
   `tests-js/browser/motion.mjs` (which also measures the computed hover/press
-  transform and the orb hit-test after reveal); real WPF/WebView2 composition
+  transform and the capsule hit-test after reveal); real WPF/WebView2 composition
   is NOT RUN, and the manual scenarios live in
   `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md` §3-د.
 - The native shell owns one window whose mode changes, so a state request must

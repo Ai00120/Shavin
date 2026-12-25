@@ -119,10 +119,29 @@ async function assertNoPageOverflow(page, label) {
 }
 
 // ---------- dock ----------
-// The native dock window is the orb plus 8 DIP (MainWindow.DockSizeSmall|Medium|Large),
-// so the island is measured in its real window box instead of a large preview,
-// where the badge would sit in the window corner rather than on the island.
-const DOCK_WINDOW = { small: 76, medium: 88, large: 100 };
+// The native dock window is the painted capsule plus a 4 DIP transparent frame
+// (MainWindow.DockWidth*/DockHeight*). The island is measured inside its real
+// window box, so a badge that sat in the window corner instead of on the
+// capsule, or a capsule that overflowed its frame, would be visible here.
+//
+// Chromium proves the painted geometry only: the native box, its DPI scaling
+// and the work-area clamp are Core contracts (WindowSurfaceTests,
+// DockGeometryTests, tests-js/dock-readability.test.js). Real WPF/WebView2
+// placement, snapping and taskbar interaction are NOT RUN.
+const DOCK_WINDOW = {
+  small: { width: 126, height: 66 },
+  medium: { width: 148, height: 72 },
+  large: { width: 164, height: 80 }
+};
+const DOCK_ISLAND = {
+  small: { width: 118, height: 58 },
+  medium: { width: 140, height: 64 },
+  large: { width: 156, height: 72 }
+};
+const DOCK_FRAME_DIP = 4;
+// A capsule is noticeably wider than it is tall; the medium island is 2.2:1.
+const CAPSULE_MIN_RATIO = 1.8;
+const CAPSULE_MAX_RATIO = 2.4;
 
 async function checkDock(page, label) {
   await page.setViewportSize(DOCK_BOX);
@@ -130,11 +149,11 @@ async function checkDock(page, label) {
   for (const size of DOCK_SIZES) {
     await page.evaluate((value) => window.ShavinApp.updatePrefs({ dockSize: value }), size);
     await page.waitForTimeout(250);
-    await page.setViewportSize({ width: DOCK_WINDOW[size], height: DOCK_WINDOW[size] });
+    await page.setViewportSize(DOCK_WINDOW[size]);
     await page.waitForTimeout(200);
     const dock = await page.evaluate(() => {
+      const box = (element) => element.getBoundingClientRect().toJSON();
       const orbElement = document.getElementById('dockBtn');
-      const orb = orbElement.getBoundingClientRect();
       const orbStyle = getComputedStyle(orbElement);
       const line = (selector) => {
         const element = document.querySelector(selector);
@@ -153,43 +172,108 @@ async function checkDock(page, label) {
       return {
         viewport: { width: innerWidth, height: innerHeight },
         orb: {
-          left: orb.left, top: orb.top, right: orb.right, bottom: orb.bottom,
-          width: orb.width, height: orb.height,
+          ...box(orbElement),
           radius: Number.parseFloat(orbStyle.borderTopLeftRadius),
+          transitionDuration: orbStyle.transitionDuration,
+          animationName: orbStyle.animationName,
           boxShadow: orbStyle.boxShadow
         },
-        badge: badgeVisible ? badge.getBoundingClientRect().toJSON() : null,
-        clockTop: line('.dock-clock').top,
+        mark: box(document.querySelector('.dock-mark')),
+        indicator: box(document.querySelector('.dock-indicator')),
+        badge: badgeVisible ? box(badge) : null,
         clock: line('.dock-clock'),
         day: line('.dock-day'),
         month: line('.dock-month')
       };
     });
     const tag = `${label} dock ${size}`;
-    expect(Math.abs(dock.orb.width - dock.orb.height) <= 0.5, `${tag}: the island is square (${dock.orb.width}x${dock.orb.height})`);
-    expect(Math.abs(dock.orb.left - (dock.viewport.width - dock.orb.right)) <= 1, `${tag}: the island is centred horizontally`);
-    expect(Math.abs(dock.orb.top - (dock.viewport.height - dock.orb.bottom)) <= 1, `${tag}: the island is centred vertically`);
-    expect(Math.abs(dock.orb.radius - dock.orb.width * 0.33) <= 1, `${tag}: the corner radius keeps the 33% island proportion (${dock.orb.radius})`);
+    const island = DOCK_ISLAND[size];
+    const native = DOCK_WINDOW[size];
+    // 1/2: the painted capsule and its native box are the approved pair.
+    expect(Math.abs(dock.orb.width - island.width) <= 0.5 && Math.abs(dock.orb.height - island.height) <= 0.5,
+      `${tag}: the painted island is ${island.width}x${island.height} (measured ${dock.orb.width}x${dock.orb.height})`);
+    expect(dock.viewport.width === native.width && dock.viewport.height === native.height,
+      `${tag}: the measurement box is the native ${native.width}x${native.height} DIP window`);
+    // 5: the 4 DIP transparent frame is on all four sides, so the island is
+    // centred inside the window the host places at the desktop edge.
+    expect(Math.abs(dock.orb.left - DOCK_FRAME_DIP) <= 0.5 && Math.abs(dock.orb.top - DOCK_FRAME_DIP) <= 0.5,
+      `${tag}: the island starts one 4 DIP frame inside the window (${dock.orb.left},${dock.orb.top})`);
+    expect(Math.abs((dock.viewport.width - dock.orb.right) - DOCK_FRAME_DIP) <= 0.5
+      && Math.abs((dock.viewport.height - dock.orb.bottom) - DOCK_FRAME_DIP) <= 0.5,
+      `${tag}: the island keeps the frame on the inline and block end`);
+    // 3: horizontal capsule proportions.
+    const ratio = dock.orb.width / dock.orb.height;
+    expect(ratio >= CAPSULE_MIN_RATIO && ratio <= CAPSULE_MAX_RATIO,
+      `${tag}: the island is a wide capsule (${ratio.toFixed(2)}:1)`);
+    // 4: the capsule keeps its full pill radius (half the painted height).
+    expect(Math.abs(dock.orb.radius - dock.orb.height / 2) <= 1,
+      `${tag}: the corner radius is a full pill (${dock.orb.radius})`);
+    expect(Math.abs(dock.orb.radius - dock.orb.width * 0.33) > 1,
+      `${tag}: the radius is not the old 33% square-dock proportion (${dock.orb.radius})`);
+    expect(dock.orb.boxShadow !== 'none', `${tag}: the island keeps a themed surface depth`);
     for (const line of ['clock', 'day', 'month']) {
       expect(dock[line].scrollWidth <= dock[line].clientWidth + 1, `${tag}: the ${line} line is not clipped (${dock[line].scrollWidth}/${dock[line].clientWidth})`);
       expect(dock[line].width > 0 && dock[line].height > 0, `${tag}: the ${line} line paints a real box`);
     }
+    // 8: clock > date > month.
     expect(dock.clock.fontSize > dock.day.fontSize && dock.day.fontSize > dock.month.fontSize,
       `${tag}: the clock > day > month hierarchy survives painting`);
-    if (dock.badge) {
-      // The badge is a corner marker on the island: it touches the top corner
-      // and may overhang the rounded edge by a couple of pixels, but it stays
-      // inside the dock window and never covers the clock.
-      expect(dock.badge.left >= -0.5 && dock.badge.top >= -0.5
-        && dock.badge.right <= dock.viewport.width + 0.5 && dock.badge.bottom <= dock.viewport.height + 0.5,
-        `${tag}: the badge stays inside the dock window`);
-      expect(intersects(dock.badge, dock.orb), `${tag}: the badge marks the island corner`);
-      expect(dock.badge.width <= dock.orb.width * 0.45, `${tag}: the badge does not swamp the island`);
-      expect(dock.badge.bottom <= dock.clockTop, `${tag}: the badge never covers the clock line`);
+    // The identity mark and the accent indicator stay inside the pill.
+    for (const [name, rect] of [['mark', dock.mark], ['indicator', dock.indicator]]) {
+      expect(rect.left >= dock.orb.left - 0.5 && rect.right <= dock.orb.right + 0.5
+        && rect.top >= dock.orb.top - 0.5 && rect.bottom <= dock.orb.bottom + 0.5,
+        `${tag}: the ${name} stays inside the capsule`);
     }
+    // 7: the badge is not clipped and never covers the clock.
+    if (dock.badge) {
+      expect(dock.badge.left >= dock.orb.left - 0.5 && dock.badge.top >= dock.orb.top - 0.5
+        && dock.badge.right <= dock.orb.right + 0.5 && dock.badge.bottom <= dock.orb.bottom + 0.5,
+        `${tag}: the event badge stays inside the painted capsule`);
+      expect(dock.badge.width <= dock.orb.width * 0.35, `${tag}: the badge does not swamp the capsule`);
+      // The badge sits on the identity coin at the inline end of the capsule,
+      // so it must not reach the clock/day block at all.
+      expect(!intersects(dock.badge, dock.clock), `${tag}: the badge never covers the clock line`);
+      expect(!intersects(dock.badge, dock.day) && !intersects(dock.badge, dock.month),
+        `${tag}: the badge never covers the day or the month`);
+    } else {
+      expect(false, `${tag}: the seeded day must show an event badge`);
+    }
+    // 11: this context runs with prefers-reduced-motion, so the capsule paints
+    // no transition and no entrance animation.
+    expect(/^0s/.test(dock.orb.transitionDuration), `${tag}: reduced motion cancels the capsule transition (${dock.orb.transitionDuration})`);
+    expect(dock.orb.animationName === 'none', `${tag}: reduced motion cancels the capsule animation`);
   }
   await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSize: 'medium' }));
   await page.waitForTimeout(200);
+}
+
+// 12: the capsule still opens the popup and returns to the dock in one step.
+async function checkDockToPopup(page, label) {
+  await page.setViewportSize(DOCK_WINDOW.medium);
+  await setMode(page, 'dock');
+  await page.click('#dockBtn');
+  await page.waitForTimeout(320);
+  const opened = await page.evaluate(() => {
+    const popup = document.getElementById('popupView');
+    const dock = document.getElementById('dockView');
+    return {
+      popupVisible: !popup.classList.contains('hidden'),
+      dockHidden: dock.classList.contains('hidden')
+    };
+  });
+  expect(opened.popupVisible && opened.dockHidden, `${label}: a click on the capsule opens the popup`);
+  await page.setViewportSize(POPUP_BOX);
+  await page.evaluate(() => window.ShavinBridge.close());
+  await page.waitForTimeout(320);
+  const closed = await page.evaluate(() => {
+    const popup = document.getElementById('popupView');
+    const dock = document.getElementById('dockView');
+    return {
+      dockVisible: !dock.classList.contains('hidden'),
+      popupHidden: popup.classList.contains('hidden')
+    };
+  });
+  expect(closed.dockVisible && closed.popupHidden, `${label}: closing the popup returns to the capsule`);
 }
 
 // ---------- popup ----------
@@ -509,6 +593,7 @@ try {
         await checkSettings(page, label);
       }
       await checkThemes(page, locale.id);
+      await checkDockToPopup(page, locale.id);
       expect(pageErrors.length === 0, `${locale.id}: no console or page error (${pageErrors.join(' | ')})`);
     } finally {
       await context.close();

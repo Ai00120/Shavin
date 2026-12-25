@@ -245,6 +245,11 @@ body[data-theme="obsidian"]{
   --orange-line:rgba(243,192,120,.42);
   --orange-soft:rgba(243,192,120,.12);
   --shadow:0 28px 64px rgba(0,0,0,.58),0 6px 18px rgba(0,0,0,.34),inset 0 1px 0 rgba(226,232,240,.05);
+  --island-sheen:rgba(226,232,240,.06);
+  --island-line:rgba(190,205,225,.22);
+  --island-ring:1px;
+  --island-shadow:0 1px 3px rgba(2,4,8,.42);
+  --island-shadow-hover:0 2px 5px rgba(2,4,8,.5);
   --focus:0 0 0 3px var(--accent);
   --blur:blur(24px) saturate(140%);
   color-scheme:dark;
@@ -299,6 +304,11 @@ body[data-theme="midnight"]{
   --orange-line:rgba(244,195,126,.42);
   --orange-soft:rgba(244,195,126,.12);
   --shadow:0 28px 64px rgba(1,4,12,.6),0 6px 18px rgba(1,4,12,.36),inset 0 1px 0 rgba(190,216,255,.05);
+  --island-sheen:rgba(190,216,255,.07);
+  --island-line:rgba(150,185,235,.24);
+  --island-ring:1px;
+  --island-shadow:0 1px 3px rgba(1,4,12,.46);
+  --island-shadow-hover:0 2px 5px rgba(1,4,12,.54);
   --focus:0 0 0 3px var(--accent);
   --blur:blur(24px) saturate(140%);
   color-scheme:dark;
@@ -354,6 +364,11 @@ body[data-theme="nordic"]{
   --orange-line:rgba(130,80,10,.36);
   --orange-soft:rgba(130,80,10,.1);
   --shadow:0 26px 60px rgba(30,45,60,.14),0 4px 14px rgba(30,45,60,.09),inset 0 1px 0 rgba(255,255,255,.7);
+  --island-sheen:rgba(255,255,255,.78);
+  --island-line:rgba(38,62,78,.2);
+  --island-ring:1px;
+  --island-shadow:0 1px 3px rgba(30,45,60,.12);
+  --island-shadow-hover:0 2px 5px rgba(30,45,60,.18);
   --focus:0 0 0 3px var(--accent);
   --blur:blur(22px) saturate(135%);
   color-scheme:light;
@@ -541,7 +556,7 @@ body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19p
 .day-panel:hover,.day-panel-body:hover,.modal-card:hover,.quick-list:hover,.event-list:hover,.task-list:hover,.time-grid:hover,.activity-view:hover,.inbox-view:hover,.focus-view:hover,.review-view:hover,.search-view:hover,.report-view:hover,.report-drill-list:hover,.reminder-tray:hover,.year-view:hover,.settings-section:hover,.zone-list:hover,.settings-sessions:hover{--scrollbar-thumb:var(--scrollbar-thumb-hover)}
 
 /* ---------- Popup ---------- */
-.popup{display:flex;flex-direction:column;gap:calc(7px * var(--density));padding:calc(12px * var(--density));border-radius:22px;background:linear-gradient(170deg,var(--surface),transparent 34%),var(--glass);backdrop-filter:var(--blur);border:1px solid var(--line-strong);box-shadow:var(--shadow);overflow:hidden}
+.popup{display:flex;flex-direction:column;gap:calc(7px * var(--density));padding:calc(12px * var(--density));border-radius:24px;background:linear-gradient(170deg,var(--surface),transparent 34%),var(--glass);backdrop-filter:var(--blur);border:1px solid var(--line-strong);box-shadow:var(--shadow);overflow:hidden}
 /* The action track is sized by its five 31px buttons, not by a fixed 104px
    column: at the 360 DIP popup the old track forced the buttons to shrink to
    ~19px and overlap the centred date. */
