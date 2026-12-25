@@ -3314,8 +3314,7 @@ public partial class MainWindow : Window
                 Width,
                 Height,
                 dpi.DpiScaleX,
-                dpi.DpiScaleY,
-                _dockHeight);
+                dpi.DpiScaleY);
 
             // A full desktop surface is square and owns the monitor edges; the
             // rounded region is only for the dock orb and the popup card. A

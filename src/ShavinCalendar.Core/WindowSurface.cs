@@ -45,8 +45,7 @@ public static class WindowSurface
         double width,
         double height,
         double dpiScaleX,
-        double dpiScaleY,
-        double dockHeight)
+        double dpiScaleY)
     {
         if (fullscreen || maximized || string.Equals(mode, "full", StringComparison.Ordinal))
             return WindowRegionPlan.SquareSurface;
