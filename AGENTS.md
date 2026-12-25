@@ -1201,6 +1201,42 @@ python3 scripts/make_manifest.py --final
   forced colours keep the system ring. No data, schema or preference change.
   Guarded by `tests-js/browser/ui-polish.mjs`; screenshots live in
   `docs/screenshots/ui-polish/`. Real WPF/WebView2 rendering is NOT RUN.
+- Motion is one short, restrained contract (UI-08): `style.css` owns
+  `--motion-fast` 110 ms, `--motion-base` 150 ms, `--motion-ease` (no
+  overshoot) and `--motion-nudge` 2px; the shared interaction list and the
+  dialog scrim read those tokens, the dock orb lifts 2px with
+  `translateY(calc(-1 * var(--motion-nudge)))` (a unary minus on `var()` is
+  invalid and drops the whole `transform`) and presses to 0.985, every button
+  presses to 0.98, a view change is one 140 ms opacity/3px entrance
+  (`view-enter` on `.calendar-stage`/`.day-panel`, only on a real `setView`
+  change) and the settings dialog adds a 110 ms scrim under the 160 ms card. No layout property animates. `prefers-reduced-motion`, the
+  stored `reducedMotion` and `body[data-theme="high-contrast"]` cancel every
+  transition/animation and hover/press transform; the host mirrors the rule in
+  `AnimateIn` from `_reducedMotion` (bridge action `motion`), the OS
+  `prefers-reduced-motion` query and `SystemParameters.ClientAreaAnimation`/
+  `HighContrast`, and high contrast also makes the native surface opaque
+  (`OpaqueSurface`, no acrylic). Guarded by `tests-js/motion.test.js` and
+  `tests-js/browser/motion.mjs`; docs live in `docs/MOTION_FA.md`.
+- The one native window changes box between surfaces, so the page must not paint
+  the previous surface in the new box (the reported dock residue):
+  `beginSurfaceSwitch` marks `<body class="surface-switching">` before any
+  `mode`/`close` request and `#app` is `opacity:0!important` only (paint-only,
+  still hit-testable) until the host confirms through the distinct `host-mode`
+  event or `window-state`; a stale confirmation is ignored and a 400 ms bound
+  covers a lost message. `closeToDock()` paints the dock and only then calls
+  `bridge.close()`, so the popup is never shown in the 88 DIP box. In the host,
+  `SetMode` calls `WindowEffects.SuspendBackdrop` + `ClearWindowRegion` before
+  `ApplyPlacement` only on a real mode change (a same-mode re-placement keeps
+  its effect, so tray activation and display changes do not blink the blur);
+  `WindowSurface.Plan` (pure, Core) owns the shape signature,
+  the dock/popup radius and the DPI scale, and `ApplyWindowRegion` re-applies
+  the effect, `SetWindowPos(SWP_FRAMECHANGED)` and `DwmFlush` only when the
+  shape changed. No overlay, no topmost change and no fixed delay. Guarded by
+  the Core `WindowSurfaceTests`, `tests-js/motion.test.js` and
+  `tests-js/browser/motion.mjs` (which also measures the computed hover/press
+  transform and the orb hit-test after reveal); real WPF/WebView2 composition
+  is NOT RUN, and the manual scenarios live in
+  `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md` §3-د.
 - The native shell owns one window whose mode changes, so a state request must
   always reach a visible window: `SetMode` restores a minimized window before
   its same-mode early return, `ApplyFullscreenBounds` refuses the off-screen

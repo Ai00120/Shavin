@@ -95,6 +95,12 @@
   --shadow:0 28px 64px rgba(6,3,2,.55),0 6px 18px rgba(6,3,2,.32),inset 0 1px 0 rgba(255,236,224,.05);
   --focus:0 0 0 3px var(--accent);
   --blur:blur(24px) saturate(150%);
+  /* Motion tokens (UI-08). Short and restrained: no spring, no scale larger
+     than a 2% press, and nothing longer than 180 ms on an interaction. */
+  --motion-fast:110ms;
+  --motion-base:150ms;
+  --motion-ease:cubic-bezier(.2,.7,.3,1);
+  --motion-nudge:2px;
   --density:1;
   color-scheme:dark;
 }
@@ -252,9 +258,9 @@ button:disabled{cursor:not-allowed;opacity:.5}
 .dock{--dock-orb:80px;--dock-clock:16.5px;--dock-day:13px;--dock-month:11px;--dock-badge:18px;display:grid;place-items:center;background:transparent}
 body[data-dock-size="small"] .dock{--dock-orb:68px;--dock-clock:13.5px;--dock-day:11px;--dock-month:10px;--dock-badge:15px}
 body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:19px;--dock-day:15px;--dock-month:12px;--dock-badge:20px}
-.dock-orb{width:var(--dock-orb);height:var(--dock-orb);padding:0;border-radius:calc(var(--dock-orb)*.33);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:radial-gradient(circle at 32% 20%,rgba(255,255,255,.5),transparent 58%),linear-gradient(150deg,var(--accent),var(--accent-2));border:1px solid rgba(255,255,255,.4);box-shadow:0 14px 32px var(--accent-glow),0 3px 10px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -10px 20px rgba(0,0,0,.14);color:var(--on-accent);text-shadow:0 1px 0 rgba(255,255,255,.28);transition:transform .16s ease,box-shadow .16s ease;user-select:none;-webkit-user-drag:none;touch-action:none}
-.dock-orb:hover{transform:translateY(-3px) scale(1.035);box-shadow:0 20px 42px var(--accent-glow),0 4px 12px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.6),inset 0 -10px 20px rgba(0,0,0,.14)}
-.dock-orb:active{transform:scale(.97)}
+.dock-orb{width:var(--dock-orb);height:var(--dock-orb);padding:0;border-radius:calc(var(--dock-orb)*.33);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:radial-gradient(circle at 32% 20%,rgba(255,255,255,.5),transparent 58%),linear-gradient(150deg,var(--accent),var(--accent-2));border:1px solid rgba(255,255,255,.4);box-shadow:0 14px 32px var(--accent-glow),0 3px 10px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -10px 20px rgba(0,0,0,.14);color:var(--on-accent);text-shadow:0 1px 0 rgba(255,255,255,.28);transition:transform var(--motion-base) var(--motion-ease),box-shadow var(--motion-base) var(--motion-ease);user-select:none;-webkit-user-drag:none;touch-action:none}
+.dock-orb:hover{transform:translateY(calc(-1 * var(--motion-nudge))) scale(1.015);box-shadow:0 18px 38px var(--accent-glow),0 4px 12px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.6),inset 0 -10px 20px rgba(0,0,0,.14)}
+.dock-orb:active{transform:scale(.985)}
 .dock-day{font-size:var(--dock-day);font-weight:600;line-height:1.1;white-space:nowrap}
 .dock-month{font-size:var(--dock-month);font-weight:500;opacity:.92;line-height:1.1;white-space:nowrap}
 /* The scale fits the widest reading, not the current one: the Persian
@@ -292,9 +298,9 @@ body[data-dock-size="large"] .dock{--dock-orb:92px;--dock-clock:19px;--dock-day:
    cell.  A slight scale plus a darker tint reads on a light and a dark
    surface; the colour comes from the theme's pressed token, never a white
    alpha, so the light theme does not get a washed-out press. */
-.quick-item,.event-item,.event-main,.task-item,.task-open,.agenda-item,.nn-item,.activity-row,.inbox-kind-chip,.quick-menu-item,.trade-report-period-btn,.search-kind-chip,.search-row-open,.report-drill-open,.review-row-open,.review-period-btn,.event-actions button,.icon-btn,.subtle-btn,.tab,.day,.mini-day,.col-head,.weekday-toggle,.weekday-picker button,.segmented button,.month-label,.text-btn{transition:background-color .15s,color .15s,border-color .15s,transform .12s,filter .12s,box-shadow .15s}
-.quick-item:active:not(:disabled),.event-item:active:not(:disabled),.event-main:active:not(:disabled),.task-item:active:not(:disabled),.task-open:active:not(:disabled),.agenda-item:active:not(:disabled),.nn-item:active:not(:disabled),.activity-row:active:not(:disabled),.inbox-kind-chip:active:not(:disabled),.quick-menu-item:active:not(:disabled),.trade-report-period-btn:active:not(:disabled),.search-kind-chip:active:not(:disabled),.search-row-open:active:not(:disabled),.report-drill-open:active:not(:disabled),.review-row-open:active:not(:disabled),.review-period-btn:active:not(:disabled),.event-actions button:active:not(:disabled),.icon-btn:active:not(:disabled),.subtle-btn:active:not(:disabled),.tab:active:not(:disabled),.day:active:not(:disabled),.mini-day:active:not(:disabled),.col-head:active:not(:disabled),.weekday-toggle:active:not(:disabled),.weekday-picker button:active:not(:disabled),.segmented button:active:not(:disabled),.month-label:active:not(:disabled),.text-btn:active:not(:disabled){background-color:var(--surface-pressed);transform:scale(.97);filter:brightness(.98)}
-.primary-btn:active:not(:disabled),.danger-btn:active:not(:disabled){transform:scale(.97);filter:brightness(.9);box-shadow:0 6px 16px var(--accent-glow)}
+.quick-item,.event-item,.event-main,.task-item,.task-open,.agenda-item,.nn-item,.activity-row,.inbox-kind-chip,.quick-menu-item,.trade-report-period-btn,.search-kind-chip,.search-row-open,.report-drill-open,.review-row-open,.review-period-btn,.event-actions button,.icon-btn,.subtle-btn,.tab,.day,.mini-day,.col-head,.weekday-toggle,.weekday-picker button,.segmented button,.month-label,.text-btn{transition:background-color var(--motion-base),color var(--motion-base),border-color var(--motion-base),transform var(--motion-fast),filter var(--motion-fast),box-shadow var(--motion-base)}
+.quick-item:active:not(:disabled),.event-item:active:not(:disabled),.event-main:active:not(:disabled),.task-item:active:not(:disabled),.task-open:active:not(:disabled),.agenda-item:active:not(:disabled),.nn-item:active:not(:disabled),.activity-row:active:not(:disabled),.inbox-kind-chip:active:not(:disabled),.quick-menu-item:active:not(:disabled),.trade-report-period-btn:active:not(:disabled),.search-kind-chip:active:not(:disabled),.search-row-open:active:not(:disabled),.report-drill-open:active:not(:disabled),.review-row-open:active:not(:disabled),.review-period-btn:active:not(:disabled),.event-actions button:active:not(:disabled),.icon-btn:active:not(:disabled),.subtle-btn:active:not(:disabled),.tab:active:not(:disabled),.day:active:not(:disabled),.mini-day:active:not(:disabled),.col-head:active:not(:disabled),.weekday-toggle:active:not(:disabled),.weekday-picker button:active:not(:disabled),.segmented button:active:not(:disabled),.month-label:active:not(:disabled),.text-btn:active:not(:disabled){background-color:var(--surface-pressed);transform:scale(.98);filter:brightness(.98)}
+.primary-btn:active:not(:disabled),.danger-btn:active:not(:disabled){transform:scale(.98);filter:brightness(.9);box-shadow:0 6px 16px var(--accent-glow)}
 .time,.num,.clock{font-variant-numeric:tabular-nums}
 ::selection{background:var(--accent-soft);color:var(--text)}
 /* One scrollbar treatment for every theme.  The pseudo-elements add the
@@ -1000,8 +1006,23 @@ html.theme-switching body[data-theme="high-contrast"] *{transition:none!importan
    so text is never resampled or blurred. */
 @keyframes surface-enter{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes dialog-enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes view-enter{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+@keyframes scrim-enter{from{opacity:0}to{opacity:1}}
 #popupView:not(.hidden),#fullView:not(.hidden){animation:surface-enter 170ms ease-out both}
 .modal-card{animation:dialog-enter 160ms ease-out both}
+/* The dim layer fades in under the dialog, so a settings sheet arrives as one
+   piece instead of a card popping over an already dark page. */
+.modal-backdrop{animation:scrim-enter var(--motion-fast) ease-out both}
+/* A view change rebuilds the calendar stage and the day panel. One short
+   opacity/translate entrance marks the new content; it animates paint only, so
+   no row reflows and no text is resampled. */
+.calendar-stage.view-enter,.day-panel.view-enter{animation:view-enter 140ms ease-out both}
+
+/* A surface switch resizes the one native window. The page stays transparent
+   until the host confirms the new box, so the previous surface is never
+   painted at the new size (the reported dock residue). Opacity is a paint
+   property and the layer stays hit-testable, so the guard never eats a click. */
+body.surface-switching #app{opacity:0!important}
 
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
@@ -1011,6 +1032,11 @@ html.theme-switching body[data-theme="high-contrast"] *{transition:none!importan
 body.reduced-motion *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 body.reduced-motion :is(.dock-orb,.icon-btn,.primary-btn,.subtle-btn,.day,.mini-month):hover{transform:none!important}
 body.reduced-motion *:active{transform:none!important}
+/* High contrast is a solid, still surface: the palette needs no motion cue and
+   a fade can wash out system colours, so the same opt-out applies. */
+body[data-theme="high-contrast"] *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+body[data-theme="high-contrast"] :is(.dock-orb,.icon-btn,.primary-btn,.subtle-btn,.day,.mini-month):hover{transform:none!important}
+body[data-theme="high-contrast"] *:active{transform:none!important}
 /* Windows forced-colors mode owns the palette; keep the focus ring and the
    selected states visible with system colours instead of the app accent. */
 @media (forced-colors:active){

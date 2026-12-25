@@ -30,7 +30,7 @@ public static class BridgeMessageValidator
         "createEncryptedBackup", "restoreEncryptedBackup",
         "attachFile", "attachmentStatus", "openAttachment",
         "openDataFolder", "diagnostics", "notify", "setStartup", "startupState", "theme", "dataPath",
-        "dockSize", "dockSnap", "popupSize", "opacity", "quickCapture", "hotkey", "hotkeyState",
+        "dockSize", "dockSnap", "popupSize", "opacity", "motion", "quickCapture", "hotkey", "hotkeyState",
         "reminderPlan", "reminderSchedulerState"
     };
 
