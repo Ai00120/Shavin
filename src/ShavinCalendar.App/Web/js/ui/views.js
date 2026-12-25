@@ -47,7 +47,7 @@ function dots(entries) {
   return wrap.children.length ? wrap : null;
 }
 
-function eventChip(entry, state, maxChars = 18) {
+function eventChip(entry, state) {
   const title = entry.occurrence.allDay ? entry.event.title : `${entry.occurrence.time} ${entry.event.title}`;
   return h('span', {
     class: 'event-chip',
@@ -55,7 +55,7 @@ function eventChip(entry, state, maxChars = 18) {
     style: entry.event.color ? { borderInlineStart: `3px solid ${entry.event.color}` } : {}
   }, [
     h('i', { class: 'swatch', style: { background: entry.event.color || state.categoryColor(entry.event.category) } }),
-    title.length > maxChars ? `${title.slice(0, maxChars)}…` : title
+    title
   ]);
 }
 
@@ -106,8 +106,8 @@ export function renderMonth(state) {
       info.isHoliday ? h('span', { class: 'day-mark', 'aria-hidden': 'true' }, '◆') : null,
       h('span', { class: 'num' }, state.localize(cell.day)),
       h('span', { class: 'greg' }, state.localize(state.secondaryDay(cell.iso))),
-      h('span', { class: 'day-events' }, info.events.slice(0, 2).map((entry) => eventChip(entry, state, 14))),
-      info.events.length > 2 ? h('span', { class: 'event-chip more' }, `+${state.localize(info.events.length - 2)}`) : null,
+      h('span', { class: 'day-events' }, info.events.slice(0, 2).map((entry) => eventChip(entry, state))),
+      info.events.length > 2 ? h('span', { class: 'day-count', title: state.t('eventCountLabel', { n: state.localize(info.events.length) }) }, `+${state.localize(info.events.length - 2)}`) : null,
       dots(info)
     ]);
     body.append(day);

@@ -1107,11 +1107,12 @@ python3 scripts/make_manifest.py --final
   at 1280×800 and 960×700, both locales).
 
 - Calendar day readability (UI-06) is one token-based contract for the popup and
-  the full month grid. The secondary Gregorian number under the day is
-  `--fs-9` at 500 weight in the popup and `--fs-10` inside `.month-view`, never
-  the old 7/8px caption, and it keeps `--muted` so it clears 4.5:1. An
-  out-of-month day (`.day.outside`, `.mini-day.outside`) is de-emphasised by its
-  text colour (`--outside`, `--outside-faint`, `--outside-red`,
+  the full month grid. The secondary Gregorian number is `--fs-9` at 500 weight
+  beside the day number in the popup (the 34px cell keeps the date row on one
+  line so the presence dots own the bottom edge) and `--fs-10` inside
+  `.month-view`, never the old 7/8px caption, and it keeps `--muted` so it
+  clears 4.5:1. An out-of-month day (`.day.outside`, `.mini-day.outside`) is
+  de-emphasised by its text colour (`--outside`, `--outside-faint`, `--outside-red`,
   `--outside-gold`, one block per theme) instead of an opacity on the whole
   cell, because `opacity:.38`/`.25` took the light theme under 3:1; the weekend
   hue, the holiday hue and their dotted underline/`◆` mark survive at 3:1 or
