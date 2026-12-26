@@ -292,7 +292,7 @@ test('the redesign keeps its visual evidence tooling', () => {
   }
   for (const marker of ["getElementById('dockBtn')", '#popupGrid', '.month-view .days-grid',
     '.full-toolbar', '#appearanceSection', "getElementById('popupNote')",
-    'POPUP_SIZES', 'FULL_DIMENSIONS', 'TEXT_SIZES', 'DENSITIES', 'controlHeightSpread']) {
+    'POPUP_SIZES', 'FULL_DIMENSIONS', 'TEXT_SIZES', 'DENSITIES', 'controlHeightSpread', 'measureContrast']) {
     assert.ok(VISUAL_SUITE.includes(marker), `tests-js/browser/visual-redesign.mjs must measure ${marker}`);
   }
 });
