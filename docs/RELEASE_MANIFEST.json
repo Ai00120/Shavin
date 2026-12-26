@@ -15,7 +15,7 @@
   "artifacts": {},
   "testSummary": {
     "source": "No 4.12.0-preview.1 release build has been produced by this metadata-only version update; run CI and the release packaging workflow for fresh evidence.",
-    "windowsRuntime": "not executed",
+    "windowsRuntime": "not executed in this environment",
     "windowsInstaller": "not executed",
     "note": "This manifest intentionally declares no release artifacts. Do not infer that the previous 4.0.0-preview.1 binaries are 4.12.0-preview.1."
   },
