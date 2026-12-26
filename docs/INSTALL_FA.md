@@ -1,6 +1,6 @@
 # راهنمای نصب و حذف — تقویم شاوین ۴.۰
 
-نسخه: `4.0.0-preview.1`  
+نسخه: `4.12.0-preview.1`  
 وضعیت: پیش‌نمایش بدون امضای دیجیتال
 
 ---
@@ -35,7 +35,7 @@ foreach ($p in $paths) {
 
 ## ۲. نصب با Setup
 
-1. `ShavinCalendar-4.0.0-preview.1-Setup.exe` را اجرا کنید.
+1. `ShavinCalendar-4.12.0-preview.1-Setup.exe` را اجرا کنید.
 2. اگر SmartScreen هشدار داد، چون فایل امضا نشده است: **More info** → **Run anyway**.
 3. مسیر پیش‌فرض: `%LOCALAPPDATA%\Programs\ShavinCalendar`.
 4. مؤلفه‌ها:
@@ -119,7 +119,7 @@ foreach ($p in $paths) {
 ## ۶. نصب بی‌صدا (برای مدیران)
 
 ```powershell
-.\ShavinCalendar-4.0.0-preview.1-Setup.exe /S /D=C:\Apps\ShavinCalendar
+.\ShavinCalendar-4.12.0-preview.1-Setup.exe /S /D=C:\Apps\ShavinCalendar
 ```
 
 نکته‌ها:
