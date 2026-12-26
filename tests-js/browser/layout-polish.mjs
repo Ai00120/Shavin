@@ -60,8 +60,10 @@ async function setMode(mode, viewport) {
   await page.evaluate(() => {
     const stage = document.querySelector('.calendar-stage');
     const panel = document.getElementById('dayPanelBody');
+    const popupContent = document.querySelector('.popup-content');
     if (stage) stage.scrollTop = 0;
     if (panel) panel.scrollTop = 0;
+    if (popupContent) popupContent.scrollTop = 0;
     window.ShavinApp.updatePanelScrollAffordance();
   });
   await page.waitForTimeout(120);
@@ -309,17 +311,21 @@ try {
   await assertNoPageOverflow('short popup');
   const shortPopup = await page.evaluate(() => {
     const popup = document.getElementById('popupView');
+    const content = document.querySelector('.popup-content');
     const footer = document.querySelector('.popup-foot');
+    content.scrollTop = content.scrollHeight;
     return {
-      scrollable: popup.scrollHeight > popup.clientHeight,
-      overflowY: getComputedStyle(popup).overflowY,
+      scrollable: content.scrollHeight > content.clientHeight,
+      overflowY: getComputedStyle(content).overflowY,
+      popupScrollable: popup.scrollHeight > popup.clientHeight,
       footerPosition: getComputedStyle(footer).position,
       footerBottom: footer.getBoundingClientRect().bottom,
       viewport: innerHeight
     };
   });
-  assert.equal(shortPopup.scrollable, true, 'the short popup scrolls');
-  assert.equal(shortPopup.overflowY, 'auto', 'the short popup owns its scroll');
+  assert.equal(shortPopup.scrollable, true, 'the short popup content scrolls');
+  assert.equal(shortPopup.overflowY, 'auto', 'the short popup content owns its scroll');
+  assert.equal(shortPopup.popupScrollable, false, 'the popup chrome does not create a second scroll region');
   assert.equal(shortPopup.footerPosition, 'sticky', 'the short popup keeps its footer reachable');
   assert.ok(shortPopup.footerBottom <= shortPopup.viewport + 1, 'the short popup footer stays inside the window');
   await page.screenshot({ path: path.join(OUT, 'layout-popup-short-360x456.png') });

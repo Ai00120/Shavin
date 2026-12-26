@@ -22,7 +22,7 @@
 | `REPAIR-TESTED` | Repair از Apps & features و `Setup.exe /repair` | همان هارنس، بخش repair | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
 | `UNINSTALL-TESTED` | حذف و حفظ داده | همان هارنس، بخش uninstall/reinstall + مقایسه hash داده | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
 | `WEBVIEW2-RUNTIME` | اجرای WPF/WebView2، Dock/Popup/Full، Tray، Startup، یادآور | اجرای دستی `ShavinCalendar.exe` و چک‌لیست بخش ۲ تا ۱۰ | Windows 10/11 x64 با WebView2 Evergreen | `docs/evidence/windows/` (رکوردهای `runtime`/`reminders`) | NOT RUN |
-| `DPI-MULTI-MONITOR` | DPI 100/125/150/200 و چندمانیتور | چک‌لیست بخش ۳ تا ۳-ج با نمایشگر واقعی | Windows 10/11 x64 | `docs/evidence/windows/` (رکوردهای `dpi`/`multi-monitor`) | NOT RUN |
+| `DPI-MULTI-MONITOR` | DPI 100/125/150/175/200 و چندمانیتور | چک‌لیست بخش ۳ تا ۳-ج با نمایشگر واقعی | Windows 10/11 x64 | `docs/evidence/windows/` (رکوردهای `dpi`/`multi-monitor`) | NOT RUN |
 | `VISUAL-REDESIGN` | بازبینی چشمی بازطراحی در سه سطح Dock/Popup/Full و Settings، شامل کپسول «جزیرهٔ لبه» | بخش ۲ (کپسول و شش تم) + بخش ۳-د (۱۵ سناریو) + رکورد `scenario: runtime` با اسکرین‌شات همان ویندوز | Windows 10/11 x64 با WebView2 Evergreen و DPI ۱۰۰–۲۰۰٪ | `docs/evidence/windows/` (اجرای دستی)؛ همتای Chromium: `tests-js/browser/visual-redesign.mjs` (۱۲۳۲ بررسی) و `docs/screenshots/ui-polish/` | NOT RUN (Chromium PASS؛ شاهد WPF/WebView2 نیست) |
 | `AUTHENTICODE-VERIFIED` | امضا و Timestamp | `signtool verify /pa /all` روی EXE/DLL/Setup | Windows + گواهی Code Signing | `docs/SIGNING_FA.md` و خروجی `signtool` | NOT RUN (بسته unsigned است) |
 
@@ -158,7 +158,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 - [ ] اولین باز شدن Full (بدون جای‌گذاری ذخیره‌شده) پنجره را **Maximized** داخل WorkArea باز می‌کند.
 - [ ] در حالت Maximized نوار Taskbar دیده و قابل استفاده است.
 - [ ] Restore به اندازه‌ی ۱۱۰۰×۷۸۰ برمی‌گردد و پس از Resize دستی، همان اندازه در اجرای بعدی بازگردانده می‌شود.
-- [ ] در DPI 100%، 125%، 150%، 200% اندازه و متن درست است.
+- [ ] در DPI 100%، 125%، 150%، 175%، 200% اندازه و متن درست است.
 - [ ] در دو مانیتور با DPI مختلط، پنجره روی مانیتور درست و بدون پرش است.
 - [ ] پس از تغییر مقیاس در زمان اجرا، Region/متن درست می‌شود.
 - [ ] Alt+Tab و Taskbar رفتار درست دارند.
@@ -215,7 +215,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 |---|---|---|---|
 | ۱ | یک مانیتور، DPI ۱۰۰٪ | Dock/Popup داخل WorkArea؛ Popup بالای Dock | |
 | ۲ | دو مانیتور، DPI ۱۰۰٪ و ۱۵۰٪؛ Dock روی مانیتور دوم | Popup داخل WorkArea همان مانیتور؛ بدون پرش هنگام باز شدن | |
-| ۳ | سه مانیتور با DPI مختلط ۱۰۰/۱۲۵/۱۵۰/۲۰۰٪ | Drag بین مانیتورها بدون پرش؛ Snap به لبه‌ی مانیتور مقصد | |
+| ۳ | سه مانیتور با DPI مختلط ۱۰۰/۱۲۵/۱۵۰/۱۷۵/۲۰۰٪ | Drag بین مانیتورها بدون پرش؛ Snap به لبه‌ی مانیتور مقصد | |
 | ۴ | Taskbar در لبه‌ی چپ، راست، بالا و پایین | Dock و Popup هرگز زیر Taskbar نمی‌روند | |
 | ۵ | جابه‌جایی Taskbar در زمان اجرا | Clamp امن رخ می‌دهد و موقعیت جدید ذخیره می‌شود | |
 | ۶ | قطع مانیتوری که Dock روی آن است | Dock به مانیتور باقی‌مانده منتقل می‌شود؛ بدون clipping | |
@@ -307,7 +307,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 | ۸ | موقعیت و تناسب Dock | جزیره مربع است، گوشه‌ها یکدست گرد، نشان تعداد داخل پنجره می‌ماند، ساعت بزرگ‌تر از روز و روز بزرگ‌تر از ماه خوانده می‌شود، و Snap با فاصله‌ی ۸ DIP می‌چسبد | NOT RUN |
 | ۹ | گذار Dock→Popup | Popup در کادر ذخیره‌شده باز می‌شود، Region درست است، اولین کلیک کار می‌کند و هیچ لبه‌ی اضافه‌ای دیده نمی‌شود | NOT RUN |
 | ۱۰ | ظاهر جزیره روی لبه‌های صفحه | در لبه‌ی چپ/راست/بالا/پایین، گردی، سایه و متن جزیره بریده نمی‌شوند | NOT RUN |
-| ۱۱ | DPI ۱۰۰٪، ۱۲۵٪، ۱۵۰٪، ۲۰۰٪ | متن و اندازه‌ها با مقیاس درست بزرگ می‌شوند، هدف‌های لمسی/کلیکی ۳۶px می‌مانند، شبکه‌ی ماه و اعداد بدون تاری یا بریدگی خوانده می‌شوند | NOT RUN |
+| ۱۱ | DPI ۱۰۰٪، ۱۲۵٪، ۱۵۰٪، ۱۷۵٪، ۲۰۰٪ | متن و اندازه‌ها با مقیاس درست بزرگ می‌شوند، هدف‌های لمسی/کلیکی ۳۶px می‌مانند، شبکه‌ی ماه و اعداد بدون تاری یا بریدگی خوانده می‌شوند | NOT RUN |
 | ۱۲ | چندمانیتور | Popup و Full روی مانیتور درست باز می‌شوند، با DPI مختلط نمی‌پرند و هیچ بخشی بیرون از صفحه نمی‌ماند | NOT RUN |
 | ۱۳ | تغییر تم (تیره/روشن/کنتراست بالا) | همه‌ی سطوح با هم عوض می‌شوند (بدون رنگ ترکیبی)، گذار کوتاه و بدون لگ است و کنتراست بالا مشکی/زرد می‌ماند | NOT RUN |
 | ۱۴ | فارسی RTL و انگلیسی LTR | چیدمان آینه می‌شود، ترتیب تب‌ها و کلیدهای جهت درست است، سرستون‌های روز هفته روی ستون خود می‌مانند و هیچ رشته‌ای بریده نمی‌شود | NOT RUN |

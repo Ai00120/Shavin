@@ -126,22 +126,51 @@ await setPrefs({ textSize: 'medium' });
 await setMode('popup', { width: 360, height: 456 });
 const shortPopup = await page.evaluate(() => {
   const popup = document.getElementById('popupView');
+  const content = document.querySelector('.popup-content');
   const foot = document.querySelector('.popup-foot');
-  const before = { footBottom: foot.getBoundingClientRect().bottom, position: getComputedStyle(foot).position };
-  popup.scrollTop = popup.scrollHeight;
+  const footBefore = foot.getBoundingClientRect();
+  const before = {
+    footBottom: footBefore.bottom,
+    footTop: footBefore.top,
+    position: getComputedStyle(foot).position
+  };
+  const noteBefore = document.querySelector('.quick-note').getBoundingClientRect();
+  const contentBefore = content.getBoundingClientRect();
+  const visibleNoteBefore = {
+    left: Math.max(noteBefore.left, contentBefore.left),
+    right: Math.min(noteBefore.right, contentBefore.right),
+    top: Math.max(noteBefore.top, contentBefore.top),
+    bottom: Math.min(noteBefore.bottom, contentBefore.bottom)
+  };
+  const beforeOverlap = visibleNoteBefore.bottom > visibleNoteBefore.top + 0.5
+    && visibleNoteBefore.left < footBefore.right - 0.5
+    && visibleNoteBefore.right > footBefore.left + 0.5
+    && visibleNoteBefore.top < footBefore.bottom - 0.5
+    && visibleNoteBefore.bottom > footBefore.top + 0.5;
+  content.scrollTop = content.scrollHeight;
   const note = document.querySelector('.quick-note').getBoundingClientRect();
+  const footer = foot.getBoundingClientRect();
   return {
     before,
-    scrollable: popup.scrollHeight > popup.clientHeight,
+    beforeOverlap,
+    scrollable: content.scrollHeight > content.clientHeight,
+    contentOverflow: getComputedStyle(content).overflowY,
+    popupScrollable: popup.scrollHeight > popup.clientHeight,
+    noteTop: note.top,
     noteBottom: note.bottom,
-    footBottom: foot.getBoundingClientRect().bottom,
+    footTop: footer.top,
+    footBottom: footer.bottom,
     viewport: innerHeight
   };
 });
-assert.ok(shortPopup.scrollable, 'the short popup scrolls rather than hiding content');
+assert.ok(shortPopup.scrollable, 'the short popup content scrolls rather than hiding content');
+assert.equal(shortPopup.contentOverflow, 'auto', 'the popup content owns its vertical scroll');
+assert.equal(shortPopup.popupScrollable, false, 'the fixed header and footer do not create a second scroll region');
+assert.equal(shortPopup.beforeOverlap, false, 'the footer does not cover the note before scrolling');
 assert.equal(shortPopup.before.position, 'sticky', 'the footer stays reachable while the content scrolls');
 assert.ok(shortPopup.before.footBottom <= shortPopup.viewport + 0.5, 'the footer is inside the short window before scrolling');
-assert.ok(shortPopup.noteBottom <= shortPopup.viewport + 0.5, 'the day note is reachable inside the short window');
+assert.ok(shortPopup.noteTop >= 0 && shortPopup.noteBottom <= shortPopup.footTop + 0.5,
+  'the day note is reachable above the footer at the end of the scroll');
 assert.ok(shortPopup.footBottom <= shortPopup.viewport + 0.5, 'the footer stays inside the short window after scrolling');
 await page.screenshot({ path: path.join(OUT, 'responsive-popup-short-360x456.png') });
 
