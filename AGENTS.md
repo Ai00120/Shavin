@@ -1084,8 +1084,11 @@ python3 scripts/make_manifest.py --final
   `flushDeferredOverlays()` shows it on the next non-dock mode or `resize`, so a
   reminder is still delivered (`meta.firedReminders`) and only its card waits.
   No data, schema or preference change. Guarded by
-  `tests-js/overlay-fit.test.js`, `tests-js/responsive-layout.test.js` and
-  `tests-js/browser/responsive-layout.mjs`; docs live in
+  `tests-js/overlay-fit.test.js`, `tests-js/responsive-layout.test.js`,
+  `tests-js/browser/responsive-layout.mjs` and
+  `tests-js/browser/responsive-architecture.mjs` (the six Full widths, the Snap
+  and narrow boxes, every text size and density, RTL/LTR, forced colours and a
+  `deviceScaleFactor` simulation); docs live in
   `docs/RESPONSIVE_LAYOUT_FA.md`. Chromium viewports mirror the DIP boxes
   (popup 360×600/400×650/460×720, full 1100×664/1100×712/1100×780, 984×528 at
   125 %, 895×469 at 150 %, maximized 1366×768, fullscreen 1920×1080); real
@@ -1178,7 +1181,9 @@ python3 scripts/make_manifest.py --final
   stage and panel never intersecting) and the settings dialog (label/control
   pairs that never overlap, 20px checkboxes, no sideways scroll), plus that
   today paints the theme accent and every surface actually changes between
-  themes. Reference images come from `scripts/ui-screenshots.mjs`, which is
+  themes. `tests-js/browser/theme-identities.mjs` adds the computed-style layer
+  (2,419 checks across the six identities and both locales) for the same token
+  contract. Reference images come from `scripts/ui-screenshots.mjs`, which is
   locale-aware (`--locales fa,en`) and theme-complete (all six IDs by
   default) and `--core-only` writes 84 frames to
   `docs/screenshots/ui-polish/theme-identities/<surface>-<locale>-<theme>.png`
