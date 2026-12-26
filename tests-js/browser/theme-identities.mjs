@@ -11,6 +11,10 @@ import { parseColor, compositeOver, contrastRatio, A11Y_TEXT_CONTRAST_MIN } from
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const LOCALES = [{ id: 'fa', browser: 'fa-IR' }, { id: 'en', browser: 'en-US' }];
 const BOX = { dock: { width: 148, height: 72 }, popup: { width: 400, height: 650 }, full: { width: 1180, height: 820 } };
+const dateParts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit'
+}).formatToParts(new Date()).map(({ type, value }) => [type, value]));
+const TODAY = `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
 const browser = await chromium.launch();
 const errors = [];
 let checks = 0;
@@ -37,9 +41,11 @@ const normalizeHex = (value) => value.toLowerCase().replace(/^#(.)(.)(.)$/, '#$1
 const settle = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
 async function open(locale) {
-  const data = createDefaultData({ preferences: { theme: 'dark', accent: '', uiLocale: locale, timeZoneId: 'Asia/Tehran' } });
+  const data = createDefaultData({ preferences: { theme: 'dark', accent: '', uiLocale: locale, timeZoneId: 'Asia/Tehran',
+    tradingSessions: [{ id: 'theme-session', label: 'Theme session', timeZoneId: 'Asia/Tehran', weekdays: [0, 1, 2, 3, 4, 5, 6],
+      start: '09:00', end: '17:00', enabled: true, exceptions: [] }] } });
   data.events = [{ id: 'theme-event', uid: 'theme-event@test', title: 'Theme record', allDay: false,
-    start: { date: '2026-12-26', time: '10:00', tz: 'Asia/Tehran' }, durationMinutes: 60, category: 'personal' }];
+    start: { date: TODAY, time: '10:00', tz: 'Asia/Tehran' }, durationMinutes: 60, category: 'personal' }];
   const context = await browser.newContext({ viewport: BOX.full, locale: LOCALES.find((item) => item.id === locale).browser,
     timezoneId: 'Asia/Tehran', reducedMotion: 'reduce' });
   await context.addInitScript((initial) => {
@@ -97,7 +103,7 @@ async function openSettings(page, from = 'full') {
 async function snapshot(page) {
   return page.evaluate(() => {
     const tokens = ['--bg', '--accent', '--card', '--field', '--panel-radius', '--card-radius', '--card-pad', '--card-gap',
-      '--field-radius', '--control-radius', '--control-radius-lg', '--heading-weight', '--display-weight', '--label-weight',
+      '--field-radius', '--control-radius', '--control-radius-lg', '--control-radius-sm', '--heading-weight', '--display-weight', '--label-weight',
       '--day-radius', '--day-radius-lg', '--day-number-radius', '--card-shadow', '--field-shadow', '--primary-shadow',
       '--dialog-shadow', '--selection-fill', '--selection-text', '--island-mark-radius', '--island-mark-ring'];
     const style = (selector) => {
@@ -105,7 +111,7 @@ async function snapshot(page) {
       if (!node) return null;
       const value = getComputedStyle(node);
       return { background: value.backgroundColor, image: value.backgroundImage, border: value.borderTopColor,
-        borderWidth: value.borderTopWidth, radius: value.borderTopLeftRadius, shadow: value.boxShadow,
+        borderWidth: value.borderTopWidth, radius: value.borderTopLeftRadius, bottomRadius: value.borderBottomLeftRadius, shadow: value.boxShadow,
         color: value.color, weight: value.fontWeight, tracking: value.letterSpacing, padding: value.paddingTop,
         gap: value.gap, transition: value.transitionDuration, animation: value.animationName };
     };
@@ -114,10 +120,14 @@ async function snapshot(page) {
       tokens: Object.fromEntries(tokens.map((name) => [name, body.getPropertyValue(name).trim()])),
       dock: style('#dockBtn'), mark: style('.dock-mark'), clock: style('#dockClock'),
       popup: style('#popupView'), popupPrimary: style('#popupFull'), popupField: style('#popupNote'),
-      panel: style('.day-panel'), panelBody: style('.day-panel-body'), heading: style('.day-panel h2'),
+      panel: style('.day-panel'), panelBody: style('.day-panel-body'), panelFade: style('.day-panel-fade'), heading: style('.day-panel h2'),
       full: style('#fullView'), primary: style('#todayBtn'), field: style('#fullNote'), tab: style('.tab.active'),
+      brand: style('.brand-logo'), monthNav: style('.month-nav'), monthLabel: style('.month-label'), eventChip: style('.month-view .event-chip'),
       day: style('.month-view .day'), dayNumber: style('.month-view .day .num'), selectedDay: style('.month-view .day.selected'),
-      modal: style('.modal-card'), settingsField: style('#fontFamilySelect'), section: style('#appearanceSection h4')
+      modal: style('.modal-card'), settingsField: style('#fontFamilySelect'), section: style('#appearanceSection h4'),
+      profile: style('#profileKindSelect'), profileName: style('#profileNameInput'), zone: style('.zone-add select'),
+      session: style('.session-label'), sessionZone: style('.session-editor-grid select'), sessionTime: style('.session-editor-grid input[type="time"]'),
+      sessionException: style('.session-exception-add input'), checkbox: style('#modalRoot .check-row input[type="checkbox"]')
     };
   });
 }
@@ -200,6 +210,8 @@ try {
         await mode(page, 'full');
         const full = await snapshot(page);
         equal(full.panel.radius, full.tokens['--card-radius'], `${locale.id}/${id}: the day panel uses the card radius`);
+        equal(full.panelFade.radius, '0px', `${locale.id}/${id}: panel fade leaves the top corners square`);
+        equal(full.panelFade.bottomRadius, full.tokens['--card-radius'], `${locale.id}/${id}: panel fade follows the card corner`);
         equal(full.panel.borderWidth, id === 'high-contrast' ? '2px' : '1px', `${locale.id}/${id}: card border weight is intentional`);
         equal(full.panelBody.padding, full.tokens['--card-pad'], `${locale.id}/${id}: the panel padding follows the theme density`);
         equal(full.panelBody.gap, full.tokens['--card-gap'], `${locale.id}/${id}: the panel gap follows the theme density`);
@@ -220,8 +232,33 @@ try {
         equal(full.primary.radius, full.tokens['--control-radius-lg'], `${locale.id}/${id}: primary control geometry is theme-owned`);
         equal(full.primary.image, popup.popupPrimary.image, `${locale.id}/${id}: the primary treatment matches across popup and full`);
         equal(full.primary.shadow, popup.popupPrimary.shadow, `${locale.id}/${id}: primary elevation matches across popup and full`);
+        equal(full.brand.radius, full.tokens['--control-radius-lg'], `${locale.id}/${id}: brand mark uses the control geometry`);
+        equal(full.brand.image, full.primary.image, `${locale.id}/${id}: brand mark follows the primary treatment`);
+        equal(full.brand.shadow, full.primary.shadow, `${locale.id}/${id}: brand elevation follows the primary treatment`);
+        equal(full.brand.weight, full.tokens['--display-weight'], `${locale.id}/${id}: brand mark uses the display role`);
+        equal(full.monthNav.radius, full.tokens['--control-radius-lg'], `${locale.id}/${id}: calendar navigator uses the control geometry`);
+        equal(full.monthLabel.radius, full.tokens['--control-radius'], `${locale.id}/${id}: calendar label uses the control geometry`);
+        equal(full.monthLabel.weight, full.tokens['--display-weight'], `${locale.id}/${id}: calendar label uses the display role`);
+        scaled(full.eventChip.radius, full.tokens['--control-radius-sm'], 0.625, `${locale.id}/${id}: calendar event chip`);
         equal(full.full.radius, '0px', `${locale.id}/${id}: full still fills its native square window`);
         equal(full.primary.transition, '0s', `${locale.id}/${id}: OS reduced motion remains instant`);
+
+        for (const [view, head] of [['week', '.week-head .col-head'], ['day', '.day-head .col-head']]) {
+          await page.locator(`[data-view="${view}"]`).click();
+          await page.waitForSelector(head);
+          await page.waitForSelector('.timed-event', { state: 'attached' });
+          await settle(page);
+          const geometry = await page.evaluate((selector) => Object.fromEntries([selector, '.all-day-cell', '.timed-event'].map((target) => {
+            const element = document.querySelector(target);
+            return [target, element ? getComputedStyle(element).borderTopLeftRadius : null];
+          })), head);
+          for (const [target, radius] of Object.entries(geometry)) {
+            equal(radius, full.tokens['--control-radius-sm'], `${locale.id}/${id}: ${view} ${target} uses control geometry`);
+          }
+        }
+        await page.locator('[data-view="month"]').click();
+        await page.waitForSelector('.month-view .days-grid');
+        await settle(page);
 
         await openSettings(page);
         const settings = await snapshot(page);
@@ -229,6 +266,13 @@ try {
         equal(settings.settingsField.radius, settings.tokens['--field-radius'], `${locale.id}/${id}: settings field uses the same geometry`);
         equal(settings.settingsField.border, full.field.border, `${locale.id}/${id}: field borders match across full and settings`);
         equal(settings.settingsField.shadow, full.field.shadow, `${locale.id}/${id}: field elevation matches across full and settings`);
+        for (const key of ['profile', 'profileName', 'zone', 'session', 'sessionZone', 'sessionTime', 'sessionException']) {
+          expect(settings[key] !== null, `${locale.id}/${id}: ${key} field exists`);
+          equal(settings[key].radius, settings.tokens['--field-radius'], `${locale.id}/${id}: ${key} field uses the field geometry`);
+          equal(settings[key].border, full.field.border, `${locale.id}/${id}: ${key} field matches the field border`);
+          equal(settings[key].shadow, full.field.shadow, `${locale.id}/${id}: ${key} field matches the field elevation`);
+        }
+        scaled(settings.checkbox.radius, settings.tokens['--control-radius-sm'], 0.75, `${locale.id}/${id}: checkbox corner`);
         if (id === 'high-contrast') equal(settings.modal.shadow, 'none', `${locale.id}/${id}: high contrast has no decorative dialog elevation`);
         else expect(settings.modal.shadow !== 'none', `${locale.id}/${id}: dialog elevation is deliberate`);
         const list = await previews(page);
@@ -325,14 +369,23 @@ try {
       await openSettings(page);
       await page.keyboard.press('Tab');
       const forced = await page.evaluate(() => {
-        const selected = document.querySelector('.theme-option.on');
-        selected.focus();
-        const style = getComputedStyle(selected);
-        return { outline: style.outlineStyle, width: parseFloat(style.outlineWidth), shadow: style.boxShadow };
+        const targets = ['.theme-option.on', '[data-theme-choice="light"]', '#fontFamilySelect', '#profileKindSelect',
+          '#modalRoot .check-row input[type="checkbox"]'];
+        return targets.map((selector) => {
+          const element = document.querySelector(selector);
+          element.focus();
+          const style = getComputedStyle(element);
+          return { selector, outline: style.outlineStyle, width: parseFloat(style.outlineWidth), offset: style.outlineOffset,
+            shadow: style.boxShadow, focused: element.matches(':focus-visible') };
+        });
       });
-      equal(forced.outline, 'solid', `${locale.id}: forced colors preserves a selected theme outline`);
-      expect(forced.width >= 2, `${locale.id}: forced colors preserves visible selection/focus`);
-      equal(forced.shadow, 'none', `${locale.id}: forced colors drops decorative shadow`);
+      for (const item of forced) {
+        equal(item.focused, true, `${locale.id}: forced colors ${item.selector} is keyboard focused`);
+        equal(item.outline, 'solid', `${locale.id}: forced colors preserves ${item.selector} outline`);
+        equal(item.width, item.selector.includes('checkbox') ? 2 : 3, `${locale.id}: forced colors preserves ${item.selector} focus width`);
+        equal(item.offset, '2px', `${locale.id}: forced colors separates ${item.selector} focus from the control`);
+        equal(item.shadow, 'none', `${locale.id}: forced colors drops ${item.selector} decorative shadow`);
+      }
       await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' });
     } finally {
       await context.close();

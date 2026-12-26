@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Captures the visual identity of every theme and locale for docs/screenshots/ui-polish.
+// --core-only writes the focused matrix to ui-polish/theme-identities/.
 //
 // Starts its own static server, boots the app with the mock host used by the
 // browser suites, seeds a small document and screenshots the dock edge island,
@@ -20,9 +21,17 @@ const WEB_ROOT = path.join(ROOT, 'src', 'ShavinCalendar.App', 'Web');
 const HOST = '127.0.0.1';
 const PORT = 8098;
 const BASE = `http://${HOST}:${PORT}/index.html`;
+// Freeze both the seeded records and the painted clock so a later regeneration
+// changes only when the UI changes, not when a minute or day passes.
+const REFERENCE_NOW = new Date('2026-12-26T16:15:00Z');
 
 const outIndex = process.argv.indexOf('--out');
-const OUT = path.resolve(outIndex > 0 ? process.argv[outIndex + 1] : path.join(ROOT, 'docs', 'screenshots', 'ui-polish'));
+// The historical edge/size captures remain in the default reference set; the
+// focused identity matrix lives in its own subdirectory without overwriting it.
+const CORE_ONLY = process.argv.includes('--core-only');
+const OUT = path.resolve(outIndex > 0 ? process.argv[outIndex + 1] : path.join(
+  ROOT, 'docs', 'screenshots', 'ui-polish', ...(CORE_ONLY ? ['theme-identities'] : [])
+));
 fs.mkdirSync(OUT, { recursive: true });
 const themeIndex = process.argv.indexOf('--themes');
 // The six existing preference IDs are the reference matrix; the optional flag
@@ -30,10 +39,6 @@ const themeIndex = process.argv.indexOf('--themes');
 const THEMES = themeIndex > 0 ? process.argv[themeIndex + 1].split(',') : ['dark', 'light', 'high-contrast', 'obsidian', 'midnight', 'nordic'];
 const localeIndex = process.argv.indexOf('--locales');
 const LOCALES = localeIndex > 0 ? process.argv[localeIndex + 1].split(',') : ['fa', 'en'];
-// The historical edge/size captures remain in the default reference set; the
-// focused identity matrix uses the seven core frames per theme and locale.
-const CORE_ONLY = process.argv.includes('--core-only');
-
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -62,11 +67,11 @@ const server = http.createServer((request, response) => {
 });
 await new Promise((resolve) => server.listen(PORT, HOST, resolve));
 
-const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-const today = iso(new Date());
+const iso = (date) => date.toISOString().slice(0, 10);
+const today = iso(REFERENCE_NOW);
 const shift = (days) => {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
+  const date = new Date(REFERENCE_NOW);
+  date.setUTCDate(date.getUTCDate() + days);
   return iso(date);
 };
 
@@ -94,7 +99,7 @@ function seedDocument() {
   data.tasks = [
     { id: 'task-plan', title: 'نوشتن برنامهٔ هفته', status: 'in_progress', dueDate: today, dueTime: '11:00', priority: 'high', category: 'work', estimateMinutes: 30, nextAction: 'سه اولویت اصلی را بنویس' },
     { id: 'task-invoice', title: 'بررسی فاکتورها', status: 'todo', dueDate: today, priority: 'normal', category: 'work' },
-    { id: 'task-call', title: 'تماس با دفتر', status: 'done', dueDate: shift(-1), category: 'personal', completedAt: new Date().toISOString() }
+    { id: 'task-call', title: 'تماس با دفتر', status: 'done', dueDate: shift(-1), category: 'personal', completedAt: REFERENCE_NOW.toISOString() }
   ];
   return data;
 }
@@ -139,6 +144,7 @@ await context.addInitScript((initial) => {
 }, seedDocument());
 
 const page = await context.newPage();
+await page.clock.setFixedTime(REFERENCE_NOW);
 await page.goto(BASE, { waitUntil: 'networkidle' });
 await page.waitForFunction(() => window.ShavinApp && window.ShavinBridge?.isReady);
 // The native windows are transparent; the browser build paints the ambient
@@ -147,6 +153,7 @@ await page.evaluate(() => document.body.classList.add('web'));
 
 async function setTheme(theme) {
   await page.evaluate((value) => window.ShavinApp.updatePrefs({ theme: value }), theme);
+  await page.waitForFunction(() => !document.documentElement.classList.contains('theme-switching'));
   await page.waitForTimeout(250);
 }
 
@@ -178,6 +185,8 @@ async function shot(name, options = {}) {
 async function capture(theme, locale) {
   await setTheme(theme);
   await setLocale(locale);
+  await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+  await page.mouse.move(0, 0);
   const name = (surface) => `${surface}-${locale}-${theme}.png`;
 
   // The medium edge island at its real native box (148x72 DIPs): a capsule
@@ -242,6 +251,13 @@ async function capture(theme, locale) {
 
   await page.setViewportSize({ width: 1180, height: 820 });
   await setMode('full');
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => {
+    const panel = document.getElementById('dayPanel');
+    const fade = panel.querySelector('.day-panel-fade');
+    const expected = panel.classList.contains('is-scrollable') && !panel.classList.contains('at-end') ? '1' : '0';
+    return getComputedStyle(fade).opacity === expected;
+  });
   await shot(name('full-month'));
 
   // The dialog is taller than a screen, so it is captured twice: the frame from

@@ -209,6 +209,19 @@ test('the floating surfaces share a theme-owned corner and the full surface fill
   assert.equal(radius('.full'), '0', 'the full surface is square because it fills the window');
 });
 
+test('visible calendar and settings details inherit semantic geometry', () => {
+  assert.match(blockSpan(CSS, '\n.brand-logo{').body, /background:var\(--primary-fill\)/);
+  assert.match(blockSpan(CSS, '\n.brand-logo{').body, /border-radius:var\(--control-radius-lg\)/);
+  assert.doesNotMatch(blockSpan(CSS, '\n.brand-logo{').body, /rgba\(|linear-gradient|radial-gradient/);
+  assert.match(blockSpan(CSS, '.month-nav{').body, /border-radius:var\(--control-radius-lg\)/);
+  assert.match(blockSpan(CSS, '.month-label{').body, /border-radius:var\(--control-radius\)/);
+  assert.match(blockSpan(CSS, '.week-head .col-head,.day-head .col-head{').body, /border-radius:var\(--control-radius-sm\)/);
+  assert.match(blockSpan(CSS, '.all-day-cell{').body, /border-radius:var\(--control-radius-sm\)/);
+  assert.match(blockSpan(CSS, '.timed-event{').body, /border-radius:var\(--control-radius-sm\)/);
+  assert.match(blockSpan(CSS, '.day-panel-fade{').body, /border-radius:0 0 var\(--card-radius\) var\(--card-radius\)/);
+  assert.match(blockSpan(CSS, '.profile-save-row select{').body, /border-radius:var\(--field-radius\);border:1px solid var\(--field-border\)/);
+});
+
 test('the dock is the approved horizontal capsule inside its native frame', () => {
   // The product decision is a wide, edge-anchored capsule: a pill radius, a
   // painted island 4 DIP inside the native window at every scale. The painted
@@ -283,14 +296,40 @@ test('the redesign keeps its visual evidence tooling', () => {
   }
 });
 
+test('the focused identity matrix is persisted and indexed under ui-polish', () => {
+  const directory = path.join('docs', 'screenshots', 'ui-polish', 'theme-identities');
+  const index = read(path.join(directory, 'README.md'));
+  const surfaces = ['dock', 'popup', 'popup-states', 'full-month', 'settings', 'settings-appearance', 'settings-themes'];
+  const expected = Object.keys(THEMES).flatMap((theme) => ['fa', 'en'].flatMap((locale) =>
+    surfaces.map((surface) => `${surface}-${locale}-${theme}.png`)));
+  const files = fs.readdirSync(path.join(ROOT, directory)).filter((name) => name.endsWith('.png'));
+  assert.deepEqual(files.sort(), expected.sort(), 'the canonical directory must contain exactly the focused matrix');
+  const links = [...index.matchAll(/\[PNG\]\(([^)]+)\)/g)].map((match) => match[1]);
+  assert.equal(links.length, expected.length, 'the index must link all 84 captures');
+  assert.equal(new Set(links).size, expected.length, 'the index must not duplicate a capture');
+  for (const name of expected) {
+    assert.ok(links.includes(name), `the index must link ${name}`);
+    const image = fs.readFileSync(path.join(ROOT, directory, name));
+    assert.equal(image.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${name} must be a PNG`);
+    assert.ok(image.length > 100, `${name} must not be empty`);
+  }
+  assert.match(read('docs/screenshots/ui-polish/README.md'), /theme-identities\/README\.md/);
+  assert.match(read('docs/screenshots/theme-identities/README.md'), /\.\.\/ui-polish\/theme-identities\/README\.md/);
+  assert.match(SCREENSHOTS, /\.\.\.\(CORE_ONLY \? \['theme-identities'\] : \[\]\)/);
+  assert.match(SCREENSHOTS, /REFERENCE_NOW = new Date\('2026-12-26T16:15:00Z'\)/);
+  assert.match(SCREENSHOTS, /page\.clock\.setFixedTime\(REFERENCE_NOW\)/);
+  assert.match(index, /node scripts\/ui-screenshots\.mjs --core-only/);
+});
+
 test('the reviewed evidence record stays with the reference frames', () => {
   // The images are only evidence while the review that read them is recorded.
   const records = fs.readdirSync(path.join(ROOT, 'docs', 'evidence'))
-    .filter((name) => /^visual-review-.*\.md$/.test(name));
+    .filter((name) => /^visual-review-.*\.md$/.test(name)).sort();
   assert.ok(records.length > 0, 'docs/evidence must keep a visual review record');
-  const record = read(path.join('docs', 'evidence', records[0]));
+  const record = read(path.join('docs', 'evidence', records.at(-1)));
   assert.match(record, /NOT RUN/, 'the record must name what is not run');
   assert.match(record, /chromium/i, 'the record must say which renderer produced the frames');
+  assert.match(record, /docs\/screenshots\/ui-polish\/theme-identities/, 'the latest review must link the canonical evidence');
   for (const surface of ['dock', 'popup', 'full-month', 'settings-appearance']) {
     assert.ok(record.includes(surface), `the review record must cover the ${surface} frames`);
   }

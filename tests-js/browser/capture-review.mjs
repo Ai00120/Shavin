@@ -188,6 +188,41 @@ assert.equal(await page.evaluate(() => [...document.querySelectorAll('#captureRe
 assert.match(await page.locator('#captureReviewIssues').textContent(), /تاریخ چند خوانش/, 'the ambiguity is stated');
 await page.screenshot({ path: path.join(OUT, 'capture-review-ambiguous.png') });
 
+await page.emulateMedia({ forcedColors: 'active' });
+await page.keyboard.press('Tab');
+await dateRadios.first().evaluate((radio) => { radio.focus(); radio.checked = true; });
+await page.waitForFunction(() => {
+  const radio = document.querySelector('#captureReviewDialog fieldset.capture-candidates input[type=radio]');
+  const probe = document.createElement('span');
+  probe.style.color = 'Highlight';
+  radio.parentElement.append(probe);
+  const expected = getComputedStyle(probe).color;
+  probe.remove();
+  return radio.checked && getComputedStyle(radio).backgroundColor === expected;
+}, null, { timeout: 3000 });
+const radioFocus = await dateRadios.first().evaluate((radio) => {
+  const style = getComputedStyle(radio);
+  const dot = getComputedStyle(radio, '::after');
+  const system = document.createElement('span');
+  system.style.color = 'Highlight';
+  system.style.backgroundColor = 'HighlightText';
+  radio.parentElement.append(system);
+  const colors = getComputedStyle(system);
+  const result = { focused: radio.matches(':focus-visible'), outline: style.outlineStyle, width: style.outlineWidth,
+    shadow: style.boxShadow, fill: style.backgroundColor, dot: dot.backgroundColor,
+    highlight: colors.color, highlightText: colors.backgroundColor };
+  system.remove();
+  radio.checked = false;
+  return result;
+});
+assert.equal(radioFocus.focused, true, 'a real capture radio is keyboard focused in forced colors');
+assert.equal(radioFocus.outline, 'solid', 'forced colors does not let the radio component suppress its outline');
+assert.equal(radioFocus.width, '2px', 'forced colors keeps the radio focus ring visible');
+assert.equal(radioFocus.shadow, 'none', 'forced colors drops the decorative radio shadow');
+assert.equal(radioFocus.fill, radioFocus.highlight, 'the checked radio uses the system highlight');
+assert.equal(radioFocus.dot, radioFocus.highlightText, 'the checked radio dot uses the system highlight text');
+await page.emulateMedia({ forcedColors: 'none' });
+
 await page.click('#captureReviewConfirm');
 await page.waitForTimeout(200);
 assert.equal(await page.locator('#captureReviewDialog').isVisible(), true, 'an unresolved date blocks the confirm');
