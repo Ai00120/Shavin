@@ -12,7 +12,7 @@ import {
 } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
 import {
   ACCENT_THEME, ACCENT_CONTRAST_MIN, ACCENT_VARIABLES, LEGACY_ACCENT_DEFAULT,
-  THEME_ACCENTS, THEME_BACKGROUNDS, THEME_IDS, LIGHT_THEME_IDS, THEME_DEFAULT,
+  THEME_ACCENTS, THEME_BACKGROUNDS, THEME_IDS, THEME_LABEL_KEYS, LIGHT_THEME_IDS, THEME_DEFAULT,
   isLightTheme, isKnownTheme, FONT_FAMILY_DEFAULT, TEXT_SIZES, TEXT_SIZE_DEFAULT,
   DENSITIES, DENSITY_DEFAULT, POPUP_SIZES, POPUP_SIZE_DEFAULT,
   WINDOW_OPACITY_MIN_PERCENT, WINDOW_OPACITY_MAX_PERCENT, WINDOW_OPACITY_DEFAULT_PERCENT,
@@ -449,14 +449,21 @@ test('the six theme identities are distinct, complete and readable', () => {
 test('the settings surface previews every identity and drives the stored theme', () => {
   assert.match(settingsJs, /class: 'theme-picker'/);
   assert.match(settingsJs, /id: 'themePicker'/);
-  assert.match(settingsJs, /dataset: \{ themeChoice: choice\.id \}/);
-  assert.match(settingsJs, /apply\(\{ theme: choice\.id \}\)/);
+  assert.match(settingsJs, /THEME_IDS\.map\(\(id\) =>/);
+  assert.match(settingsJs, /t\(THEME_LABEL_KEYS\[id\]\)/);
+  assert.match(settingsJs, /dataset: \{ themeChoice: id \}/);
+  assert.match(settingsJs, /dataset: \{ theme: id \}/);
+  assert.match(settingsJs, /apply\(\{ theme: id \}\)/);
+  assert.deepEqual(Object.keys(THEME_LABEL_KEYS), [...THEME_IDS], 'the picker names follow the ordered preference IDs');
   for (const theme of THEME_IDS) {
-    assert.ok(settingsJs.includes(`id: '${theme}'`), `the picker offers ${theme}`);
-    assert.match(css, new RegExp(`\\.theme-option\\[data-theme-choice="${theme}"\\]\\{[^}]*--pv-bg:[^;]+;[^}]*--pv-accent:[^;]+`),
-      `${theme} needs a preview swatch`);
+    assert.ok(THEME_LABEL_KEYS[theme], `the picker names ${theme}`);
+    assert.ok(css.includes(`.theme-preview[data-theme="${theme}"],`), `${theme} shares its actual theme block with the preview`);
+    assert.doesNotMatch(css, /--pv-bg|--pv-accent/, 'previews do not keep a second palette');
   }
   // The preview is a fixed-size grid, so a selection never reflows the dialog.
   assert.match(css, /\.theme-picker\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  for (const role of ['panel', 'heading', 'field', 'day', 'primary', 'secondary']) {
+    assert.ok(settingsJs.includes(`theme-preview-${role}`), `the miniature includes a ${role}`);
+  }
 });
 

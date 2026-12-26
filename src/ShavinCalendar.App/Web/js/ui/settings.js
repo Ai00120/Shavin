@@ -11,7 +11,7 @@ import { SESSION_EXCEPTIONS_MAX, isValidSessionDate } from '../core/trading-sess
 import { HOLIDAY_CATEGORIES } from '../core/holidays.js';
 import { HOTKEY_DEFAULT_GESTURE, HOTKEY_MAX_LENGTH, normalizeHotkeyGesture } from '../core/hotkey.js';
 import {
-  resolveAccent, TEXT_SIZES, DENSITIES, POPUP_SIZES,
+  resolveAccent, THEME_IDS, THEME_LABEL_KEYS, TEXT_SIZES, DENSITIES, POPUP_SIZES,
   WINDOW_OPACITY_MIN_PERCENT, WINDOW_OPACITY_MAX_PERCENT
 } from '../core/appearance.js';
 import {
@@ -63,32 +63,23 @@ export function openSettings(state) {
     h('button', { type: 'button', class: prefs.uiLocale === 'en' ? 'on' : '', onclick: () => { state.setLocale('en'); rerender(); } }, 'English')
   ]);
 
-  // Premium theme picker: one preview card per identity.  The stored ids `dark`
-  // and `light` keep their meaning, so a document saved before these identities
-  // existed still selects Ember Dusk or Warm Paper.
-  const THEME_CHOICES = [
-    { id: 'dark', labelKey: 'themeEmberDusk' },
-    { id: 'light', labelKey: 'themeWarmPaper' },
-    { id: 'high-contrast', labelKey: 'themeHighContrast' },
-    { id: 'obsidian', labelKey: 'themeObsidian' },
-    { id: 'midnight', labelKey: 'themeMidnight' },
-    { id: 'nordic', labelKey: 'themeNordic' }
-  ];
+  // The ordered preference IDs are also the preview IDs.  The miniature is
+  // decorative; the button keeps just the localized theme name as its name.
   const themePicker = h('div', {
     class: 'theme-picker',
     id: 'themePicker',
     role: 'group'
-  }, THEME_CHOICES.map((choice) => {
-    const name = t(choice.labelKey);
-    const selected = prefs.theme === choice.id;
+  }, THEME_IDS.map((id) => {
+    const name = t(THEME_LABEL_KEYS[id]);
+    const selected = prefs.theme === id;
     return h('button', {
       type: 'button', class: `theme-option${selected ? ' on' : ''}`,
-      dataset: { themeChoice: choice.id },
+      dataset: { themeChoice: id },
       'aria-pressed': selected ? 'true' : 'false',
       'aria-label': name,
       title: name,
       onclick: (event) => {
-        apply({ theme: choice.id });
+        apply({ theme: id });
         for (const btn of themePicker.children) {
           const on = btn === event.currentTarget;
           btn.classList.toggle('on', on);
@@ -96,11 +87,18 @@ export function openSettings(state) {
         }
       }
     }, [
-      h('span', { class: 'theme-preview', 'aria-hidden': 'true' }, [
-        h('span', { class: 'theme-preview-panel' }),
-        h('span', { class: 'theme-preview-line' }),
-        h('span', { class: 'theme-preview-line low' }),
-        h('span', { class: 'theme-preview-dot' })
+      h('span', { class: 'theme-preview', dataset: { theme: id }, 'aria-hidden': 'true' }, [
+        h('span', { class: 'theme-preview-rail' }),
+        h('span', { class: 'theme-preview-panel' }, [
+          h('span', { class: 'theme-preview-heading' }, t('today')),
+          h('span', { class: 'theme-preview-line' }),
+          h('span', { class: 'theme-preview-field' }, h('span', { class: 'theme-preview-field-line' }))
+        ]),
+        h('span', { class: 'theme-preview-controls' }, [
+          h('span', { class: 'theme-preview-day' }, state.localize(12)),
+          h('span', { class: 'theme-preview-primary' }, '+'),
+          h('span', { class: 'theme-preview-secondary' }, '−')
+        ])
       ]),
       h('span', { class: 'theme-option-name' }, name)
     ]);
