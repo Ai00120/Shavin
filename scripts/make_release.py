@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "4.0.0-preview.1"
+VERSION = "4.12.0-preview.1"
 NAME = f"ShavinCalendar-{VERSION}"
 DIST = ROOT / "dist"
 STAGE = DIST / NAME
