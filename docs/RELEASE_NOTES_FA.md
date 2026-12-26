@@ -1,4 +1,4 @@
-# یادداشت انتشار — Shavin Calendar 4.0.0-preview.1
+# یادداشت انتشار — Shavin Calendar 4.12.0-preview.1
 
 **تاریخ:** ۲۰۲۶-۱۲-۱۳  
 **وضعیت:** Developer Preview (unsigned)  
@@ -30,7 +30,7 @@
 ## نصب
 
 ```text
-Setup/ShavinCalendar-4.0.0-preview.1-Setup.exe
+Setup/ShavinCalendar-4.12.0-preview.1-Setup.exe
 ```
 
 - پیش‌نیاز: WebView2 Evergreen Runtime.
@@ -77,7 +77,7 @@ Portable/ShavinCalendar-Portable-win-x64.zip
 پس از ساخت نهایی، مقادیر SHA-256 در `SHA256SUMS.txt` و `RELEASE_MANIFEST.json` ثبت شده‌اند. قبل از اجرا بررسی کنید:
 
 ```powershell
-Get-FileHash .\Setup\ShavinCalendar-4.0.0-preview.1-Setup.exe -Algorithm SHA256
+Get-FileHash .\Setup\ShavinCalendar-4.12.0-preview.1-Setup.exe -Algorithm SHA256
 ```
 
 ---
