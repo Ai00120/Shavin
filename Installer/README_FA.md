@@ -2,7 +2,7 @@
 
 فایل نصب‌کننده ساخته‌شده:
 
-`../Setup/ShavinCalendar-4.0.0-preview.1-Setup.exe`
+`../Setup/ShavinCalendar-4.12.0-preview.1-Setup.exe`
 
 سورس NSIS، بوت‌استرپ WebView2 و هارنس سناریوها:
 
