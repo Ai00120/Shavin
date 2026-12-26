@@ -2,7 +2,7 @@ Product: Shavin Calendar
 Version: 4.12.0-preview.1
 Release label: 4.12.0-preview.1
 Status: developer-preview-unsigned
-Build host: Linux x86_64 (cross-compiled for Windows x64)
+Build host: not built (version metadata update only)
 Build date: not built (version metadata update only)
 Windows runtime executed: no
 Windows installer executed: no
