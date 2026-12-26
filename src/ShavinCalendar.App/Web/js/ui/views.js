@@ -55,7 +55,7 @@ function eventChip(entry, state) {
     style: entry.event.color ? { borderInlineStart: `3px solid ${entry.event.color}` } : {}
   }, [
     h('i', { class: 'swatch', style: { background: entry.event.color || state.categoryColor(entry.event.category) } }),
-    title
+    h('span', { class: 'chip-text' }, title)
   ]);
 }
 

@@ -22,7 +22,7 @@ Shavin باید سریع و آرام باشد، نه پرجنبش. قاعده‌
 | `--motion-fast` | `110ms` | سایه‌ی محو (scrim) پشت دیالوگ |
 | `--motion-base` | `150ms` | Hover/Press دکمه‌ها و کپسول داک |
 | `--motion-ease` | `cubic-bezier(.2,.7,.3,1)` | خروجی نرم، بدون Overshoot |
-| `--motion-nudge` | `2px` | بالاآمدن دکمه‌های سطح (کپسول داک ۱px و بدون scale) |
+| `--motion-nudge` | `2px` | بالاآمدن دکمه‌های سطح (کپسول داک هیچ‌وقت جابه‌جا یا scale نمی‌شود) |
 
 ## میکروتعامل‌ها
 
@@ -110,7 +110,7 @@ Shavin باید سریع و آرام باشد، نه پرجنبش. قاعده‌
 ## هندسه و تست‌ها
 
 - `src/ShavinCalendar.Core/WindowSurface.cs` تنها مالک شکل است (Pure):
-  `WindowRegionPlan.Signature`، شعاع داک (`0.55 × dockSize`) و Popup
+  `WindowRegionPlan.Signature`، شعاع داک (`heightPx`، یعنی پیل کامل به قطر ارتفاع پنجره) و Popup
   (`PopupCornerRadiusDip = 44`) و مقیاس DPI. تست‌های `WindowSurfaceTests` در Core آن
   را روی Linux می‌سنجند؛ Host فقط `SetWindowRgn` را صدا می‌زند و مالک واقعی پاک‌سازی
   سطح (Region/Blur/Backdrop) است.
