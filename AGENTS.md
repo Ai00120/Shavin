@@ -1,7 +1,7 @@
 # AGENTS.md — Shavin Calendar
 
 ## Product
-Shavin Calendar 4.0.0-preview.1: Windows desktop calendar (WPF + WebView2 + JS UI),
+Shavin Calendar 4.12.0-preview.1: Windows desktop calendar (WPF + WebView2 + JS UI),
 Jalali/Hijri/Gregorian, Persian-first UX, dock/popup/full modes.
 
 ## Build
