@@ -1,6 +1,6 @@
 # Shavin Calendar 4.12
 
-**تقویم شاوین ۴.۰** — a Persian-first Windows desktop calendar with Jalali, Hijri and Gregorian calendars.
+**تقویم شاوین ۴.۱۲** — a Persian-first Windows desktop calendar with Jalali, Hijri and Gregorian calendars.
 
 > **Status:** `4.12.0-preview.1` — Developer Preview, unsigned. This repository contains source, tests, installer sources and documentation. Release binaries are built separately and are not committed here.
 
