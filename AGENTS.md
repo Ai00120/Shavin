@@ -125,8 +125,8 @@ python3 scripts/make_manifest.py --final
   coin at the inline end (so it never covers the clock), and hover only warms
   the ring and deepens the shadow: the capsule never translates or scales, so
   its painted surface and the native hit-test rectangle stay fixed. The UI
-  posts the `dockSize` bridge action after load and on
-  change; the native region is a pill (`WindowSurface.Plan`, radius = window
+  posts the `dockSize` bridge action after load and on change; the native
+  region is a pill (`WindowSurface.Plan`, radius = window
   height) and the host clamps the capsule with `DockGeometry.PlaceDock` inside
   the work area, 12 DIP from the corner when no position is stored;
   `tests-js/dock-readability.test.js` keeps both declarations and the capsule
