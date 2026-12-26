@@ -1,6 +1,6 @@
-# تقویم شاوین ۴.۰ — بسته پیش‌نمایش انتشار
+# تقویم شاوین ۴.۱۲ — بسته پیش‌نمایش انتشار
 
-**نسخه:** `4.0.0-preview.1`  
+**نسخه:** `4.12.0-preview.1`  
 **وضعیت:** Developer Preview — **امضاشده نیست**  
 **پلتفرم:** Windows 10 نسخه ۱۸۰۹ یا جدیدتر (x64)  
 **تاریخ بسته:** ۲۰۲۶-۱۲-۱۳
@@ -19,7 +19,7 @@
 
 | مسیر | توضیح |
 |---|---|
-| `Setup/ShavinCalendar-4.0.0-preview.1-Setup.exe` | نصب‌کننده تک‌فایلی NSIS (بدون نیاز به .NET SDK) |
+| `Setup/ShavinCalendar-4.12.0-preview.1-Setup.exe` | نصب‌کننده تک‌فایلی NSIS (بدون نیاز به .NET SDK) |
 | `Portable/ShavinCalendar-Portable-win-x64.zip` | نسخه Portable؛ استخراج و اجرای مستقیم |
 | `Source/` | سورس کامل (WPF، Core، وب، تست‌ها، installer) |
 | `Tests/` | آزمون‌ها، fixture مرجع و راهنمای اجرا |
@@ -47,7 +47,7 @@
 
 ## ۴. نصب
 
-1. فایل `Setup/ShavinCalendar-4.0.0-preview.1-Setup.exe` را اجرا کنید.
+1. فایل `Setup/ShavinCalendar-4.12.0-preview.1-Setup.exe` را اجرا کنید.
 2. در صورت هشدار SmartScreen، چون فایل **امضای دیجیتال ندارد**، «More info → Run anyway» را انتخاب کنید. برای انتشار عمومی باید فایل با Authenticode امضا شود (روش در `SIGNING_FA.md`).
 3. مسیر نصب پیش‌فرض: `%LOCALAPPDATA%\Programs\ShavinCalendar` (بدون نیاز به دسترسی Administrator).
 4. می‌توانید «Start with Windows» را انتخاب یا بعداً از تنظیمات برنامه فعال کنید.
@@ -121,7 +121,7 @@
 | اجرای واقعی Setup/Uninstall روی Windows | **تأیید تیم: انجام نشده؛ گزارش کاربر: نصب موفق** | نیازمند چک‌لیست ویندوز |
 | امضای Authenticode | **انجام نشده؛ گواهی موجود نیست** | `SIGNING_FA.md` |
 
-> اعداد بالا از آخرین اجرای کامل پیش از commitهای مستندات، CI run [`51610324962`](https://github.com/Ai00120/Shavin/actions/runs/51610324962) روی head `4bee065` (PR #75، ۲۰۲۶-۱۲-۲۴) هستند. job `build` روی `windows-latest` و job `browser` روی `ubuntu-24.04` اجرا شد. شمارش تست با افزودن تست تغییر می‌کند؛ CI مرجع است. لاگ‌های `docs/evidence/*.log` خروجی تاریخی ۲۰۲۶-۱۲-۱۳ هستند و شمارش فعلی نیستند. job `build` فایل‌های `artifacts/dotnet-tests/dotnet-tests.trx` و `artifacts/ci/windows-environment.txt` را به‌عنوان `pr-windows-test-evidence` آپلود می‌کند و خلاصه‌ی `Validation scope` می‌نویسد. موفقیت این مجموعه‌ها اجرای واقعی WPF/WebView2 یا نصب‌کننده روی Windows را تأیید نمی‌کند؛ nightly با dispatch روی همین branch (run [`51608188714`](https://github.com/Ai00120/Shavin/actions/runs/51608188714)) فقط NSIS 3.13 را روی Windows **کامپایل** کرد (JS ۱۰۵۷/۱۰۵۷، ۰ skip) و اجرای Setup/Upgrade/Repair/Uninstall و امضا همچنان NOT RUN است (`WINDOWS_VALIDATION_CHECKLIST_FA.md` بخش ۰-الف).
+> اعداد بالا از آخرین اجرای کامل پیش از commitهای مستندات، CI run [`51610324962`](https://github.com/Ai00120/Shavin/actions/runs/51610324962) روی head `4bee065` (PR #75، ۲۰۲۶-۱۲-۲۴) هستند. job `build` روی `windows-latest` و job `browser` روی `ubuntu-24.124` اجرا شد. شمارش تست با افزودن تست تغییر می‌کند؛ CI مرجع است. لاگ‌های `docs/evidence/*.log` خروجی تاریخی ۲۰۲۶-۱۲-۱۳ هستند و شمارش فعلی نیستند. job `build` فایل‌های `artifacts/dotnet-tests/dotnet-tests.trx` و `artifacts/ci/windows-environment.txt` را به‌عنوان `pr-windows-test-evidence` آپلود می‌کند و خلاصه‌ی `Validation scope` می‌نویسد. موفقیت این مجموعه‌ها اجرای واقعی WPF/WebView2 یا نصب‌کننده روی Windows را تأیید نمی‌کند؛ nightly با dispatch روی همین branch (run [`51608188714`](https://github.com/Ai00120/Shavin/actions/runs/51608188714)) فقط NSIS 3.13 را روی Windows **کامپایل** کرد (JS ۱۰۵۷/۱۰۵۷، ۰ skip) و اجرای Setup/Upgrade/Repair/Uninstall و امضا همچنان NOT RUN است (`WINDOWS_VALIDATION_CHECKLIST_FA.md` بخش ۰-الف).
 
 > نتیجه: این بسته یک **پیش‌نمایش قابل نصب و قابل بررسی** است، نه یک انتشار Stable. نصب موفق گزارش‌شده توسط کاربر، شاهد میدانی ارزشمندی است اما جایگزین تأیید کامل تیم روی Windows نمی‌شود. خروجی EXE و Setup واقعی ساخته شده‌اند و فایل‌هایشان با SHA-256 قابل بررسی است، اما اجرای آن‌ها باید روی یک ماشین/CI ویندوزی طبق چک‌لیست انجام شود.
 
@@ -147,7 +147,7 @@
 در PowerShell:
 
 ```powershell
-Get-FileHash .\Setup\ShavinCalendar-4.0.0-preview.1-Setup.exe -Algorithm SHA256
+Get-FileHash .\Setup\ShavinCalendar-4.12.0-preview.1-Setup.exe -Algorithm SHA256
 Get-FileHash .\Portable\ShavinCalendar-Portable-win-x64.zip -Algorithm SHA256
 ```
 
