@@ -1,6 +1,6 @@
 # تقویم شاوین ۴.۰ — بسته پیش‌نمایش انتشار
 
-**نسخه:** `4.0.0-preview.1`  
+**نسخه:** `4.12.0-preview.1`  
 **وضعیت:** Developer Preview — **امضاشده نیست**  
 **پلتفرم:** Windows 10 نسخه ۱۸۰۹ یا جدیدتر (x64)  
 **تاریخ بسته:** ۲۰۲۶-۱۲-۱۳
@@ -19,7 +19,7 @@
 
 | مسیر | توضیح |
 |---|---|
-| `Setup/ShavinCalendar-4.0.0-preview.1-Setup.exe` | نصب‌کننده تک‌فایلی NSIS (بدون نیاز به .NET SDK) |
+| `Setup/ShavinCalendar-4.12.0-preview.1-Setup.exe` | نصب‌کننده تک‌فایلی NSIS (بدون نیاز به .NET SDK) |
 | `Portable/ShavinCalendar-Portable-win-x64.zip` | نسخه Portable؛ استخراج و اجرای مستقیم |
 | `Source/` | سورس کامل (WPF، Core، وب، تست‌ها، installer) |
 | `Tests/` | آزمون‌ها، fixture مرجع و راهنمای اجرا |
@@ -47,7 +47,7 @@
 
 ## ۴. نصب
 
-1. فایل `Setup/ShavinCalendar-4.0.0-preview.1-Setup.exe` را اجرا کنید.
+1. فایل `Setup/ShavinCalendar-4.12.0-preview.1-Setup.exe` را اجرا کنید.
 2. در صورت هشدار SmartScreen، چون فایل **امضای دیجیتال ندارد**، «More info → Run anyway» را انتخاب کنید. برای انتشار عمومی باید فایل با Authenticode امضا شود (روش در `SIGNING_FA.md`).
 3. مسیر نصب پیش‌فرض: `%LOCALAPPDATA%\Programs\ShavinCalendar` (بدون نیاز به دسترسی Administrator).
 4. می‌توانید «Start with Windows» را انتخاب یا بعداً از تنظیمات برنامه فعال کنید.
@@ -147,7 +147,7 @@
 در PowerShell:
 
 ```powershell
-Get-FileHash .\Setup\ShavinCalendar-4.0.0-preview.1-Setup.exe -Algorithm SHA256
+Get-FileHash .\Setup\ShavinCalendar-4.12.0-preview.1-Setup.exe -Algorithm SHA256
 Get-FileHash .\Portable\ShavinCalendar-Portable-win-x64.zip -Algorithm SHA256
 ```
 
