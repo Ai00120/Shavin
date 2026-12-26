@@ -283,9 +283,15 @@ for (let cycle = 0; cycle < 20; cycle += 1) {
   await page.waitForTimeout(120);
   assert.equal(await mode(), 'dock', `cycle ${cycle + 1} closed`);
 }
+// Escape restores the dock beneath the still-stationary pointer. A fresh hover
+// deadline at that point is legitimate; leave the island so pointerleave can
+// cancel it, then assert the machine is quiescent after the final session.
+await moveAway();
+await page.waitForTimeout(350);
+assert.equal(await mode(), 'dock', 'leaving after the final close keeps the popup closed');
 probe = await uninstallRequestCounter();
 assert.equal(probe.popupRequests, 20, 'each of the 20 sessions sent exactly one popup message');
-assert.equal(await page.evaluate(() => window.ShavinApp._hoverOpen.pending()), false, 'no timer survived the cycles');
+assert.equal(await page.evaluate(() => window.ShavinApp._hoverOpen.pending()), false, 'no timer remains after pointerleave cancels the final hover');
 
 // Drag then hover: the gesture owns the pointer, so no hover request is sent.
 await resetSession();
