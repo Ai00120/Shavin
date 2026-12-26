@@ -1,10 +1,10 @@
-# وضعیت ساخت و انتشار — Shavin Calendar 4.0
+# وضعیت ساخت و انتشار — Shavin Calendar 4.12
 
 ## وضعیت فعلی
 
 | مورد | مقدار |
 |---|---|
-| نسخه | `4.0.0-preview.1` |
+| نسخه | `4.12.0-preview.1` |
 | وضعیت | `developer-preview-unsigned` |
 | محیط ساخت | Linux x86_64 |
 | خروجی Windows | cross-compiled `win-x64` |
@@ -16,7 +16,7 @@
 
 ## چه چیزی ساخته شد
 
-- `Setup/ShavinCalendar-4.0.0-preview.1-Setup.exe` — NSIS، per-user، self-contained app.
+- `Setup/ShavinCalendar-4.12.0-preview.1-Setup.exe` — NSIS، per-user، self-contained app.
 - `Portable/ShavinCalendar-Portable-win-x64.zip` — self-contained portable.
 - `Source/` — کامل.
 - `Tests/`، `LICENSES/`، `docs/` و `handoff/`.
