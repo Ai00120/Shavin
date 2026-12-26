@@ -852,13 +852,15 @@ export function openSettings(state) {
   const profileRow = (profile, activeId) => {
     const isActive = profile.id === activeId;
     const builtin = isBuiltinProfile(profile);
+    const label = state.profileLabel(profile);
+    const kindLabel = profileKindLabel(profile.kind);
     return h('div', {
       class: `profile-row${isActive ? ' active' : ''}`,
       dataset: { profile: profile.id }
     }, [
       h('div', { class: 'profile-identity' }, [
-        h('span', { class: 'profile-name' }, state.profileLabel(profile)),
-        h('span', { class: 'profile-kind' }, profileKindLabel(profile.kind)),
+        h('span', { class: 'profile-name' }, label),
+        kindLabel !== label ? h('span', { class: 'profile-kind' }, kindLabel) : null,
         builtin ? h('span', { class: 'profile-badge' }, t('profileBuiltinBadge')) : null,
         isActive ? h('span', { class: 'profile-badge on' }, t('profileActive')) : null
       ]),

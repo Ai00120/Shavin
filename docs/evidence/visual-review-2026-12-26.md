@@ -9,7 +9,24 @@ This is Chromium evidence on Linux with a mocked host, not native Windows eviden
 - Reference surface names: `dock`, `popup`, `popup-states`, `full-month`, `settings`, `settings-appearance`, `settings-themes`.
 - The historical screenshots directly under `docs/screenshots/ui-polish/` remain separate. The former `docs/screenshots/theme-identities/README.md` redirects to the canonical index.
 - `node scripts/ui-screenshots.mjs --core-only` regenerates the canonical matrix. The reference clock is fixed at `2026-12-26T16:15:00Z`; the script waits for theme transitions and the panel fade to settle. A separate `dark/en` run matched all seven canonical frames byte-for-byte.
-- Visually inspected Chromium frames: English High Contrast Full month and English Ember Dusk picker. The six-theme computed suite checks the picker, fields, calendar, dock and dialog in both directions; it does not replace a native Windows review.
+- Visually inspected Chromium frames: English High Contrast Full month, English Ember Dusk picker, plus (in the final visual acceptance pass) `dock-fa-dark`, `dock-en-nordic`, `popup-fa-dark`, `popup-en-light`, `full-month-fa-dark`, `full-month-fa-obsidian`, `full-month-en-midnight`, `full-month-en-nordic`, `settings-fa-dark`, `settings-appearance-fa-dark`, `settings-appearance-en-light`, `settings-themes-fa-obsidian`, `layout-popup-small-360x600` and `layout-full-960x700`. The six-theme computed suite checks the picker, fields, calendar, dock and dialog in both directions; it does not replace a native Windows review.
+
+## Final visual acceptance fixes (Prompt 4)
+
+Direct visual review of the persisted frames above surfaced six real defects, all fixed in source and guarded by `tests-js/visual-redesign.test.js` and the expanded `tests-js/browser/visual-redesign.mjs`:
+
+| Surface | Defect observed in PNGs | Fix |
+| --- | --- | --- |
+| Full month grid (`full-month-*.png`) | A trailing `gap:0` in `.month-view .day` wiped out `column-gap:5px;row-gap:1px`, pushing the day number, Gregorian date and `+n` badge together. | Removed the stray `gap:0` rule. |
+| Full month event chips (`full-month-*.png`) | `text-overflow:ellipsis` sat on the flex `.event-chip` parent and clipped mixed Persian/Latin titles without ellipsis (from the left in LTR). | Wrapped chip text in `<span class="chip-text">` with `overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext`. |
+| Popup today marker (`popup-fa-dark.png`, `popup-en-light.png`) | `.popup .day .num` had `min-inline-size:0`, squishing single-digit today badges into narrow vertical ovals. | Restored `min-inline-size:1.45em;padding:0 .2em;flex:none`. |
+| Selected-day panel & mixed bidi (`full-month-en-*.png`, `popup-en-light.png`) | `#panelKicker` stayed hardcoded in Persian (`روز انتخاب‌شده`) in English mode, and Persian notes/event titles in English UI shifted punctuation or ellipsis to the wrong side. | Added `panelKicker` to `syncStaticLabels()` and added `unicode-bidi:plaintext` to `.quick-note textarea`, `.note-editor textarea`, `.event-main strong` and `.quick-item .label`. |
+| Settings appearance (`settings-appearance-*.png`) | `.appearance-segmented` used `flex:1 1 auto`, pushing its reset button across an empty gap away from the segmented buttons. | Changed `.appearance-segmented` to `flex:0 1 auto` so its reset button stays paired beside it. |
+| Settings profiles (`settings-appearance-*.png`) | Built-in preset rows rendered the name and identical kind label side by side (`Personal Personal`, `شخصی شخصی`). | Suppressed `.profile-kind` when it matches the displayed profile name. |
+
+The expanded `tests-js/browser/visual-redesign.mjs` also adds Popup small/medium/large, Full dimensions `1366×768`, `1100×712`, `984×528`, `895×469`, `960×700`, `720×600`, text sizes `small`/`medium`/`large`, densities `comfortable`/`compact`, control-height consistency, reset-button pairing, today-pill proportions, chip bidi/ellipsis, `#panelKicker` localization and profile-row duplication checks.
+
+**Note on current environment:** in the Prompt 4 Linux sandbox (Node 22.22.3 only, no Playwright/Chromium binary, no `dotnet`, no `makensis`), the pre-existing PNGs were inspected visually and syntax/unit/contrast suites ran, but **re-running Chromium suites and regenerating the PNGs after these edits was NOT RUN** in that sandbox. Re-run `node scripts/ui-screenshots.mjs --core-only` and `npm run test:browser:all` in a Chromium-capable environment (or CI) to refresh the captured frames.
 
 ## Corrections found by the audit
 

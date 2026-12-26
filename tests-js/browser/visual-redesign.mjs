@@ -24,7 +24,22 @@ const LOCALES = [
 const THEMES = ['dark', 'light', 'high-contrast', 'obsidian', 'midnight', 'nordic'];
 const DOCK_SIZES = ['small', 'medium', 'large'];
 const POPUP_BOX = { width: 400, height: 650 };
+const POPUP_SIZES = [
+  { size: 'small', width: 360, height: 600 },
+  { size: 'medium', width: 400, height: 650 },
+  { size: 'large', width: 460, height: 720 }
+];
 const FULL_BOX = { width: 1366, height: 768 };
+const FULL_DIMENSIONS = [
+  { label: '1366x768', width: 1366, height: 768 },
+  { label: '1100x712', width: 1100, height: 712 },
+  { label: '984x528-snap125', width: 984, height: 528 },
+  { label: '895x469-snap150', width: 895, height: 469 },
+  { label: '960x700', width: 960, height: 700 },
+  { label: '720x600-narrow', width: 720, height: 600 }
+];
+const TEXT_SIZES = ['small', 'medium', 'large'];
+const DENSITIES = ['comfortable', 'compact'];
 const DOCK_BOX = { width: 180, height: 180 };
 
 const intersects = (first, second) => first.left < second.right - 0.5 && first.right > second.left + 0.5
@@ -368,17 +383,26 @@ async function checkPopup(page, label) {
 
   const states = await page.evaluate(() => {
     const today = document.querySelector('#popupGrid .day.today .num');
+    const todayRect = today ? today.getBoundingClientRect().toJSON() : null;
     const selected = document.querySelector('#popupGrid .day.selected');
+    const note = document.getElementById('popupNote');
     return {
       today: today ? getComputedStyle(today).backgroundColor : null,
       todayText: today ? getComputedStyle(today).color : null,
+      todayRect,
       ring: selected ? getComputedStyle(selected).outline : null,
-      selectedIsToday: Boolean(document.querySelector('#popupGrid .day.selected.today'))
+      selectedIsToday: Boolean(document.querySelector('#popupGrid .day.selected.today')),
+      noteBidi: note ? getComputedStyle(note).unicodeBidi : null
     };
   });
   expect(states.today && states.today !== 'rgba(0, 0, 0, 0)', `${label} popup: today paints a filled marker (${states.today})`);
+  if (states.todayRect) {
+    expect(states.todayRect.width >= states.todayRect.height * 0.85,
+      `${label} popup: today marker keeps balanced pill proportions (${states.todayRect.width.toFixed(1)}x${states.todayRect.height.toFixed(1)})`);
+  }
   expect(/solid/.test(states.ring || ''), `${label} popup: the selected day paints a ring (${states.ring})`);
   expect(states.selectedIsToday === false || states.ring !== null, `${label} popup: both states can read at once`);
+  expect(states.noteBidi === 'plaintext', `${label} popup: mixed-direction note uses plaintext bidi (${states.noteBidi})`);
 }
 
 // ---------- full calendar ----------
@@ -437,13 +461,36 @@ async function checkFull(page, label) {
   const header = await page.evaluate(() => {
     const labels = [...document.querySelectorAll('.month-view .weekdays span')].map((label) => label.getBoundingClientRect());
     const cells = [...document.querySelectorAll('.month-view .days-grid .day')].slice(0, 7).map((cell) => cell.getBoundingClientRect());
+    const todayCell = document.querySelector('.month-view .day.today');
+    const todayStyle = todayCell ? getComputedStyle(todayCell) : null;
+    const chip = document.querySelector('.month-view .event-chip .chip-text');
+    const chipStyle = chip ? getComputedStyle(chip) : null;
+    const kicker = document.getElementById('panelKicker');
+    const note = document.getElementById('fullNote');
     return {
       count: labels.length,
-      drift: Math.max(...labels.map((label, index) => Math.abs((label.left + label.right) / 2 - (cells[index].left + cells[index].right) / 2)))
+      drift: Math.max(...labels.map((label, index) => Math.abs((label.left + label.right) / 2 - (cells[index].left + cells[index].right) / 2))),
+      cellColumnGap: todayStyle ? Number.parseFloat(todayStyle.columnGap) : 0,
+      hasChipText: Boolean(chip),
+      chipOverflow: chipStyle ? chipStyle.textOverflow : null,
+      chipBidi: chipStyle ? chipStyle.unicodeBidi : null,
+      kickerText: kicker ? kicker.textContent.trim() : '',
+      noteBidi: note ? getComputedStyle(note).unicodeBidi : null
     };
   });
   expect(header.count === 7, `${label} full: seven weekday labels`);
   expect(header.drift <= 2, `${label} full: the weekday header sits over its column (${header.drift.toFixed(2)}px)`);
+  expect(header.cellColumnGap >= 4, `${label} full: month day cell header keeps horizontal gap (${header.cellColumnGap}px)`);
+  if (header.hasChipText) {
+    expect(header.chipOverflow === 'ellipsis', `${label} full: event chip text truncates with ellipsis (${header.chipOverflow})`);
+    expect(header.chipBidi === 'plaintext', `${label} full: event chip text uses plaintext bidi (${header.chipBidi})`);
+  }
+  expect(header.noteBidi === 'plaintext', `${label} full: full note textarea uses plaintext bidi (${header.noteBidi})`);
+  if (label.startsWith('en/')) {
+    expect(!/[\u0600-\u06FF]/.test(header.kickerText), `${label} full: English selected-day kicker has no Persian text (${header.kickerText})`);
+  } else if (label.startsWith('fa/')) {
+    expect(/[\u0600-\u06FF]/.test(header.kickerText), `${label} full: Persian selected-day kicker is localized (${header.kickerText})`);
+  }
 }
 
 // ---------- settings ----------
@@ -504,8 +551,90 @@ async function checkSettings(page, label) {
     expect(Math.abs(checkbox.width - 20) <= 1 && Math.abs(checkbox.height - 20) <= 1,
       `${label} settings: a checkbox paints the 20px box (${checkbox.width}x${checkbox.height})`);
   }
+  const consistency = await page.evaluate(() => {
+    const controls = [...document.querySelectorAll('#appearanceSection .appearance-control > select, #appearanceSection .appearance-reset, #appearanceSection .accent-input')];
+    const heights = controls.map((el) => el.getBoundingClientRect().height);
+    const segmentedGaps = [...document.querySelectorAll('#appearanceSection .appearance-control')].map((wrap) => {
+      const seg = wrap.querySelector('.appearance-segmented');
+      const reset = wrap.querySelector('.appearance-reset');
+      if (!seg || !reset) return 0;
+      const sr = seg.getBoundingClientRect();
+      const rr = reset.getBoundingClientRect();
+      return Math.max(rr.left - sr.right, sr.left - rr.right);
+    });
+    const dupProfiles = [...document.querySelectorAll('.profile-row')].filter((row) => {
+      const name = row.querySelector('.profile-name')?.textContent?.trim();
+      const kind = row.querySelector('.profile-kind')?.textContent?.trim();
+      return Boolean(name && kind && name === kind);
+    }).length;
+    return {
+      controlHeightSpread: heights.length ? Math.max(...heights) - Math.min(...heights) : 0,
+      maxSegmentedGap: segmentedGaps.length ? Math.max(...segmentedGaps) : 0,
+      dupProfiles
+    };
+  });
+  expect(consistency.controlHeightSpread <= 2,
+    `${label} settings: appearance controls share consistent height (spread ${consistency.controlHeightSpread.toFixed(1)}px)`);
+  expect(consistency.maxSegmentedGap <= 20,
+    `${label} settings: segmented reset button stays paired with its control (gap ${consistency.maxSegmentedGap.toFixed(1)}px)`);
+  expect(consistency.dupProfiles === 0,
+    `${label} settings: profile rows do not duplicate name and kind`);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(250);
+}
+
+// ---------- responsive matrix (sizes, text scales, densities) ----------
+async function checkResponsiveMatrix(page, label) {
+  for (const popupSize of POPUP_SIZES) {
+    await page.evaluate((value) => window.ShavinApp.updatePrefs({ popupSize: value }), popupSize.size);
+    await page.waitForTimeout(160);
+    await setMode(page, 'popup', { width: popupSize.width, height: popupSize.height });
+    await assertNoPageOverflow(page, `${label} popup-${popupSize.size}`);
+    const fits = await page.evaluate(() => {
+      const popup = document.getElementById('popupView').getBoundingClientRect();
+      const foot = document.querySelector('.popup-foot').getBoundingClientRect();
+      return {
+        footInside: foot.bottom <= popup.bottom + 1 && foot.left >= popup.left - 1 && foot.right <= popup.right + 1,
+        gridCount: document.querySelectorAll('#popupGrid .day').length
+      };
+    });
+    expect(fits.footInside, `${label} popup-${popupSize.size}: footer stays inside popup`);
+    expect(fits.gridCount === 42, `${label} popup-${popupSize.size}: grid paints 42 cells`);
+  }
+  await page.evaluate(() => window.ShavinApp.updatePrefs({ popupSize: 'medium' }));
+  await page.waitForTimeout(140);
+
+  for (const box of FULL_DIMENSIONS) {
+    await setMode(page, 'full', { width: box.width, height: box.height });
+    await assertNoPageOverflow(page, `${label} full-${box.label}`);
+    const layout = await page.evaluate(() => {
+      const stage = document.getElementById('calendarStage');
+      const panel = document.getElementById('dayPanel');
+      const sr = stage.getBoundingClientRect();
+      const pr = panel.getBoundingClientRect();
+      return {
+        stageVisible: sr.width > 120 && sr.height > 120,
+        panelVisible: pr.width > 120 && pr.height > 80,
+        insideWindow: sr.right <= innerWidth + 1 && pr.right <= innerWidth + 1
+      };
+    });
+    expect(layout.stageVisible && layout.panelVisible,
+      `${label} full-${box.label}: stage and day panel keep visible boxes`);
+    expect(layout.insideWindow, `${label} full-${box.label}: stage and panel stay within viewport width`);
+  }
+
+  for (const textSize of TEXT_SIZES) {
+    for (const density of DENSITIES) {
+      await page.evaluate(({ t, d }) => window.ShavinApp.updatePrefs({ textSize: t, density: d }), { t: textSize, d: density });
+      await page.waitForTimeout(140);
+      await setMode(page, 'popup', POPUP_BOX);
+      await assertNoPageOverflow(page, `${label} popup-${textSize}-${density}`);
+      await setMode(page, 'full', FULL_BOX);
+      await assertNoPageOverflow(page, `${label} full-${textSize}-${density}`);
+    }
+  }
+  await page.evaluate(() => window.ShavinApp.updatePrefs({ textSize: 'medium', density: 'comfortable' }));
+  await page.waitForTimeout(160);
 }
 
 // ---------- theme identity ----------
@@ -594,6 +723,7 @@ try {
         await checkSettings(page, label);
       }
       await checkThemes(page, locale.id);
+      await checkResponsiveMatrix(page, locale.id);
       await checkDockToPopup(page, locale.id);
       expect(pageErrors.length === 0, `${locale.id}: no console or page error (${pageErrors.join(' | ')})`);
     } finally {

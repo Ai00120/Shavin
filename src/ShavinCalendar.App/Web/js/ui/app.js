@@ -4228,6 +4228,7 @@ export class ShavinApp {
     text('popupClearNote', this.t('clear'));
     text('eventsSectionTitle', this.t('events'));
     text('tasksSectionTitle', this.t('tasks'));
+    text('panelKicker', this.t('selectedDay'));
     text('panelAddEvent', `+ ${this.t('add')}`);
     text('panelAddTask', `+ ${this.t('add')}`);
     label('panelAddEvent', this.t('addEvent'));

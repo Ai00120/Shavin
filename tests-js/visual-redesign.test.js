@@ -291,9 +291,34 @@ test('the redesign keeps its visual evidence tooling', () => {
     assert.ok(SCREENSHOTS.includes(locale), `scripts/ui-screenshots.mjs must declare the ${locale} locale`);
   }
   for (const marker of ["getElementById('dockBtn')", '#popupGrid', '.month-view .days-grid',
-    '.full-toolbar', '#appearanceSection', "getElementById('popupNote')"]) {
+    '.full-toolbar', '#appearanceSection', "getElementById('popupNote')",
+    'POPUP_SIZES', 'FULL_DIMENSIONS', 'TEXT_SIZES', 'DENSITIES', 'controlHeightSpread']) {
     assert.ok(VISUAL_SUITE.includes(marker), `tests-js/browser/visual-redesign.mjs must measure ${marker}`);
   }
+});
+
+test('visual polish regressions stay fixed across calendar, bidi and settings', () => {
+  const monthDayRule = blockSpan(CSS, '.month-view .day{').body;
+  assert.match(monthDayRule, /column-gap:\s*5px/);
+  assert.doesNotMatch(monthDayRule, /(?:^|;)\s*gap\s*:\s*0\s*(?:;|$)/,
+    'month day cell must not reset column-gap/row-gap back to zero');
+
+  assert.match(blockSpan(CSS, '.popup .day .num{').body, /min-inline-size:\s*1\.45em/,
+    'popup today badge must keep balanced horizontal pill proportions');
+  assert.match(blockSpan(CSS, '.month-view .event-chip .chip-text{').body, /text-overflow:\s*ellipsis/);
+  assert.match(blockSpan(CSS, '.month-view .event-chip .chip-text{').body, /unicode-bidi:\s*plaintext/);
+  assert.match(blockSpan(CSS, '.quick-note textarea{').body, /unicode-bidi:\s*plaintext/);
+  assert.match(blockSpan(CSS, '.note-editor textarea{').body, /unicode-bidi:\s*plaintext/);
+  assert.match(blockSpan(CSS, '.event-main strong{').body, /unicode-bidi:\s*plaintext/);
+  assert.match(blockSpan(CSS, '.appearance-segmented{').body, /flex:\s*0\s+1\s+auto/,
+    'segmented appearance control must keep its reset button paired beside it');
+
+  assert.match(read('src/ShavinCalendar.App/Web/js/ui/views.js'), /class:\s*'chip-text'/,
+    'event chips must wrap text in an inner span so ellipsis works inside flex layout');
+  assert.match(read('src/ShavinCalendar.App/Web/js/ui/app.js'), /text\('panelKicker',\s*this\.t\('selectedDay'\)\)/,
+    'selected-day kicker must follow the active locale');
+  assert.match(read('src/ShavinCalendar.App/Web/js/ui/settings.js'), /kindLabel !== label/,
+    'profile rows must not duplicate name and kind label verbatim');
 });
 
 test('the focused identity matrix is persisted and indexed under ui-polish', () => {
