@@ -328,6 +328,36 @@ await page.waitForTimeout(CLOSE_DELAY + 250);
 assert.equal(await mode(), 'dock', 'closing the dialog resumes the host leave');
 await toDock();
 
+// Repeated surface transitions: every open/close pair settles, and a fast
+// dock -> popup move never leaves a deadline or a session behind.
+await toDock();
+for (let cycle = 0; cycle < 10; cycle += 1) {
+  await clickId('dockBtn');
+  await page.waitForTimeout(120);
+  assert.equal(await mode(), 'popup', `cycle ${cycle + 1} opened`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(120);
+  assert.equal(await mode(), 'dock', `cycle ${cycle + 1} closed`);
+}
+assert.equal((await dismiss()).open, false, 'the last close ended the dismiss session');
+assert.equal((await dismiss()).pending, false, 'no deadline survived the transitions');
+
+// A rapid dock -> popup move with a host sample in flight: the newest region
+// wins and a stale one cannot arm a close.
+await clickId('dockBtn');
+await page.waitForTimeout(150);
+await forceHoverSession();
+await sendRegion('dock', 60);
+await sendRegion('crossing', 61);
+await sendRegion('popup', 62);
+assert.equal((await dismiss()).pointerInside, true, 'the rapid move arrives in the popup');
+assert.equal((await dismiss()).pending, false, 'no close is armed on the way in');
+await page.waitForTimeout(CLOSE_DELAY + 250);
+assert.equal(await mode(), 'popup', 'the popup survives the rapid crossing');
+await sendRegion('outside', 63);
+assert.equal((await dismiss()).pending, true, 'a genuine departure still arms the close');
+await toDock();
+
 assert.deepEqual(errors, []);
 console.log('dock popup dismiss browser validation OK');
 await browser.close();

@@ -2,7 +2,7 @@
 // orchestration of the three surfaces (dock, popup, full).
 import { bridge } from './bridge.js';
 import { h, byId, replace, showToast, flushPendingToasts, debounce, openModal, fitTextarea } from './dom.js';
-import { createHoverOpenMachine, hoverOpenAllowed } from './dock-hover.js';
+import { createHoverOpenMachine, hoverOpenAllowed, hoverPointerAllowed } from './dock-hover.js';
 import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPRESS_MS } from './dock-drag.js';
 import { createPanelDrag, clampPanelBox } from './panel-drag.js';
 import { canStartWindowDrag } from './window-drag.js';
@@ -172,8 +172,15 @@ export class ShavinApp {
     this._startupNoticeShown = false;
     this._hoverOpen = createHoverOpenMachine({
       delayMs: this.prefs.hoverOpenDelayMs,
-      onOpen: () => this.openPopupFromHover()
+      onOpen: (sessionId) => this.openPopupFromHover(sessionId)
     });
+    // The opening guard for one hover session: set when the single Popup
+    // request is sent, cleared only on host confirmation (or a valid
+    // cancellation / genuine failure). It never relies on the optimistic
+    // body mode alone, so a delayed host acknowledgement cannot admit a
+    // second request for the same session.
+    this._hoverOpening = false;
+    this._hoverOpeningSession = null;
     this._mode = document.body.dataset.mode || 'dock';
     // Host-owned desktop window state. Fullscreen is a presentation of the full
     // surface, not a fourth mode; maximized is the standard Windows maximize.
@@ -515,14 +522,21 @@ export class ShavinApp {
     if (this._surfaceSwitchTimer) clearTimeout(this._surfaceSwitchTimer);
     this._surfaceSwitchTimer = setTimeout(() => {
       this._surfaceSwitchTimer = null;
-      this.endSurfaceSwitch(target);
+      this.endSurfaceSwitch(target, { timedOut: true });
     }, SURFACE_SWITCH_TIMEOUT_MS);
     return true;
   }
 
-  endSurfaceSwitch(mode) {
+  endSurfaceSwitch(mode, { timedOut = false } = {}) {
     if (this._surfaceSwitchTarget === null) return false;
     if (mode && mode !== this._surfaceSwitchTarget) return false;
+    // The host never confirmed the requested box inside the bound, so the
+    // transition genuinely failed. This is a failure detector, not a normal
+    // transition: the opening guard is released so a later genuine approach
+    // is not locked out forever.
+    if (timedOut && this._surfaceSwitchTarget === 'popup' && this._hoverOpening) {
+      this.releaseHoverOpening({ confirmed: false });
+    }
     this._surfaceSwitchTarget = null;
     if (this._surfaceSwitchTimer) {
       clearTimeout(this._surfaceSwitchTimer);
@@ -1775,9 +1789,30 @@ export class ShavinApp {
       if (el) el.classList.toggle('hidden', name !== next);
     }
     if (next !== 'dock') this._hoverOpen.cancel();
+    // Safety net for a gesture whose release the host never reported: the dock
+    // is the surface a hover approach starts from, so reaching it again ends
+    // any Dragging state instead of locking hover out for the session.
+    if (next === 'dock') this._hoverOpen.endDrag();
     if (next !== 'popup' && this._captureOpen) this.closeQuickCapture();
-    if (next === 'popup' && previous !== 'popup') this.openPopupSession();
-    else if (next !== 'popup' && previous === 'popup') this.closePopupSession();
+    if (next === 'popup' && previous !== 'popup') {
+      this.openPopupSession();
+      // The host confirmed the popup box, so the one request this hover
+      // session made is complete: the machine is Open and the opening guard
+      // is released. A delayed or duplicate confirmation is a no-op.
+      this._hoverOpen.confirmOpened();
+      this.releaseHoverOpening({ confirmed: true });
+    } else if (next !== 'popup' && previous === 'popup') {
+      this.closePopupSession();
+      // The host confirmed the dock box, so the closing session ends and the
+      // next genuine approach may arm again.
+      this._hoverOpen.confirmClosed();
+      this.releaseHoverOpening({ confirmed: true });
+    } else if (this._hoverOpening && next !== 'popup') {
+      // The host answered a surface other than the popup this hover session
+      // asked for, so the request is genuinely cancelled rather than left
+      // holding the guard.
+      this.releaseHoverOpening({ confirmed: false });
+    }
     byId('dockBtn')?.setAttribute('aria-expanded', String(next !== 'dock'));
     // A notice or reminder card raised while the window was the dock orb waits
     // for a surface that can show it (UI-01).
@@ -1881,15 +1916,39 @@ export class ShavinApp {
     return {
       mode: document.body.dataset.mode || 'dock',
       enabled: this.prefs.hoverOpenEnabled !== false,
-      modalOpen: Boolean(document.querySelector('#modalRoot .modal-backdrop'))
+      modalOpen: Boolean(document.querySelector('#modalRoot .modal-backdrop')),
+      surfaceSwitching: this._surfaceSwitchTarget !== null,
+      opening: this._hoverOpening,
+      dragging: Boolean(this._activeDockDragId) || this._dockDrag.dragging
     };
   }
 
   // Hover opens the popup without activating the window, so typing in the
-  // foreground application is not interrupted (R-08).
-  openPopupFromHover() {
-    if (!hoverOpenAllowed(this.hoverGate())) return;
+  // foreground application is not interrupted (R-08). The machine hands the
+  // session id with the deadline; it is refused when the gate or the guard
+  // is closed, and it returns whether the request was actually sent so the
+  // machine can release its pending delay without leaving an opening guard.
+  openPopupFromHover(sessionId = null) {
+    if (!hoverOpenAllowed(this.hoverGate())) return false;
+    // Exactly one request per hover session: the guard is closed before the
+    // mode message is posted, so a repeated pointerenter or a late deadline
+    // cannot post a second one while the host has not acknowledged yet.
+    if (this._hoverOpening) return false;
+    this._hoverOpening = true;
+    this._hoverOpeningSession = sessionId;
     this.openPopup({ source: 'hover', activate: false });
+    return true;
+  }
+
+  // Host confirmation or a valid cancellation/failure releases the one
+  // opening request. A reply for another session is ignored, and the
+  // optimistic body mode is never the sole evidence of confirmation.
+  releaseHoverOpening({ confirmed = true } = {}) {
+    if (!this._hoverOpening) return false;
+    this._hoverOpening = false;
+    this._hoverOpeningSession = null;
+    if (!confirmed) this._hoverOpen.failOpening();
+    return true;
   }
 
   openPopup({ source = 'user', activate = true } = {}) {
@@ -1912,6 +1971,11 @@ export class ShavinApp {
   // never painted in the dock-sized box.
   closeToDock() {
     this.beginSurfaceSwitch('dock');
+    // A deadline armed before the popup existed must not fire into the closed
+    // session, and the closing guard holds until the host confirms the dock
+    // box, so a delayed acknowledgement cannot admit a new request.
+    this._hoverOpen.cancel();
+    this._hoverOpen.beginClosing();
     this.applyMode('dock');
     bridge.close();
   }
@@ -1949,6 +2013,9 @@ export class ShavinApp {
   // one set at drag start) and keep hover blocked until a fresh approach.
   afterDockGesture({ drag = false } = {}) {
     this.finishPreviewDockDrag({ drag });
+    // The gesture released the pointer, so the machine is no longer Dragging
+    // even when the host never reports a drag end for it.
+    this._hoverOpen.endDrag();
     if (!drag) return;
     this._activeDockDragId = null;
     this._hoverReopenBlocked = true;
@@ -1985,9 +2052,9 @@ export class ShavinApp {
     const rect = orb.getBoundingClientRect();
     const width = orb.offsetWidth || rect.width;
     const height = orb.offsetHeight || rect.height;
-    // The resting box is the drag origin: the orb carries a hover lift, so
-    // measuring it again would start every later gesture a few pixels off.
-    // Only the first gesture (or a dock-size change) measures the layout box.
+    // The resting box is the drag origin. The orb never moves under the
+    // pointer, so this box stays valid for the whole session; only the first
+    // gesture (or a dock-size change) measures the layout box.
     const resting = this._previewDockBox;
     const box = resting && Math.abs(resting.width - width) <= 1 && Math.abs(resting.height - height) <= 1
       ? resting
@@ -4946,6 +5013,10 @@ export class ShavinApp {
       };
       dockOrb.addEventListener('pointerdown', (event) => {
         if (this._mode !== 'dock' || event.button !== 0 || event.isPrimary === false) return;
+        // A press owns the pointer for the gesture: a pending hover deadline
+        // is dropped and the machine records Dragging until the gesture ends,
+        // so a drag can never be mistaken for a fresh hover approach.
+        this._hoverOpen.beginDrag();
         // The orb is a button; a press that becomes a drag must not start a
         // text selection or the browser's own drag.
         event.preventDefault();
@@ -4979,8 +5050,11 @@ export class ShavinApp {
       dockOrb.addEventListener('pointerenter', (event) => {
         // After a hover-close the pointer can still be on the orb; a fresh
         // approach (leave first) is required so the popup cannot flap. A
-        // gesture that is still in progress never arms hover.
+        // gesture that is still in progress never arms hover. Touch has no
+        // hover, so its boundary event must not arm a transition either; the
+        // tap itself is the immediate activation path.
         if (endDockGesture(event)) return;
+        if (!hoverPointerAllowed(event.pointerType)) return;
         if (this._hoverReopenBlocked) return;
         this._hoverOpen.enter({ enabled: hoverOpenAllowed(this.hoverGate()) });
       });
@@ -4989,6 +5063,7 @@ export class ShavinApp {
         // gesture whose pointerup a native drag swallowed. While the button is
         // still down the orb travels with the pointer, so it is not an approach.
         endDockGesture(event);
+        this._hoverOpen.endDrag();
         if (event && (event.buttons & 1) === 1) return;
         this._hoverReopenBlocked = false;
         this._hoverOpen.leave();

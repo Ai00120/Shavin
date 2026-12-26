@@ -122,8 +122,10 @@ python3 scripts/make_manifest.py --final
   one accent `.dock-indicator` dot that grows on hover/focus; a user accent
   recolours the mark and indicator only, never the surface. Clock > day > month
   is the hierarchy (`--dock-clock` 15/17/19 px), the event badge rides the mark
-  coin at the inline end (so it never covers the clock), and the hover lift is
-  1px with no scale. The UI posts the `dockSize` bridge action after load and on
+  coin at the inline end (so it never covers the clock), and hover only warms
+  the ring and deepens the shadow: the capsule never translates or scales, so
+  its painted surface and the native hit-test rectangle stay fixed. The UI
+  posts the `dockSize` bridge action after load and on
   change; the native region is a pill (`WindowSurface.Plan`, radius = window
   height) and the host clamps the capsule with `DockGeometry.PlaceDock` inside
   the work area, 12 DIP from the corner when no position is stored;
@@ -1286,16 +1288,17 @@ python3 scripts/make_manifest.py --final
   with `!important` over a control's resting shadow, `button` chrome is reset
   so the emoji pin cannot leak a UA ring, and buttons, tabs, day cells and list
   rows share one `:active` scale/tint. `prefers-reduced-motion` and
-  `body.reduced-motion` cancel both the hover lift and the pressed scale;
-  forced colours keep the system ring. No data, schema or preference change.
+  `body.reduced-motion` cancel every transition and animation on those
+  controls; forced colours keep the system ring. No data, schema or preference
+  change.
   Guarded by `tests-js/browser/ui-polish.mjs`; screenshots live in
   `docs/screenshots/ui-polish/`. Real WPF/WebView2 rendering is NOT RUN.
 - Motion is one short, restrained contract (UI-08): `style.css` owns
   `--motion-fast` 110 ms, `--motion-base` 150 ms, `--motion-ease` (no
   overshoot) and `--motion-nudge` 2px; the shared interaction list and the
-  dialog scrim read those tokens, the dock capsule lifts 1px
-  (`translateY(-1px)`, no scale-up: a wide island that grew would reflow the
-  desktop edge) and presses to 0.985, every button
+  dialog scrim read those tokens, the dock capsule never moves (hover warms
+  the ring and deepens the shadow, so the island cannot shift under the
+  pointer and its native hit-test rectangle stays put), every button
   presses to 0.98, a view change is one 140 ms opacity/3px entrance
   (`view-enter` on `.calendar-stage`/`.day-panel`, only on a real `setView`
   change) and the settings dialog adds a 110 ms scrim under the 160 ms card. No layout property animates. `prefers-reduced-motion`, the

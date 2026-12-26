@@ -39,16 +39,27 @@ test('every interaction motion is short, token-based and restrained', () => {
   assert.match(themeMotionTest, /THEME_SWITCH_MS|theme-switch/i);
 });
 
-test('the dock capsule and the pressed state move by a restrained amount', () => {
+test('the dock capsule never moves: hover and press change paint only', () => {
   const capsule = styleCss.match(/^\.dock-orb\{[^}]*\}/m)?.[0] ?? '';
-  assert.match(capsule, /transition:transform var\(--motion-base\) var\(--motion-ease\),box-shadow var\(--motion-base\) var\(--motion-ease\)/);
+  // Only paint properties animate. A transform here would move the island
+  // under the pointer, so its painted surface and the native hit-test
+  // rectangle would no longer agree and the hover could flap.
+  assert.doesNotMatch(capsule, /transition:[^;]*transform/);
+  assert.match(capsule, /transition:box-shadow var\(--motion-base\) var\(--motion-ease\),background var\(--motion-base\) var\(--motion-ease\)/);
   assert.match(capsule, /border-radius:calc\(var\(--dock-h\)\/2\)/, 'the motion work never restores the square orb');
-  // The edge island lifts one pixel and never scales up on hover: a wide
-  // capsule that grew would reflow its neighbours on the desktop edge.
-  assert.match(styleCss, /\.dock-orb:hover\{transform:translateY\(-1px\);/);
-  assert.doesNotMatch(styleCss, /\.dock-orb:hover\{[^}]*scale\(1\.0/);
+  // Hover and press warm the ring and deepen the shadow; neither translates
+  // nor scales the capsule. Every rule that targets the orb is checked, so a
+  // state rule cannot sneak a transform back in.
+  assert.match(styleCss, /\.dock-orb:hover,\.dock-orb:active\{[^}]*box-shadow:/);
+  const orbRules = [...styleCss.matchAll(/(?:^|})\s*([^{}]*\.dock-orb[^{}]*)\{([^}]*)\}/g)];
+  assert.ok(orbRules.length > 0, 'the dock orb rules are present');
+  for (const [, selector, body] of orbRules) {
+    // `transform:none` is the reduced-motion/high-contrast opt-out, which is
+    // welcome; any other value would move the island.
+    assert.doesNotMatch(body, /transform:(?!none\b)/, `the orb rule "${selector.trim()}" must not transform`);
+    assert.doesNotMatch(body, /scale\(/, `the orb rule "${selector.trim()}" must not scale`);
+  }
   assert.doesNotMatch(styleCss, /[^-]translateY\(-var\(/);
-  assert.match(styleCss, /\.dock-orb:active\{transform:scale\(\.985\)\}/);
   assert.match(styleCss, /\.primary-btn:active:not\(:disabled\)[^{]*\{transform:scale\(\.98\)/);
   // The previous 3.5 % lift and 3 % press were the exaggerated values.
   assert.doesNotMatch(styleCss, /:active[^{]*\{transform:scale\(\.9[0-6]\)/);
@@ -81,7 +92,10 @@ test('the page keeps the previous surface transparent until the host resizes', (
   assert.match(begin, /document\.body\.classList\.add\('surface-switching'\)/);
   assert.match(begin, /SURFACE_SWITCH_TIMEOUT_MS/);
   assert.match(appJs, /const SURFACE_SWITCH_TIMEOUT_MS = 400;/);
-  assert.match(appJs, /endSurfaceSwitch\(mode\) \{[\s\S]*?classList\.remove\('surface-switching'\)/);
+  assert.match(appJs, /endSurfaceSwitch\(mode, \{ timedOut = false \} = \{\}\) \{[\s\S]*?classList\.remove\('surface-switching'\)/);
+  // The bound is a failure detector, not a normal transition: it releases a
+  // hover opening guard that the host never confirmed.
+  assert.match(appJs, /timedOut && this\._surfaceSwitchTarget === 'popup' && this\._hoverOpening/);
   // A host confirmation is its own event, so the page can tell its request
   // from the box actually being ready.
   assert.match(bridgeJs, /hostModeChanged\(mode\) \{[\s\S]*?notifyListeners\('host-mode', mode\);/);

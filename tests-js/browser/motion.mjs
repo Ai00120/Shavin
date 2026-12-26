@@ -276,27 +276,31 @@ await check('a view change animates once and a repeat click does not', async () 
   await page.waitForTimeout(240);
 });
 
-await check('the capsule hover lift and press scale compute to real transforms', async () => {
+await check('the capsule never moves on hover or press: paint changes only', async () => {
   await page.evaluate(() => document.getElementById('fullClose').click());
   await page.waitForFunction(() => document.body.dataset.mode === 'dock' && !document.body.classList.contains('surface-switching'));
   // Hover-open would take the capsule away, so only the pointer motion is measured.
   await page.evaluate(() => window.ShavinApp.updatePrefs({ hoverOpenEnabled: false }));
+  const rest = await page.evaluate(() => ({
+    transform: getComputedStyle(document.getElementById('dockBtn')).transform,
+    shadow: getComputedStyle(document.getElementById('dockBtn')).boxShadow
+  }));
+  assert.equal(rest.transform, 'none', 'the island is stationary at rest');
   await page.hover('#dockBtn');
   await page.waitForTimeout(220);
-  const hover = await page.evaluate(() => getComputedStyle(document.getElementById('dockBtn')).transform);
-  const parts = hover.match(/matrix\(([^)]+)\)/)?.[1].split(',').map(Number);
-  assert.ok(parts && parts.length === 6, `a matrix is expected, got ${hover}`);
-  // The edge island lifts one pixel and never scales up: a wide capsule that
-  // grew would reflow the desktop edge it is anchored to.
-  assert.ok(Math.abs(parts[0] - 1) < 0.001, `hover keeps the capsule width, got ${parts[0]}`);
-  assert.ok(Math.abs(parts[5] + 1) < 0.6, `hover lifts 1px, got ${parts[5]}`);
+  const hover = await page.evaluate(() => ({
+    transform: getComputedStyle(document.getElementById('dockBtn')).transform,
+    shadow: getComputedStyle(document.getElementById('dockBtn')).boxShadow
+  }));
+  // The island must not move or scale: its painted surface and the native
+  // hit-test rectangle have to stay exactly where the pointer left them.
+  assert.equal(hover.transform, 'none', `hover must not transform the capsule, got ${hover.transform}`);
+  assert.notEqual(hover.shadow, rest.shadow, 'hover still gives feedback through the shadow/ring');
   await page.mouse.down();
   // The press value is transitioned, so read it after the 150 ms token.
   await page.waitForTimeout(220);
   const pressed = await page.evaluate(() => getComputedStyle(document.getElementById('dockBtn')).transform);
-  const press = pressed.match(/matrix\(([^)]+)\)/)?.[1].split(',').map(Number);
-  assert.ok(press && press.length === 6, `a matrix is expected, got ${pressed}`);
-  assert.ok(press[0] > 0.98 && press[0] < 0.99, `press scale is 0.985, got ${press[0]}`);
+  assert.equal(pressed, 'none', `press must not scale the capsule, got ${pressed}`);
   await page.mouse.up();
 });
 
@@ -357,7 +361,7 @@ await check('high contrast stays still and keeps the surface guard paint-only', 
   const state = await guard(page);
   assert.equal(state.opacity, '1');
   assert.notEqual(state.display, 'none');
-  // The dock hover lift is cancelled in high contrast.
+  // The dock capsule never transforms, high contrast included.
   const transform = await page.evaluate(() => getComputedStyle(document.getElementById('dockBtn')).transform);
   assert.equal(transform, 'none');
   assert.deepEqual(highContrast.errors, []);

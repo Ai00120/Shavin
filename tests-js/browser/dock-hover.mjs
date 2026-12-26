@@ -115,6 +115,165 @@ const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('shavin
 assert.equal(stored.hoverOpenEnabled, true);
 assert.equal(stored.hoverOpenDelayMs, 200);
 
+// ---- deterministic lifecycle: one session, one request ---------------------
+// The browser build acknowledges a mode synchronously, so a delayed native
+// acknowledgement is simulated at the single request point (openPopup). The
+// guard must hold until the host answers, and repeated pointer events must not
+// add a second request while it does.
+const resetSession = () => page.evaluate(() => {
+  const app = window.ShavinApp;
+  app.releaseHoverOpening({ confirmed: false });
+  app._hoverOpen.cancel();
+  app._hoverOpen.endDrag();
+  app._hoverReopenBlocked = false;
+  window.ShavinBridge.mode('dock');
+  return true;
+});
+const installRequestCounter = () => page.evaluate(() => {
+  const app = window.ShavinApp;
+  window.__hoverProbe = { popupRequests: 0, openCalls: 0 };
+  if (!window.__originalBridgeMode) window.__originalBridgeMode = window.ShavinBridge.mode.bind(window.ShavinBridge);
+  window.ShavinBridge.mode = (next, options) => {
+    if (next === 'popup') window.__hoverProbe.popupRequests += 1;
+    return window.__originalBridgeMode(next, options);
+  };
+  if (!window.__originalOpenPopup) window.__originalOpenPopup = app.openPopup.bind(app);
+  app.openPopup = (options) => {
+    window.__hoverProbe.openCalls += 1;
+    return window.__originalOpenPopup(options);
+  };
+  return true;
+});
+const uninstallRequestCounter = () => page.evaluate(() => {
+  const app = window.ShavinApp;
+  window.ShavinBridge.mode = window.__originalBridgeMode;
+  app.openPopup = window.__originalOpenPopup;
+  return window.__hoverProbe;
+});
+
+for (const ackMs of [50, 250, 750]) {
+  await resetSession();
+  await installRequestCounter();
+  // The request is sent at once; the host acknowledgement is held back and
+  // released only after the simulated delay, so the guard is observable.
+  await page.evaluate(() => {
+    const app = window.ShavinApp;
+    window.__hoverProbe.acked = false;
+    app.openPopup = (options) => {
+      window.__hoverProbe.openCalls += 1;
+      window.__hoverProbe.ack = () => {
+        window.__hoverProbe.acked = true;
+        window.__originalOpenPopup(options);
+      };
+    };
+  });
+  await hoverOrb();
+  await page.waitForFunction(() => window.__hoverProbe.openCalls === 1);
+  assert.equal(await mode(), 'dock', `ack ${ackMs}ms: the popup is not open before the host answers`);
+  assert.equal(await page.evaluate(() => window.__hoverProbe.acked), false, `ack ${ackMs}ms: no confirmation yet`);
+  // Repeated boundary events and a slow approach while the host is thinking.
+  await page.evaluate(() => {
+    const orb = document.getElementById('dockBtn');
+    orb.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' }));
+    orb.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' }));
+    orb.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }));
+  });
+  assert.equal(await page.evaluate(() => window.__hoverProbe.openCalls), 1, `ack ${ackMs}ms: no duplicate request`);
+  assert.equal(await mode(), 'dock', `ack ${ackMs}ms: still unconfirmed after repeated events`);
+  await page.waitForTimeout(ackMs);
+  await page.evaluate(() => window.__hoverProbe.ack());
+  await page.waitForTimeout(150);
+  const probe = await uninstallRequestCounter();
+  assert.equal(probe.openCalls, 1, `ack ${ackMs}ms: one request for the whole session`);
+  assert.equal(probe.popupRequests, 1, `ack ${ackMs}ms: one native popup message`);
+  assert.equal(await mode(), 'popup', `ack ${ackMs}ms: the popup opens once the host confirms`);
+  await page.screenshot({ path: path.join(OUT, `hover-ack-${ackMs}ms.png`) });
+}
+
+// Rapid enter/leave cycles never leave a pending deadline behind.
+await resetSession();
+await installRequestCounter();
+for (let cycle = 0; cycle < 12; cycle += 1) {
+  await page.evaluate(() => {
+    const orb = document.getElementById('dockBtn');
+    orb.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' }));
+    orb.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true, pointerType: 'mouse' }));
+  });
+  await page.waitForTimeout(40);
+}
+await page.waitForTimeout(400);
+assert.equal(await mode(), 'dock', 'rapid enter/leave cycles never open the popup');
+let probe = await uninstallRequestCounter();
+assert.equal(probe.openCalls, 0, 'no request survived a rapid cycle');
+assert.equal(await page.evaluate(() => window.ShavinApp._hoverOpen.pending()), false, 'no orphan deadline');
+
+// A stationary pointer over the orb opens once and then stays open.
+await resetSession();
+await installRequestCounter();
+await hoverOrb();
+await page.waitForTimeout(600);
+assert.equal(await mode(), 'popup');
+probe = await uninstallRequestCounter();
+assert.equal(probe.popupRequests, 1, 'a stationary pointer produces one popup message');
+await page.waitForTimeout(600);
+assert.equal(await mode(), 'popup', 'the popup stays open while the pointer rests on the orb');
+
+// Pointer type: touch has no hover, mouse and hover-capable pen do.
+await resetSession();
+await installRequestCounter();
+await page.evaluate(() => document.getElementById('dockBtn')
+  .dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'touch' })));
+await page.waitForTimeout(450);
+assert.equal(await mode(), 'dock', 'a touch boundary event must not arm hover');
+await page.evaluate(() => document.getElementById('dockBtn')
+  .dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'pen' })));
+await page.waitForTimeout(450);
+assert.equal(await mode(), 'popup', 'a hover-capable pen opens the popup');
+probe = await uninstallRequestCounter();
+assert.equal(probe.popupRequests, 1, 'touch contributed no popup message');
+
+// Keyboard activation stays immediate and never needs a simulated hover.
+await resetSession();
+await installRequestCounter();
+await page.evaluate(() => document.getElementById('dockBtn').focus());
+await page.keyboard.press('Enter');
+await page.waitForTimeout(80);
+assert.equal(await mode(), 'popup', 'Enter on the focused orb opens the popup immediately');
+probe = await uninstallRequestCounter();
+assert.equal(probe.popupRequests, 1, 'keyboard activation sends one popup message');
+assert.equal(await page.evaluate(() => window.ShavinApp._hoverOpen.state), 'open', 'the session is confirmed, not stuck opening');
+
+// 20 consecutive open/close cycles: one request each, no orphaned timer.
+await resetSession();
+await installRequestCounter();
+for (let cycle = 0; cycle < 20; cycle += 1) {
+  // A genuine new approach each time: leave the orb, then enter it again.
+  await moveAway();
+  await hoverOrb();
+  await page.waitForTimeout(420);
+  assert.equal(await mode(), 'popup', `cycle ${cycle + 1} opened`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(120);
+  assert.equal(await mode(), 'dock', `cycle ${cycle + 1} closed`);
+}
+probe = await uninstallRequestCounter();
+assert.equal(probe.popupRequests, 20, 'each of the 20 sessions sent exactly one popup message');
+assert.equal(await page.evaluate(() => window.ShavinApp._hoverOpen.pending()), false, 'no timer survived the cycles');
+
+// Drag then hover: the gesture owns the pointer, so no hover request is sent.
+await resetSession();
+await installRequestCounter();
+const orbBox = await page.locator('#dockBtn').boundingBox();
+await page.mouse.move(orbBox.x + orbBox.width / 2, orbBox.y + orbBox.height / 2);
+await page.mouse.down();
+await page.mouse.move(orbBox.x + orbBox.width / 2 + 14, orbBox.y + orbBox.height / 2 + 14, { steps: 3 });
+await page.waitForTimeout(200);
+await page.mouse.up();
+await page.waitForTimeout(400);
+probe = await uninstallRequestCounter();
+assert.equal(probe.popupRequests, 0, 'a drag never becomes a hover request');
+assert.equal(await mode(), 'dock', 'the drag did not open the popup');
+
 assert.deepEqual(errors, []);
 console.log('dock hover browser validation OK');
 await browser.close();

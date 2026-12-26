@@ -210,6 +210,15 @@ public partial class MainWindow : Window
     private bool _hoverDockRectValid;
     private int _hoverPointerSeq;
     private string _hoverPointerRegion = string.Empty;
+    // One hover-opened popup session owns the tracker. The token changes on
+    // every start and stop, so a script that was already in flight when the
+    // session ended can never report into the next one, and a sample that
+    // arrived while a send was pending is coalesced instead of queued behind
+    // an unbounded backlog.
+    private int _hoverPointerSession;
+    private bool _hoverPointerInFlight;
+    private string? _hoverPointerPendingRegion;
+    private int _hoverPointerPendingSeq;
 
     public MainWindow()
     {
@@ -2688,6 +2697,10 @@ public partial class MainWindow : Window
         if (dockRect.Right <= dockRect.Left || dockRect.Bottom <= dockRect.Top) return;
         _hoverDockRect = dockRect;
         _hoverDockRectValid = true;
+        // A new session invalidates every script still in flight from the
+        // previous one before the first sample is taken.
+        _hoverPointerSession++;
+        _hoverPointerRegion = string.Empty;
         var timer = new DispatcherTimer(DispatcherPriority.Normal)
         {
             Interval = TimeSpan.FromMilliseconds(HoverPointerPollMs)
@@ -2706,6 +2719,11 @@ public partial class MainWindow : Window
         _hoverPointerTimer = null;
         _hoverDockRectValid = false;
         _hoverPointerRegion = string.Empty;
+        _hoverPointerPendingRegion = null;
+        _hoverPointerPendingSeq = 0;
+        // Invalidate in-flight and queued work for the session that is ending.
+        _hoverPointerSession++;
+        _hoverPointerInFlight = false;
     }
 
     private void OnHoverPointerTick()
@@ -2727,12 +2745,68 @@ public partial class MainWindow : Window
             x, y,
             _hoverDockRect.Left, _hoverDockRect.Top, _hoverDockRect.Right, _hoverDockRect.Bottom,
             popupRect.Left, popupRect.Top, popupRect.Right, popupRect.Bottom));
+        // An identical region is already the reported one: repeating it would
+        // only add messages for the UI to ignore.
         if (string.Equals(region, _hoverPointerRegion, StringComparison.Ordinal)) return;
         _hoverPointerRegion = region;
         // Each sample gets a new number, so a region that was queued before the
         // popup closed can never arm the next session.
         var seq = ++_hoverPointerSeq;
-        _ = ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hoverPointerRegion('{region}', {seq});");
+        if (_hoverPointerInFlight)
+        {
+            // Single flight: the newest sample wins and the intermediate ones
+            // are dropped, which keeps the message stream bounded without
+            // slowing the poll.
+            _hoverPointerPendingRegion = region;
+            _hoverPointerPendingSeq = seq;
+            return;
+        }
+        SendHoverPointerRegion(region, seq);
+    }
+
+    private void SendHoverPointerRegion(string region, int seq)
+    {
+        _hoverPointerInFlight = true;
+        var session = _hoverPointerSession;
+        _ = SendHoverPointerRegionAsync(region, seq, session);
+    }
+
+    private async Task SendHoverPointerRegionAsync(string region, int seq, int session)
+    {
+        await SendHoverPointerScriptAsync(region, seq);
+        // The session ended (or was replaced) while this was in flight: the
+        // continuation must not touch the next session's queue or its flag.
+        if (session != _hoverPointerSession) return;
+        _hoverPointerInFlight = false;
+        // Drain the coalesced newest sample, if one arrived meanwhile.
+        while (_hoverPointerPendingRegion is not null)
+        {
+            var pendingRegion = _hoverPointerPendingRegion;
+            var pendingSeq = _hoverPointerPendingSeq;
+            _hoverPointerPendingRegion = null;
+            _hoverPointerPendingSeq = 0;
+            _hoverPointerInFlight = true;
+            await SendHoverPointerScriptAsync(pendingRegion, pendingSeq);
+            if (session != _hoverPointerSession) return;
+            _hoverPointerInFlight = false;
+        }
+    }
+
+    private async Task SendHoverPointerScriptAsync(string region, int seq)
+    {
+        try
+        {
+            await ExecuteScriptAsync(
+                $"window.ShavinHost && window.ShavinHost.hoverPointerRegion('{region}', {seq});")
+                .ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            // A torn-down webview, a lost surface or a dispatcher that is
+            // already shutting down is a genuine failure of this message; the
+            // UI keeps its layout crossing budget and the session stays live.
+            AppLog.Info($"Hover pointer region send failed. Region={region}; Seq={seq}; {ex.Message}");
+        }
     }
 
     // Windows can leave a window minimized when a second launch, a tray entry
