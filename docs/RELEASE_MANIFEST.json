@@ -1,8 +1,8 @@
 {
   "product": "Shavin Calendar",
-  "version": "4.0.0-preview.1",
+  "version": "4.12.0-preview.1",
   "status": "developer-preview-unsigned",
-  "releaseLabel": "4.0.0-preview.1",
+  "releaseLabel": "4.12.0-preview.1",
   "signed": false,
   "builtAtUtc": "2026-12-14T13:29:20.964277+00:00",
   "buildHost": {
@@ -22,7 +22,7 @@
   },
   "artifacts": {
     "setup": {
-      "name": "ShavinCalendar-4.0.0-preview.1-Setup.exe",
+      "name": "ShavinCalendar-4.12.0-preview.1-Setup.exe",
       "bytes": 57348324,
       "sha256": "65b0238335234fd7409e9500646b2ced1d7ab9aceacc2bee6ba9361f2b09be57",
       "modifiedUtc": "2026-12-13T20:57:21.890492+00:00"
@@ -34,7 +34,7 @@
       "modifiedUtc": "2026-12-13T20:57:41.340476+00:00"
     },
     "master": {
-      "name": "ShavinCalendar-4.0.0-preview.1-Master.zip",
+      "name": "ShavinCalendar-4.12.0-preview.1-Master.zip",
       "bytes": 138225770,
       "sha256": "091bacbb0d4925174463ce3cea73758450a8031f5b096f02229825b2eaf3856e",
       "modifiedUtc": "2026-12-14T13:29:20.888425+00:00"
