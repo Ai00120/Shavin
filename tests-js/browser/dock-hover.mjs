@@ -167,6 +167,9 @@ for (const ackMs of [50, 250, 750]) {
       };
     };
   });
+  // A genuine approach every iteration: the previous iteration left the real
+  // pointer on the orb, and a stationary pointer fires no new boundary event.
+  await moveAway();
   await hoverOrb();
   await page.waitForFunction(() => window.__hoverProbe.openCalls === 1);
   assert.equal(await mode(), 'dock', `ack ${ackMs}ms: the popup is not open before the host answers`);
@@ -207,9 +210,28 @@ let probe = await uninstallRequestCounter();
 assert.equal(probe.openCalls, 0, 'no request survived a rapid cycle');
 assert.equal(await page.evaluate(() => window.ShavinApp._hoverOpen.pending()), false, 'no orphan deadline');
 
+// Slow movement across the island: many small steps, still exactly one request.
+await resetSession();
+await installRequestCounter();
+await moveAway();
+const slowBox = await page.locator('#dockBtn').boundingBox();
+assert.ok(slowBox, 'the dock orb must be laid out');
+const slowY = slowBox.y + slowBox.height / 2;
+const slowStartX = slowBox.x - 40;
+await page.mouse.move(slowStartX, slowY);
+for (let step = 1; step <= 10; step += 1) {
+  await page.mouse.move(slowStartX + ((slowBox.width / 2 + 40) * step) / 10, slowY);
+  await page.waitForTimeout(35);
+}
+await page.waitForTimeout(450);
+assert.equal(await mode(), 'popup', 'slow movement across the island still opens the popup');
+probe = await uninstallRequestCounter();
+assert.equal(probe.popupRequests, 1, 'slow movement produces one popup message');
+
 // A stationary pointer over the orb opens once and then stays open.
 await resetSession();
 await installRequestCounter();
+await moveAway();
 await hoverOrb();
 await page.waitForTimeout(600);
 assert.equal(await mode(), 'popup');
@@ -219,6 +241,7 @@ await page.waitForTimeout(600);
 assert.equal(await mode(), 'popup', 'the popup stays open while the pointer rests on the orb');
 
 // Pointer type: touch has no hover, mouse and hover-capable pen do.
+await moveAway();
 await resetSession();
 await installRequestCounter();
 await page.evaluate(() => document.getElementById('dockBtn')
@@ -233,6 +256,7 @@ probe = await uninstallRequestCounter();
 assert.equal(probe.popupRequests, 1, 'touch contributed no popup message');
 
 // Keyboard activation stays immediate and never needs a simulated hover.
+await moveAway();
 await resetSession();
 await installRequestCounter();
 await page.evaluate(() => document.getElementById('dockBtn').focus());
@@ -241,7 +265,10 @@ await page.waitForTimeout(80);
 assert.equal(await mode(), 'popup', 'Enter on the focused orb opens the popup immediately');
 probe = await uninstallRequestCounter();
 assert.equal(probe.popupRequests, 1, 'keyboard activation sends one popup message');
-assert.equal(await page.evaluate(() => window.ShavinApp._hoverOpen.state), 'open', 'the session is confirmed, not stuck opening');
+// A click is not a hover session, so the machine must stay out of "opening":
+// the guarded path is reserved for hover and a click can never be left holding it.
+assert.equal(await page.evaluate(() => window.ShavinApp._hoverOpen.state), 'idle', 'a click does not occupy the hover machine');
+assert.equal(await page.evaluate(() => window.ShavinApp._hoverOpening), false, 'a click releases the opening guard');
 
 // 20 consecutive open/close cycles: one request each, no orphaned timer.
 await resetSession();

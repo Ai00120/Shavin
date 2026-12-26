@@ -5062,8 +5062,9 @@ export class ShavinApp {
         // A leave is the fresh-approach boundary even when it also ends a
         // gesture whose pointerup a native drag swallowed. While the button is
         // still down the orb travels with the pointer, so it is not an approach.
+        // The Dragging state is released by the gesture end (afterDockGesture),
+        // never by the boundary event alone.
         endDockGesture(event);
-        this._hoverOpen.endDrag();
         if (event && (event.buttons & 1) === 1) return;
         this._hoverReopenBlocked = false;
         this._hoverOpen.leave();
