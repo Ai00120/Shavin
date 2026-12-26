@@ -1062,9 +1062,14 @@ python3 scripts/make_manifest.py --final
   matching `#` weekday header, `.settings-grid` collapses to one column below
   720px (the popup is 360–460 DIP) and `.session-editor-grid` uses
   `auto-fit minmax(96px,1fr)`. Below 560px of height `.calendar-stage` and the
-  popup scroll (`overflow-y:auto`, `.month-view{flex:none}`, popup day 30px,
-  sticky `.popup-foot`) instead of being clipped by a parent that hides its
-  overflow. The stack is `.quick-menu` 60 < `.reminder-tray` 110 <
+  popup content scroll (`overflow-y:auto`, `.month-view{flex:1 0 auto;
+  min-height:min-content}`, `.popup-content`, popup day 30px, sticky
+  `.popup-foot`) instead of being clipped by a parent that hides its overflow.
+  The responsive architecture keeps Windows DPI in the manifest, layout in
+  viewport/container queries and fluid Grid/Flexbox tracks, and user text in
+  `--font-scale`; it never multiplies those layers with `devicePixelRatio` or
+  a whole-surface scale transform. `.popup-content` owns popup scrolling so the
+  header and footer do not cover the note. The stack is `.quick-menu` 60 < `.reminder-tray` 110 <
   `.modal-backdrop` 120 < `.toast` 130: a dialog covers the interactive
   reminder card (its focus trap cannot reach it) and the toast stays readable
   but is `pointer-events:none` so it never swallows a dialog click; in the popup

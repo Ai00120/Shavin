@@ -12,6 +12,9 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
 const CSS = read('src/ShavinCalendar.App/Web/style.css');
+const HTML = read('src/ShavinCalendar.App/Web/index.html');
+const MANIFEST = read('src/ShavinCalendar.App/app.manifest');
+const MONITOR_MAP = read('src/ShavinCalendar.App/MonitorMap.cs');
 const APP = read('src/ShavinCalendar.App/Web/js/ui/app.js');
 
 function rule(selector) {
@@ -64,11 +67,13 @@ test('the settings grid collapses to one column at the popup width', () => {
   assert.match(rule('.settings-grid'), /grid-template-columns:1fr 1fr/);
 });
 
-test('a short window scrolls the month grid and the popup instead of clipping them', () => {
+test('a short window grows or scrolls the month grid and popup content instead of clipping them', () => {
   const short = media('max-height:560px');
   assert.match(short, /\.calendar-stage\{overflow-y:auto;overflow-x:hidden\}/);
-  assert.match(short, /\.month-view\{flex:none\}/);
-  assert.match(short, /\.popup\{gap:6px;padding:10px;overflow-y:auto;overflow-x:hidden\}/);
+  assert.match(short, /\.month-view\{flex:1 0 auto;min-height:min-content\}/);
+  assert.match(rule('.popup-content'), /overflow-y:auto/);
+  assert.match(rule('.popup-content'), /min-height:0/);
+  assert.match(short, /\.popup\{gap:6px;padding:10px;overflow:hidden\}/);
   assert.match(short, /\.popup \.days-grid\{flex:none\}/);
   assert.match(short, /\.popup \.quick-note textarea\{max-height:96px\}/);
   assert.match(short, /\.popup-foot\{position:sticky;bottom:0;/);
@@ -106,4 +111,32 @@ test('a dialog owns the stack and an informational toast never blocks a control'
 test('the reminder tray stays inside the window', () => {
   assert.match(rule('.reminder-tray'), /max-height:calc\(100vh - 28px\)/);
   assert.match(rule('.reminder-tray'), /overflow:auto/);
+});
+
+test('the popup has one content scroll region and no surface scale transform', () => {
+  assert.match(HTML, /<div class="popup-content">/);
+  assert.match(rule('.popup-content'), /flex:1 1 auto/);
+  assert.match(rule('.popup-content'), /overflow-y:auto/);
+  assert.match(rule('.popup'), /container-type:inline-size/);
+  assert.match(rule('.popup'), /overflow:hidden/);
+  assert.match(rule('.full'), /container-type:inline-size/);
+  assert.doesNotMatch(rule('.popup'), /transform\s*:/);
+  assert.doesNotMatch(rule('.full'), /transform\s*:/);
+  const architecture = CSS.slice(CSS.indexOf('/* ---------- Responsive architecture'));
+  assert.match(architecture, /@container \(max-width:720px\)/);
+  assert.match(rule('.full-layout'), /clamp\(/);
+  assert.match(architecture, /minmax\(/);
+  const architectureCode = architecture.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(architectureCode, /devicePixelRatio|transform\s*:\s*scale/);
+});
+
+test('the native DPI declaration and monitor awareness recognizer stay in sync', () => {
+  assert.match(MANIFEST, /<dpiAwareness[^>]*>PerMonitorV2, PerMonitor<\/dpiAwareness>/);
+  assert.match(MANIFEST, /<dpiAware[^>]*>true\/pm<\/dpiAware>/);
+  assert.match(MANIFEST, /<longPathAware[^>]*>true<\/longPathAware>/);
+  // DPI_AWARENESS_PER_MONITOR_AWARE is 2 for both V1 and V2. The V2 context
+  // handle (-4) is a different API and must not be added as enum value 4.
+  assert.match(MONITOR_MAP, /DpiAwarenessPerMonitor = 2/);
+  assert.match(MONITOR_MAP, /== DpiAwarenessPerMonitor/);
+  assert.doesNotMatch(MONITOR_MAP, /DpiAwarenessPerMonitorV2|awareness is/);
 });

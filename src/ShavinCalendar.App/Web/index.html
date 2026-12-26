@@ -82,18 +82,20 @@
         </div>
       </div>
     </section>
-    <div class="weekdays" id="popupWeekdays"></div>
-    <div class="days-grid" id="popupGrid" role="group" aria-label="روزهای ماه"></div>
-    <section class="selected-summary" id="popupSummary" aria-live="polite"></section>
-    <section class="quick-list" id="popupEvents" data-wheel-scroll aria-label="رویدادهای روز"></section>
-    <section class="quick-note">
-      <div class="note-foot">
-        <label for="popupNote">یادداشت روز انتخاب‌شده</label>
-        <span id="popupSaveState">ذخیره خودکار</span>
-        <button class="text-btn" id="popupClearNote" type="button">پاک کردن</button>
-      </div>
-      <textarea id="popupNote" rows="2" placeholder="یادداشتی برای این روز بنویسید..."></textarea>
-    </section>
+    <div class="popup-content">
+      <div class="weekdays" id="popupWeekdays"></div>
+      <div class="days-grid" id="popupGrid" role="group" aria-label="روزهای ماه"></div>
+      <section class="selected-summary" id="popupSummary" aria-live="polite"></section>
+      <section class="quick-list" id="popupEvents" data-wheel-scroll aria-label="رویدادهای روز"></section>
+      <section class="quick-note">
+        <div class="note-foot">
+          <label for="popupNote">یادداشت روز انتخاب‌شده</label>
+          <span id="popupSaveState">ذخیره خودکار</span>
+          <button class="text-btn" id="popupClearNote" type="button">پاک کردن</button>
+        </div>
+        <textarea id="popupNote" rows="2" placeholder="یادداشتی برای این روز بنویسید..."></textarea>
+      </section>
+    </div>
     <footer class="popup-foot">
       <button class="primary-btn" id="popupFull" type="button">نمای کامل</button>
       <button class="subtle-btn" id="popupCapture" type="button" title="ثبت سریع" aria-label="ثبت سریع">ثبت سریع</button>
