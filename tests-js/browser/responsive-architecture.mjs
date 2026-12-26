@@ -423,7 +423,7 @@ try {
   }
 
   assert.deepEqual(errors, [], 'the architecture suite has no browser errors');
-  console.log('responsive architecture suite OK; screenshots in /home/user/Shavin/evidence/screenshots');
+  console.log(`responsive architecture suite OK; screenshots in ${path.relative(process.cwd(), OUT)}`);
 } finally {
   await browser.close();
 }
