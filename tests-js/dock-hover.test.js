@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  createHoverOpenMachine, hoverOpenAllowed, clampHoverDelay
+  createHoverOpenMachine, hoverOpenAllowed, hoverPointerAllowed, clampHoverDelay
 } from '../src/ShavinCalendar.App/Web/js/ui/dock-hover.js';
 import {
   defaultPreferences, normalizePreferences, describePreferenceIssues,
@@ -158,6 +158,183 @@ test('hover settings are editable and applied', () => {
   assert.match(settingsJs, /hoverOpenDelayMs/);
   assert.match(appJs, /syncHoverSettings\(\)/);
   assert.match(appJs, /this\._hoverOpen\.setDelay\(this\.prefs\.hoverOpenDelayMs\)/);
+});
+
+test('the lifecycle is bounded and every state is one of the six', () => {
+  const { machine, timers } = machineWith({ delayMs: 300 });
+  const seen = new Set();
+  const observe = () => { seen.add(machine.state); assert.ok(
+    ['idle', 'pending', 'opening', 'open', 'closing', 'dragging'].includes(machine.state),
+    `unknown hover state ${machine.state}`); };
+  observe();
+  machine.enter({ enabled: true }); observe();
+  timers.runAll(); observe();
+  assert.equal(machine.state, 'opening', 'the request is sent but not yet confirmed');
+  assert.equal(machine.confirmOpened(), true); observe();
+  assert.equal(machine.state, 'open');
+  assert.equal(machine.beginClosing(), true); observe();
+  assert.equal(machine.confirmClosed(), true); observe();
+  assert.equal(machine.state, 'idle');
+  assert.equal(machine.beginDrag(), true); observe();
+  assert.equal(machine.state, 'dragging');
+  assert.equal(machine.endDrag(), true); observe();
+  assert.equal(seen.has('idle') && seen.has('pending') && seen.has('opening') &&
+    seen.has('open') && seen.has('closing') && seen.has('dragging'), true);
+});
+
+test('one hover session sends exactly one opening request', () => {
+  const { machine, timers, opened } = machineWith({ delayMs: 300 });
+  machine.enter({ enabled: true });
+  // Repeated boundary events, a slow approach and a stationary pointer all
+  // arrive as more enter calls; none may add a request.
+  machine.enter({ enabled: true });
+  machine.enter({ enabled: true });
+  assert.equal(timers.pending(), 1, 'one deadline, not one per event');
+  timers.runAll();
+  assert.equal(opened.length, 1);
+  // The machine is opening: every further enter is refused until the host
+  // confirms, so a delayed acknowledgement cannot produce a second request.
+  assert.equal(machine.enter({ enabled: true }), false);
+  assert.equal(opened.length, 1);
+  machine.confirmOpened();
+  assert.equal(machine.state, 'open');
+  assert.equal(machine.enter({ enabled: true }), false, 'an open popup is not a new hover session');
+  machine.beginClosing();
+  machine.confirmClosed();
+  assert.equal(machine.enter({ enabled: true }), true, 'a new session may arm after confirmation');
+});
+
+test('the opening guard is released by confirmation, cancellation or failure only', () => {
+  const { machine, timers, opened } = machineWith({ delayMs: 300 });
+  machine.enter({ enabled: true });
+  timers.runAll();
+  assert.equal(machine.state, 'opening');
+  // A leave while the request is in flight is not a cancellation: the host
+  // still has the request and the UI must wait for its answer.
+  assert.equal(machine.leave(), false);
+  assert.equal(machine.state, 'opening');
+  assert.equal(machine.confirmOpened(), true);
+  assert.equal(machine.state, 'open');
+  // A second confirmation is a no-op, not a new transition.
+  assert.equal(machine.confirmOpened(), false);
+  // A genuine failure returns to idle and lets a later session arm again.
+  machine.beginClosing();
+  assert.equal(machine.confirmClosed(), true);
+  machine.enter({ enabled: true });
+  timers.runAll();
+  assert.equal(machine.state, 'opening');
+  assert.equal(machine.failOpening(), true);
+  assert.equal(machine.state, 'idle');
+  assert.equal(machine.enter({ enabled: true }), true);
+  // The failed session's request was still the one request of that session,
+  // and the next session may arm again.
+  assert.equal(opened.length, 2, 'each session sent its single request exactly once');
+});
+
+test('a refused request releases the pending delay without holding the guard', () => {
+  // onOpen returns false when the gate closes between the deadline and the
+  // request (a modal opened, the mode changed). The machine must go back to
+  // idle rather than sit in opening forever.
+  const { machine, timers } = machineWith({
+    delayMs: 300,
+    onOpen: () => false
+  });
+  machine.enter({ enabled: true });
+  timers.runAll();
+  assert.equal(machine.state, 'idle');
+  assert.equal(machine.enter({ enabled: true }), true);
+});
+
+test('hover ignores touch and accepts mouse and hover-capable pen', () => {
+  assert.equal(hoverPointerAllowed('mouse'), true);
+  assert.equal(hoverPointerAllowed('pen'), true);
+  assert.equal(hoverPointerAllowed('touch'), false);
+  assert.equal(hoverPointerAllowed('MOUSE'), true, 'the engine casing is not significant');
+  assert.equal(hoverPointerAllowed(undefined), true, 'a synthetic event keeps the documented default');
+  assert.equal(hoverPointerAllowed(''), true);
+});
+
+test('the gate also honours the transition guard and the drag state', () => {
+  const base = { mode: 'dock', enabled: true, modalOpen: false };
+  assert.equal(hoverOpenAllowed({ ...base, surfaceSwitching: true }), false);
+  assert.equal(hoverOpenAllowed({ ...base, opening: true }), false);
+  assert.equal(hoverOpenAllowed({ ...base, dragging: true }), false);
+  assert.equal(hoverOpenAllowed({ ...base, surfaceSwitching: false, opening: false, dragging: false }), true);
+});
+
+test('the controller gate exposes the guard, the switch and the drag state', () => {
+  assert.match(appJs, /surfaceSwitching: this\._surfaceSwitchTarget !== null/);
+  assert.match(appJs, /opening: this\._hoverOpening/);
+  assert.match(appJs, /dragging: Boolean\(this\._activeDockDragId\) \|\| this\._dockDrag\.dragging/);
+});
+
+test('the controller sends one guarded request and releases it on host confirmation', () => {
+  assert.match(appJs, /if \(this\._hoverOpening\) return false;/);
+  assert.match(appJs, /this\._hoverOpening = true;/);
+  assert.match(appJs, /this\._hoverOpeningSession = sessionId;/);
+  assert.match(appJs, /releaseHoverOpening\(\{ confirmed = true \} = \{\}\) \{/);
+  assert.match(appJs, /this\._hoverOpen\.confirmOpened\(\);[\s\S]*?this\.releaseHoverOpening\(\{ confirmed: true \}\);/);
+  assert.match(appJs, /this\._hoverOpen\.confirmClosed\(\);[\s\S]*?this\.releaseHoverOpening\(\{ confirmed: true \}\);/);
+  // A host answer for another surface cancels the pending hover request.
+  assert.match(appJs, /else if \(this\._hoverOpening && next !== 'popup'\) \{[\s\S]*?this\.releaseHoverOpening\(\{ confirmed: false \}\);/);
+  // The failure detector releases the guard without confirming the popup.
+  assert.match(appJs, /releaseHoverOpening\(\{ confirmed: false \}\)/);
+  assert.match(appJs, /if \(!confirmed\) this\._hoverOpen\.failOpening\(\);/);
+});
+
+test('the orb arms hover only for a hover-capable pointer and tracks the drag state', () => {
+  assert.match(appJs, /if \(!hoverPointerAllowed\(event\.pointerType\)\) return;/);
+  assert.match(appJs, /this\._hoverOpen\.beginDrag\(\);/);
+  assert.match(appJs, /this\._hoverOpen\.endDrag\(\);/);
+});
+
+test('a drag cannot be mistaken for a fresh hover approach', () => {
+  const { machine, timers, opened } = machineWith({ delayMs: 300 });
+  machine.enter({ enabled: true });
+  assert.equal(machine.beginDrag(), true, 'a press during the delay owns the pointer');
+  assert.equal(timers.pending(), 0, 'the pending deadline is dropped');
+  timers.runAll();
+  assert.equal(opened.length, 0);
+  assert.equal(machine.state, 'dragging');
+  assert.equal(machine.enter({ enabled: true }), false);
+  machine.endDrag();
+  assert.equal(machine.enter({ enabled: true }), true);
+});
+
+test('twenty consecutive hover sessions each produce exactly one request', () => {
+  const { machine, timers, opened } = machineWith({ delayMs: 100 });
+  for (let cycle = 0; cycle < 20; cycle += 1) {
+    machine.enter({ enabled: true });
+    machine.enter({ enabled: true });
+    timers.runAll();
+    assert.equal(opened.length, cycle + 1, `cycle ${cycle + 1} produced ${opened.length} requests`);
+    machine.confirmOpened();
+    machine.beginClosing();
+    machine.confirmClosed();
+    assert.equal(machine.state, 'idle');
+  }
+  assert.equal(opened.length, 20);
+});
+
+test('the host tracker owns one session, coalesces samples and drops stale replies', () => {
+  assert.match(mainWindow, /private int _hoverPointerSession;/);
+  assert.match(mainWindow, /private bool _hoverPointerInFlight;/);
+  assert.match(mainWindow, /_hoverPointerSession\+\+;/);
+  // A new session invalidates in-flight work from the previous one.
+  assert.match(mainWindow, /if \(session != _hoverPointerSession\) return;/);
+  // Identical regions are not reported again.
+  assert.match(mainWindow, /if \(string\.Equals\(region, _hoverPointerRegion, StringComparison\.Ordinal\)\) return;/);
+  // One send at a time; the newest sample is coalesced instead of queued.
+  assert.match(mainWindow, /if \(_hoverPointerInFlight\)[\s\S]*?_hoverPointerPendingRegion = region;/);
+  // Stopping clears the queue and the in-flight flag.
+  assert.match(mainWindow, /_hoverPointerPendingRegion = null;[\s\S]*?_hoverPointerSession\+\+;[\s\S]*?_hoverPointerInFlight = false;/);
+  // Tracking is only started for a hover-opened popup from the dock.
+  assert.match(mainWindow, /next == "popup" && !activate &&[\s\S]*?source, "hover", StringComparison\.Ordinal\) &&[\s\S]*?previousMode == "dock"/);
+  // A non-popup mode stops the tracker, and a suppressed tick keeps the last
+  // region instead of reporting "outside".
+  assert.match(mainWindow, /if \(next != "popup"\) StopHoverPointerTracking\(\);/);
+  assert.match(mainWindow, /if \(!IsLoaded \|\| _nativeDragActive \|\| _overlayOpen \|\| _dialogOpen \|\|\r?\n\s*WindowState == WindowState\.Minimized\) return;/);
+  assert.doesNotMatch(mainWindow, /HoverPointerPollMs = \d{4,}/, 'the poll interval is not inflated to hide the problem');
 });
 
 test('the bridge forwards activate/source and the host honours activate:false', () => {

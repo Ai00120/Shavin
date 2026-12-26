@@ -484,10 +484,11 @@ body[data-dock-size="small"] .dock{--dock-w:118px;--dock-h:58px;--dock-clock:15p
 body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19px;--dock-day:14px;--dock-month:12px;--dock-badge:16px;--dock-mark:30px;--dock-gap:8px;--dock-pad:8px}
 /* A capsule fills the painted island. Depth comes from a tight outer shadow
    (inside the 4 DIP frame), a hairline and a top sheen, never from a gradient
-   or an oversized shadow; a hover only lifts the capsule and warms the ring. */
-.dock-orb{position:relative;display:flex;align-items:center;gap:var(--dock-gap);width:var(--dock-w);height:var(--dock-h);padding:0 var(--dock-pad);border-radius:calc(var(--dock-h)/2);background:linear-gradient(165deg,var(--island-sheen),transparent 60%),var(--card);box-shadow:var(--island-shadow),inset 0 0 0 var(--island-ring,1px) var(--island-line),inset 0 1px 0 var(--island-sheen);color:var(--text);text-shadow:none;text-align:start;transition:transform var(--motion-base) var(--motion-ease),box-shadow var(--motion-base) var(--motion-ease);user-select:none;-webkit-user-drag:none;touch-action:none}
-.dock-orb:hover{transform:translateY(-1px);box-shadow:var(--island-shadow-hover),inset 0 0 0 var(--island-ring,1px) var(--accent-line),inset 0 1px 0 var(--island-sheen)}
-.dock-orb:active{transform:scale(.985)}
+   or an oversized shadow. Hover warms the ring and deepens the shadow only:
+   the capsule never moves or scales, so its painted surface and the native
+   hit-test rectangle stay exactly where the pointer left them. */
+.dock-orb{position:relative;display:flex;align-items:center;gap:var(--dock-gap);width:var(--dock-w);height:var(--dock-h);padding:0 var(--dock-pad);border-radius:calc(var(--dock-h)/2);background:linear-gradient(165deg,var(--island-sheen),transparent 60%),var(--card);box-shadow:var(--island-shadow),inset 0 0 0 var(--island-ring,1px) var(--island-line),inset 0 1px 0 var(--island-sheen);color:var(--text);text-shadow:none;text-align:start;transition:box-shadow var(--motion-base) var(--motion-ease),background var(--motion-base) var(--motion-ease);user-select:none;-webkit-user-drag:none;touch-action:none}
+.dock-orb:hover,.dock-orb:active{box-shadow:var(--island-shadow-hover),inset 0 0 0 var(--island-ring,1px) var(--accent-line),inset 0 1px 0 var(--island-sheen)}
 /* The Shavin mark: one calendar page with the brand's S stroke, drawn in the
    theme accent so a user accent recolours it with the rest of the app. */
 .dock-mark{position:relative;flex:none;display:grid;place-items:center;width:var(--dock-mark);height:var(--dock-mark);border-radius:50%;background:radial-gradient(circle at 34% 28%,var(--accent-soft),transparent 72%);box-shadow:inset 0 0 0 1px var(--accent-line);color:var(--accent)}
