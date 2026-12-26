@@ -6,20 +6,20 @@
 |---|---|
 | نسخه | `4.12.0-preview.1` |
 | وضعیت | `developer-preview-unsigned` |
-| محیط ساخت | Linux x86_64 |
-| خروجی Windows | cross-compiled `win-x64` |
+| وضعیت نسخه 4.12 | فقط فراداده و شماره نسخه تغییر کرده؛ بسته اجرایی جدید ساخته نشده است |
+| خروجی Windows نسخه 4.12 | **هنوز ساخته نشده** |
 | اجرای WPF/WebView2 | **انجام نشده** |
 | اجرای Setup/Uninstall | **انجام نشده** |
 | Authenticode | **انجام نشده** |
 | Windows CI | GitHub Actions؛ build/تست خودکار روی `windows-latest` و Chromium روی `ubuntu-24.04` (run `51610324962` روی head `4bee065`، PR #75؛ nightly با dispatch: run `51608188714`، کامپایل NSIS 3.13)؛ Runtime ویندوز اجرا نشده |
 | مرز شواهد | ماتریس `BUILD-VERIFIED` … `AUTHENTICODE-VERIFIED` در `WINDOWS_VALIDATION_CHECKLIST_FA.md` بخش ۰-الف؛ اجرای واقعی همچنان `NOT RUN` |
 
-## چه چیزی ساخته شد
+## وضعیت بسته‌های 4.12
 
-- `Setup/ShavinCalendar-4.12.0-preview.1-Setup.exe` — NSIS، per-user، self-contained app.
-- `Portable/ShavinCalendar-Portable-win-x64.zip` — self-contained portable.
-- `Source/` — کامل.
-- `Tests/`، `LICENSES/`، `docs/` و `handoff/`.
+- Setup نسخه 4.12: **ساخته نشده**.
+- Portable نسخه 4.12: **ساخته نشده**.
+- خروجی‌ها و شواهد نسخه 4.0 مربوط به build قبلی‌اند و به نسخه 4.12 تعمیم داده نمی‌شوند.
+- سورس و فراداده نسخه 4.12 در این شاخه به‌روزرسانی شده‌اند.
 
 ## چه چیزی تأیید نشده
 
