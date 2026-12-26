@@ -29,7 +29,21 @@ const THEMES = {
 // The dock is one capsule in every identity, so its depth tokens are part of
 // the shared set: a theme without them falls back to the dark island and the
 // capsule no longer matches the surface it sits on.
-const ISLAND_TOKENS = ['--island-sheen', '--island-line', '--island-ring', '--island-shadow', '--island-shadow-hover'];
+const ISLAND_TOKENS = [
+  '--island-sheen', '--island-line', '--island-ring', '--island-shadow', '--island-shadow-hover',
+  '--island-mark-radius', '--island-mark-fill', '--island-mark-ring'
+];
+const DESIGN_TOKENS = [
+  '--panel-radius', '--card-radius', '--card-pad', '--card-gap', '--section-gap',
+  '--separator', '--separator-width', '--card-border', '--card-border-width', '--card-shadow', '--card-wash',
+  '--panel-wash', '--full-wash', '--dialog-wash', '--dialog-shadow',
+  '--control-radius', '--control-radius-lg', '--control-radius-sm', '--field-radius', '--field-border', '--field-shadow',
+  '--primary-fill', '--primary-border', '--primary-shadow', '--primary-shadow-hover', '--primary-shadow-active',
+  '--secondary-fill', '--secondary-border', '--control-shadow', '--control-shadow-hover',
+  '--selection-fill', '--selection-text', '--selection-border', '--selection-ring',
+  '--day-radius', '--day-radius-lg', '--day-number-radius', '--day-hover-shadow', '--day-selection-fill', '--day-today-shadow',
+  '--body-weight', '--label-weight', '--heading-weight', '--display-weight', '--heading-tracking', '--label-tracking'
+];
 
 // Every colour a surface can paint.  A theme that forgets one of these falls
 // back to the dark palette, which is exactly the mixed-theme render the
@@ -85,15 +99,13 @@ test('every theme redeclares the whole surface token set', () => {
     const missing = SHARED_TOKENS.filter((tokenName) => !declared.has(tokenName));
     assert.deepEqual(missing, [], `the ${name} theme must redeclare every surface token`);
   }
-  // The geometry/typography layer belongs to :root and is inherited, so the
-  // light and high-contrast blocks stay colour-only.
   for (const name of Object.keys(themeBlocks)) {
     const declared = new Set([...themeBlocks[name].body.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]));
-    const missing = ISLAND_TOKENS.filter((tokenName) => !declared.has(tokenName));
-    assert.deepEqual(missing, [], `the ${name} theme must declare the dock island depth tokens`);
+    const missing = [...ISLAND_TOKENS, ...DESIGN_TOKENS].filter((tokenName) => !declared.has(tokenName));
+    assert.deepEqual(missing, [], `the ${name} theme must declare its own design and island tokens`);
   }
-  // The geometry/typography layer belongs to :root and is inherited, so no
-  // theme block restates either scale.
+  // The user-controlled type/dock scales stay shared; role weights and
+  // tracking, in contrast, belong to each identity.
   for (const name of Object.keys(themeBlocks).filter((theme) => theme !== 'dark')) {
     assert.equal(/--fs-/.test(themeBlocks[name].body), false, `${name} must not redeclare the type scale`);
     assert.equal(/--dock-/.test(themeBlocks[name].body), false, `${name} must not redeclare the dock scale`);
@@ -146,10 +158,10 @@ test('components paint from tokens, not from literal colours', () => {
     blockSpan(CSS, 'body.web[data-theme="nordic"]{')
   ];
   const themed = Object.values(themeBlocks).map((block) => [block.start, block.end]);
-  // The theme picker previews each identity with that identity's own literals,
-  // so these rules are palette declarations, not component colours.
-  const pickerPreview = [...CSS.matchAll(/^\.theme-option\[data-theme-choice="[a-z-]+"\]\{[^}]*\}/gm)]
-    .map((match) => [match.index, match.index + match[0].length]);
+  // Previews share those theme blocks: no second palette or literal component
+  // colours are allowed in the picker.
+  assert.doesNotMatch(CSS, /--pv-|\.theme-option\[data-theme-choice="[a-z-]+"\]\{[^}]*#[0-9a-f]/,
+    'the preview must not duplicate theme colours');
   // The only literal fallback is a label colour when no accent owns the
   // surface; it is masked with the same length so the line numbers still match.
   const allowed = 'var(--on-accent,#fff)';
@@ -158,7 +170,6 @@ test('components paint from tokens, not from literal colours', () => {
   for (const match of masked.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) {
     const index = match.index;
     if (themed.some(([start, end]) => index >= start && index <= end)) continue;
-    if (pickerPreview.some(([start, end]) => index >= start && index <= end)) continue;
     if (ambient.some((block) => index >= block.start - 20 && index <= block.end + 20)) continue;
     const line = masked.slice(0, index).split('\n').length;
     offenders.push(`line ${line}: ${match[0]}`);
@@ -179,15 +190,22 @@ test('the browser-build ambient fallback follows each theme background', () => {
     'high contrast paints a solid black page instead of an ambient gradient');
 });
 
-test('the floating surfaces share one corner radius and the full surface fills its window', () => {
+test('the floating surfaces share a theme-owned corner and the full surface fills its window', () => {
   const radius = (selector) => {
     const rule = CSS.slice(CSS.indexOf(`${selector}{`) + selector.length + 1);
     const match = rule.slice(0, rule.indexOf('}')).match(/border-radius:([^;]+)/);
     assert.ok(match, `${selector} must declare a corner radius`);
     return match[1].trim();
   };
-  assert.equal(radius('.popup'), radius('.modal-card'), 'the popup and a dialog share one corner radius');
-  assert.equal(radius('.popup'), '24px', 'the floating corner radius is the shipped 24px');
+  assert.equal(radius('.popup'), radius('.modal-card'), 'the popup and a dialog share the same semantic radius');
+  assert.equal(radius('.popup'), 'var(--panel-radius)', 'the floating radius is theme-owned');
+  assert.equal(token('dark', '--panel-radius'), '24px', 'Ember Dusk preserves the original 24px floating corner');
+  assert.equal(new Set(Object.keys(themeBlocks).map((theme) => token(theme, '--card-radius'))).size, 6,
+    'all six themes have distinct card geometry');
+  assert.equal(new Set(Object.keys(themeBlocks).map((theme) => token(theme, '--card-pad'))).size, 6,
+    'all six themes have distinct card density');
+  assert.equal(new Set(Object.keys(themeBlocks).map((theme) => token(theme, '--day-number-radius'))).size, 6,
+    'calendar markers have six distinct corner treatments');
   assert.equal(radius('.full'), '0', 'the full surface is square because it fills the window');
 });
 
@@ -248,13 +266,14 @@ test('the dock is the approved horizontal capsule inside its native frame', () =
 test('the redesign keeps its visual evidence tooling', () => {
   // The screenshots and the browser suite are the acceptance evidence for the
   // redesign; removing a surface from either would silently drop the check.
-  for (const surface of ['dock', 'popup', 'popup-states', 'full-month', 'settings', 'settings-appearance']) {
+  for (const surface of ['dock', 'popup', 'popup-states', 'full-month', 'settings', 'settings-appearance', 'settings-themes']) {
     assert.ok(SCREENSHOTS.includes(`name('${surface}')`), `scripts/ui-screenshots.mjs must capture the ${surface} surface`);
   }
-  for (const theme of ['dark', 'light', 'high-contrast']) {
+  for (const theme of ['dark', 'light', 'high-contrast', 'obsidian', 'midnight', 'nordic']) {
     assert.ok(SCREENSHOTS.includes(`'${theme}'`), `scripts/ui-screenshots.mjs must cover the ${theme} theme by default`);
   }
   assert.match(SCREENSHOTS, /--locales/, 'the screenshot tool must cover both locales');
+  assert.match(SCREENSHOTS, /--core-only/, 'the focused screenshot matrix must be reproducible without historical extras');
   for (const locale of ["'fa'", "'en'"]) {
     assert.ok(SCREENSHOTS.includes(locale), `scripts/ui-screenshots.mjs must declare the ${locale} locale`);
   }
