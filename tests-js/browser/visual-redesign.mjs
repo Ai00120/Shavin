@@ -628,7 +628,7 @@ async function checkSettings(page, label) {
       const kind = row.querySelector('.profile-kind')?.textContent?.trim();
       return Boolean(name && kind && name === kind);
     }).length;
-    const actionHeights = [...card.querySelectorAll('.modal-actions button')].map((btn) => btn.getBoundingClientRect().height);
+    const actionHeights = [...document.querySelectorAll('.modal-backdrop .modal-actions button')].map((btn) => btn.getBoundingClientRect().height);
     return {
       controlHeightSpread: heights.length ? Math.max(...heights) - Math.min(...heights) : 0,
       actionHeightSpread: actionHeights.length > 1 ? Math.max(...actionHeights) - Math.min(...actionHeights) : 0,
