@@ -1,50 +1,23 @@
 {
   "product": "Shavin Calendar",
-  "version": "4.0.0-preview.1",
+  "version": "4.12.0-preview.1",
   "status": "developer-preview-unsigned",
-  "releaseLabel": "4.0.0-preview.1",
+  "releaseLabel": "4.12.0-preview.1",
   "signed": false,
-  "builtAtUtc": "2026-12-14T13:29:20.964277+00:00",
-  "buildHost": {
-    "os": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
-    "machine": "x86_64",
-    "dotnetSdk": null,
-    "node": "v24.22.3",
-    "crossCompiled": true,
-    "windowsRuntimeExecuted": false,
-    "windowsInstallerExecuted": false
-  },
+  "builtAtUtc": null,
+  "buildHost": null,
   "prerequisites": {
     "os": "Windows 10 1809+ / Windows 11 x64",
     "webView2": "Microsoft Edge WebView2 Evergreen Runtime",
     "dotnetSdkRequiredOnTarget": false,
     "administratorRequired": false
   },
-  "artifacts": {
-    "setup": {
-      "name": "ShavinCalendar-4.0.0-preview.1-Setup.exe",
-      "bytes": 57348324,
-      "sha256": "65b0238335234fd7409e9500646b2ced1d7ab9aceacc2bee6ba9361f2b09be57",
-      "modifiedUtc": "2026-12-13T20:57:21.890492+00:00"
-    },
-    "portable": {
-      "name": "ShavinCalendar-Portable-win-x64.zip",
-      "bytes": 75877584,
-      "sha256": "4bad903581d86be2013c077bddd92f5b26d5622337fafde1fcb922b56bc0cf5b",
-      "modifiedUtc": "2026-12-13T20:57:41.340476+00:00"
-    },
-    "master": {
-      "name": "ShavinCalendar-4.0.0-preview.1-Master.zip",
-      "bytes": 138225770,
-      "sha256": "091bacbb0d4925174463ce3cea73758450a8031f5b096f02229825b2eaf3856e",
-      "modifiedUtc": "2026-12-14T13:29:20.888425+00:00"
-    }
-  },
+  "artifacts": {},
   "testSummary": {
-    "source": "CI on the built commit (GitHub Actions run and docs/evidence/suites.json); per-suite counts are not embedded here",
+    "source": "No 4.12.0-preview.1 release build has been produced by this metadata-only version update; run CI and the release packaging workflow for fresh evidence.",
     "windowsRuntime": "not executed in this environment",
-    "windowsInstaller": "not executed in this environment",
-    "note": "This manifest is generated from artifacts and cannot attest a test run; read the CI run for the same commit instead of this file."
+    "windowsInstaller": "not executed",
+    "note": "This manifest intentionally declares no release artifacts. Do not infer that the previous 4.0.0-preview.1 binaries are 4.12.0-preview.1."
   },
   "documents": [
     "AI_AUDIT_AND_IMPROVEMENT_BRIEF_FA.md",

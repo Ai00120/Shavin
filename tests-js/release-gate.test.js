@@ -297,7 +297,11 @@ test('the CLI reports the real checkout as developer preview', () => {
   assert.equal(report.windowsEvidence.invalid.length, 0);
   assert.equal(report.schemaVersion, 4);
   assert.equal(report.consistency.every((check) => check.ok), true, JSON.stringify(report.consistency));
-  assert.equal(report.artifacts.length, 3);
+  // This PR updates version metadata only; it does not produce 4.12 binaries.
+  // The manifest must not advertise stale 4.0 artifacts as 4.12 outputs.
+  const manifest = JSON.parse(readFileSync(path.join(ROOT, 'docs', 'RELEASE_MANIFEST.json'), 'utf8'));
+  assert.deepEqual(manifest.artifacts, {});
+  assert.equal(report.artifacts.length, 0);
   assert.ok(report.holidayDatasets.length >= 1);
 });
 

@@ -1,4 +1,4 @@
-# دروازه‌های انتشار، بسته شواهد و وضعیت Preview/RC/Stable — Shavin Calendar 4.0 (P8-08)
+# دروازه‌های انتشار، بسته شواهد و وضعیت Preview/RC/Stable — Shavin Calendar 4.12 (P8-08)
 
 > **وضعیت این snapshot:** `developer-preview-unsigned`
 > **Stable: BLOCKED**

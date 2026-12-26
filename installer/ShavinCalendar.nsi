@@ -1,4 +1,4 @@
-; Shavin Calendar 4.0 — per-user installer with a staged, transactional swap.
+; Shavin Calendar 4.12 — per-user installer with a staged, transactional swap.
 ; Contract and Windows scenario matrix: docs/INSTALLER_LIFECYCLE_FA.md.
 ;
 ;  * The new version is extracted to "<InstallDir>.__stage", verified, then
@@ -25,7 +25,7 @@ ManifestDPIAware true
 !include "x64.nsh"
 
 !define APP_NAME "Shavin Calendar"
-!define APP_VERSION "4.0.0-preview.1"
+!define APP_VERSION "4.12.0-preview.1"
 !define APP_EXE "ShavinCalendar.exe"
 !define APP_PUBLISHER "Shavin Calendar"
 !define APP_REG "Software\ShavinCalendar"
@@ -46,7 +46,7 @@ ManifestDPIAware true
   !define PAYLOAD_DIR "..\artifacts\publish\win-x64"
 !endif
 !ifndef SETUP_OUTFILE
-  !define SETUP_OUTFILE "..\artifacts\installer\ShavinCalendar-4.0.0-preview.1-Setup.exe"
+  !define SETUP_OUTFILE "..\artifacts\installer\ShavinCalendar-4.12.0-preview.1-Setup.exe"
 !endif
 
 Name "${APP_NAME} ${APP_VERSION}"
@@ -57,7 +57,7 @@ BrandingText "${APP_NAME} ${APP_VERSION} — unsigned preview"
 ShowInstDetails show
 ShowUninstDetails show
 
-VIProductVersion "4.0.0.0"
+VIProductVersion "4.12.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "CompanyName" "${APP_PUBLISHER}"
