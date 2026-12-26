@@ -10,6 +10,16 @@
 export const THEME_IDS = Object.freeze([
   'dark', 'light', 'high-contrast', 'obsidian', 'midnight', 'nordic'
 ]);
+// The picker uses this same ordered ID list and these existing localized names;
+// a preview never introduces a second preference ID or a second palette.
+export const THEME_LABEL_KEYS = Object.freeze({
+  dark: 'themeEmberDusk',
+  light: 'themeWarmPaper',
+  'high-contrast': 'themeHighContrast',
+  obsidian: 'themeObsidian',
+  midnight: 'themeMidnight',
+  nordic: 'themeNordic'
+});
 // The themes whose surfaces are painted on a light page background.  The
 // accent floor, the derived accent alphas and the native colour scheme all
 // branch on this, so a new light identity is one entry here.

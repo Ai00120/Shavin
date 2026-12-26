@@ -109,11 +109,14 @@ test('today is a filled marker, selected is a ring, and both keep both', () => {
 
   const selected = rule('.day.selected');
   assert.match(selected, /outline:2px solid var\(--accent\)/, 'the selected day is a 2px accent ring');
+  assert.match(selected, /background-color:var\(--day-selection-fill\)/, 'selected days use the identity-owned fill');
   assert.doesNotMatch(selected, /box-shadow/, 'the ring is not a second wash');
 
   // The week and day headers speak the same language.
   assert.match(rule('.week-head .col-head.selected,.day-head .col-head.selected'), /outline:2px solid var\(--accent\)/);
-  assert.match(rule('.col-head .dnum'), /border-radius:999px/, 'the header number is the same marker shape');
+  assert.match(rule('.col-head .dnum'), /border-radius:var\(--day-number-radius\)/, 'the header uses the same theme-owned marker shape as the month');
+  assert.equal(declarations(':root{')['day-number-radius'], '999px', 'Ember Dusk preserves the original pill marker');
+  assert.match(rule('.day .num'), /border-radius:var\(--day-number-radius\)/, 'the month and header share the marker token');
   assert.match(rule('.week-head .col-head.today .dnum,.day-head .col-head.today .dnum'), /background:var\(--accent\)/);
   assert.match(VIEWS, /iso === state\.selectedISO \? ' selected' : ''/, 'renderWeek marks the selected header');
   assert.match(VIEWS, /class: `col-head selected/, 'renderDay marks its header as selected');

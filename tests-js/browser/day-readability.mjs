@@ -208,7 +208,8 @@ function sameColor(first, second) {
   const a = parseColor(first);
   const b = parseColor(second);
   if (!a || !b) return false;
-  return Math.abs(a.r - b.r) < 1 && Math.abs(a.g - b.g) < 1 && Math.abs(a.b - b.b) < 1;
+  return Math.abs(a.r - b.r) < 1 && Math.abs(a.g - b.g) < 1 && Math.abs(a.b - b.b) < 1
+    && Math.abs(a.a - b.a) < 0.01;
 }
 
 async function shot(page, name, selector) {
@@ -287,6 +288,9 @@ function checkStates(label, view, days, direction = 'rtl') {
   const markerContrast = days.todayNum ? contrastRatio(days.todayNum.color, todayFill) : 0;
   if (markerContrast >= A11Y_TEXT_CONTRAST_MIN) pass(`${label}: the today number keeps ${markerContrast.toFixed(2)}:1 on the marker`);
   else fail(`${label}: the today number is ${markerContrast.toFixed(2)}:1 on the marker`);
+  // A selected day can use a translucent accent wash.  It is not the solid
+  // accent fill: compare alpha too, otherwise light selection looks identical
+  // to the opaque today marker in this assertion.
   if (days.todayCell && !sameColor(days.todayCell.backgroundColor, days.accent)) pass(`${label}: today fills the marker, not the whole cell`);
   else fail(`${label}: today's cell background is the accent fill`);
 

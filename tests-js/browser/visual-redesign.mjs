@@ -5,7 +5,7 @@
 // produces and measures what a person would see: the dock island proportions,
 // the popup and full month grids, the settings dialog, and the theme the
 // surfaces actually paint.  It runs in Persian (RTL) and English (LTR) across
-// the dark, light and high-contrast themes.
+// all six existing identities.
 //
 // Chromium is not Windows runtime evidence: WPF/WebView2 window states, system
 // DPI, snapping and native chrome remain NOT RUN (docs/WINDOWS_VALIDATION_CHECKLIST_FA.md).
@@ -21,7 +21,7 @@ const LOCALES = [
   { id: 'fa', browserLocale: 'fa-IR' },
   { id: 'en', browserLocale: 'en-US' }
 ];
-const THEMES = ['dark', 'light', 'high-contrast'];
+const THEMES = ['dark', 'light', 'high-contrast', 'obsidian', 'midnight', 'nordic'];
 const DOCK_SIZES = ['small', 'medium', 'large'];
 const POPUP_BOX = { width: 400, height: 650 };
 const FULL_BOX = { width: 1366, height: 768 };
@@ -568,13 +568,14 @@ async function checkThemes(page, label) {
   // A hard-coded colour would paint the same pixels in every theme; the
   // redesign's whole point is that every surface follows its token block.
   for (const surface of ['popup', 'day', 'panel', 'fieldPainted']) {
-    expect(snapshots.dark[surface] !== snapshots.light[surface],
-      `${label}: ${surface} changes with the theme instead of a literal colour`);
-    expect(snapshots.light[surface] !== snapshots['high-contrast'][surface],
-      `${label}: ${surface} has its own high-contrast paint`);
+    expect(new Set(THEMES.map((theme) => snapshots[theme][surface])).size === THEMES.length,
+      `${label}: ${surface} paints six distinct theme surfaces instead of a literal colour`);
   }
   expect(snapshots.dark.colorScheme.includes('dark'), `${label}: dark declares a dark colour scheme`);
   expect(snapshots.light.colorScheme.includes('light'), `${label}: light declares a light colour scheme`);
+  expect(snapshots.nordic.colorScheme.includes('light'), `${label}: Nordic declares a light colour scheme`);
+  expect(snapshots.obsidian.colorScheme.includes('dark'), `${label}: Obsidian declares a dark colour scheme`);
+  expect(snapshots.midnight.colorScheme.includes('dark'), `${label}: Midnight declares a dark colour scheme`);
   await setTheme(page, 'dark');
 }
 

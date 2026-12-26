@@ -159,9 +159,12 @@ test('reduced motion is honoured by the OS query and the stored preference', () 
   assert.match(CSS, /transform:none!important/);
 });
 
-test('Windows forced-colors keeps a visible focus ring', () => {
+test('Windows forced-colors keeps a visible focus ring and radio state', () => {
   assert.match(CSS, /@media \(forced-colors:active\)/);
-  assert.match(CSS, /outline:3px solid Highlight/);
+  assert.match(CSS, /:focus-visible\{outline:3px solid Highlight!important;outline-offset:2px!important;box-shadow:none!important\}/);
+  assert.match(CSS, /input\[type="checkbox"\]:focus-visible,input\[type="radio"\]:focus-visible\{outline:2px solid Highlight!important/);
+  assert.match(CSS, /input\[type="radio"\]:checked\{background-color:Highlight;border-color:HighlightText\}/);
+  assert.match(CSS, /input\[type="radio"\]:checked::after\{background-color:HighlightText\}/);
 });
 
 test('the static markup has no grid role without grid children', () => {

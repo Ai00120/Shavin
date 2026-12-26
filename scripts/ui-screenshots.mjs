@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Captures the visual identity of every theme and locale for docs/screenshots/ui-polish.
+// --core-only writes the focused matrix to ui-polish/theme-identities/.
 //
 // Starts its own static server, boots the app with the mock host used by the
 // browser suites, seeds a small document and screenshots the dock edge island,
 // the popup (today and a selected day), the full month and the settings dialog
-// in the dark, light and high-contrast themes, in Persian RTL and English LTR.
+// in all six identities, in Persian RTL and English LTR.
 //
 // Usage:
-//   node scripts/ui-screenshots.mjs [--out <dir>] [--themes dark,light,high-contrast] [--locales fa,en]
+//   node scripts/ui-screenshots.mjs [--out <dir>] [--themes dark,light,high-contrast,obsidian,midnight,nordic] [--locales fa,en] [--core-only]
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -20,17 +21,24 @@ const WEB_ROOT = path.join(ROOT, 'src', 'ShavinCalendar.App', 'Web');
 const HOST = '127.0.0.1';
 const PORT = 8098;
 const BASE = `http://${HOST}:${PORT}/index.html`;
+// Freeze both the seeded records and the painted clock so a later regeneration
+// changes only when the UI changes, not when a minute or day passes.
+const REFERENCE_NOW = new Date('2026-12-26T16:15:00Z');
 
 const outIndex = process.argv.indexOf('--out');
-const OUT = path.resolve(outIndex > 0 ? process.argv[outIndex + 1] : path.join(ROOT, 'docs', 'screenshots', 'ui-polish'));
+// The historical edge/size captures remain in the default reference set; the
+// focused identity matrix lives in its own subdirectory without overwriting it.
+const CORE_ONLY = process.argv.includes('--core-only');
+const OUT = path.resolve(outIndex > 0 ? process.argv[outIndex + 1] : path.join(
+  ROOT, 'docs', 'screenshots', 'ui-polish', ...(CORE_ONLY ? ['theme-identities'] : [])
+));
 fs.mkdirSync(OUT, { recursive: true });
 const themeIndex = process.argv.indexOf('--themes');
-// All three shipped themes: the redesign owns two warm palettes and high
-// contrast owns the system one, so a regeneration keeps every reference frame.
-const THEMES = themeIndex > 0 ? process.argv[themeIndex + 1].split(',') : ['dark', 'light', 'high-contrast'];
+// The six existing preference IDs are the reference matrix; the optional flag
+// is only for targeted regeneration, never for dropping a default identity.
+const THEMES = themeIndex > 0 ? process.argv[themeIndex + 1].split(',') : ['dark', 'light', 'high-contrast', 'obsidian', 'midnight', 'nordic'];
 const localeIndex = process.argv.indexOf('--locales');
 const LOCALES = localeIndex > 0 ? process.argv[localeIndex + 1].split(',') : ['fa', 'en'];
-
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -59,11 +67,11 @@ const server = http.createServer((request, response) => {
 });
 await new Promise((resolve) => server.listen(PORT, HOST, resolve));
 
-const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-const today = iso(new Date());
+const iso = (date) => date.toISOString().slice(0, 10);
+const today = iso(REFERENCE_NOW);
 const shift = (days) => {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
+  const date = new Date(REFERENCE_NOW);
+  date.setUTCDate(date.getUTCDate() + days);
   return iso(date);
 };
 
@@ -91,7 +99,7 @@ function seedDocument() {
   data.tasks = [
     { id: 'task-plan', title: 'نوشتن برنامهٔ هفته', status: 'in_progress', dueDate: today, dueTime: '11:00', priority: 'high', category: 'work', estimateMinutes: 30, nextAction: 'سه اولویت اصلی را بنویس' },
     { id: 'task-invoice', title: 'بررسی فاکتورها', status: 'todo', dueDate: today, priority: 'normal', category: 'work' },
-    { id: 'task-call', title: 'تماس با دفتر', status: 'done', dueDate: shift(-1), category: 'personal', completedAt: new Date().toISOString() }
+    { id: 'task-call', title: 'تماس با دفتر', status: 'done', dueDate: shift(-1), category: 'personal', completedAt: REFERENCE_NOW.toISOString() }
   ];
   return data;
 }
@@ -136,6 +144,7 @@ await context.addInitScript((initial) => {
 }, seedDocument());
 
 const page = await context.newPage();
+await page.clock.setFixedTime(REFERENCE_NOW);
 await page.goto(BASE, { waitUntil: 'networkidle' });
 await page.waitForFunction(() => window.ShavinApp && window.ShavinBridge?.isReady);
 // The native windows are transparent; the browser build paints the ambient
@@ -144,6 +153,7 @@ await page.evaluate(() => document.body.classList.add('web'));
 
 async function setTheme(theme) {
   await page.evaluate((value) => window.ShavinApp.updatePrefs({ theme: value }), theme);
+  await page.waitForFunction(() => !document.documentElement.classList.contains('theme-switching'));
   await page.waitForTimeout(250);
 }
 
@@ -175,6 +185,8 @@ async function shot(name, options = {}) {
 async function capture(theme, locale) {
   await setTheme(theme);
   await setLocale(locale);
+  await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+  await page.mouse.move(0, 0);
   const name = (surface) => `${surface}-${locale}-${theme}.png`;
 
   // The medium edge island at its real native box (148x72 DIPs): a capsule
@@ -183,10 +195,10 @@ async function capture(theme, locale) {
   await setMode('dock');
   await shot(name('dock'));
 
-  // The three sizes and the keyboard focus state are captured once (dark), so
-  // the docs show the hierarchy and the capsule states without duplicating
-  // every reference in both themes.
-  if (theme === 'dark') {
+  // The three sizes and the keyboard focus state are captured once (dark/fa),
+  // so the docs show the hierarchy and capsule states without duplicating the
+  // same extra reference for every locale and identity.
+  if (!CORE_ONLY && theme === 'dark' && locale === 'fa') {
     await page.setViewportSize({ width: 126, height: 66 });
     await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSize: 'small' }));
     await page.waitForTimeout(200);
@@ -202,26 +214,28 @@ async function capture(theme, locale) {
     await page.waitForTimeout(120);
     await page.locator('#dockView').screenshot({ path: path.join(OUT, 'dock-focus-fa-dark.png') });
     await page.evaluate(() => document.getElementById('dockBtn')?.blur());
-    console.log('saved docs/screenshots/ui-polish/dock-small|large|focus-fa-dark.png');
+    console.log(`saved ${path.relative(ROOT, OUT)}/dock-small|large|focus-fa-dark.png`);
   }
 
   // The same island anchored to a screen corner, against the ambient desktop,
   // so the reference shows the edge attachment rather than a floating square.
-  await page.setViewportSize({ width: 560, height: 240 });
-  await page.evaluate(() => {
-    const view = document.getElementById('dockView');
-    view.style.inset = '0 0 auto auto';
-    view.style.width = '148px';
-    view.style.height = '72px';
-  });
-  await page.waitForTimeout(150);
-  await shot(`dock-edge-fa-${theme}.png`);
-  await page.evaluate(() => {
-    const view = document.getElementById('dockView');
-    view.style.inset = '';
-    view.style.width = '';
-    view.style.height = '';
-  });
+  if (!CORE_ONLY) {
+    await page.setViewportSize({ width: 560, height: 240 });
+    await page.evaluate(() => {
+      const view = document.getElementById('dockView');
+      view.style.inset = '0 0 auto auto';
+      view.style.width = '148px';
+      view.style.height = '72px';
+    });
+    await page.waitForTimeout(150);
+    await shot(name('dock-edge'));
+    await page.evaluate(() => {
+      const view = document.getElementById('dockView');
+      view.style.inset = '';
+      view.style.width = '';
+      view.style.height = '';
+    });
+  }
 
   await page.setViewportSize({ width: 400, height: 650 });
   await setMode('popup');
@@ -237,6 +251,13 @@ async function capture(theme, locale) {
 
   await page.setViewportSize({ width: 1180, height: 820 });
   await setMode('full');
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => {
+    const panel = document.getElementById('dayPanel');
+    const fade = panel.querySelector('.day-panel-fade');
+    const expected = panel.classList.contains('is-scrollable') && !panel.classList.contains('at-end') ? '1' : '0';
+    return getComputedStyle(fade).opacity === expected;
+  });
   await shot(name('full-month'));
 
   // The dialog is taller than a screen, so it is captured twice: the frame from
@@ -247,6 +268,8 @@ async function capture(theme, locale) {
   await page.evaluate(() => { document.querySelector('.modal-card').scrollTop = 0; });
   await page.waitForTimeout(350);
   await shot(name('settings'));
+  await page.locator('#themePicker').screenshot({ path: path.join(OUT, name('settings-themes')) });
+  console.log(`saved ${path.join(path.relative(ROOT, OUT), name('settings-themes'))}`);
   await page.evaluate(() => document.getElementById('appearanceSection').scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(350);
   await shot(name('settings-appearance'));
@@ -264,15 +287,17 @@ for (const theme of THEMES) {
   for (const locale of LOCALES) await capture(theme, locale);
 }
 
-// High contrast is a palette of its own, so the island reference is captured
-// separately instead of repeating every surface in that theme.
-await setTheme('high-contrast');
-await page.waitForTimeout(400);
-await page.setViewportSize({ width: 148, height: 72 });
-await setMode('dock');
-await page.locator('#dockBtn').screenshot({ path: path.join(OUT, 'dock-high-contrast.png') });
-console.log('saved docs/screenshots/ui-polish/dock-high-contrast.png');
+// Keep the historical standalone high-contrast dock reference when that
+// identity is in the requested matrix; --themes can still target other IDs.
+if (!CORE_ONLY && THEMES.includes('high-contrast')) {
+  await setTheme('high-contrast');
+  await page.waitForTimeout(400);
+  await page.setViewportSize({ width: 148, height: 72 });
+  await setMode('dock');
+  await page.locator('#dockBtn').screenshot({ path: path.join(OUT, 'dock-high-contrast.png') });
+  console.log(`saved ${path.join(path.relative(ROOT, OUT), 'dock-high-contrast.png')}`);
+}
 
 await browser.close();
 await new Promise((resolve) => server.close(resolve));
-console.log(`\n${fs.readdirSync(OUT).length} files in ${path.relative(ROOT, OUT)}`);
+console.log(`\n${fs.readdirSync(OUT).filter((file) => file.endsWith('.png')).length} PNG files in ${path.relative(ROOT, OUT)}`);

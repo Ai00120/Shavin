@@ -53,9 +53,11 @@
 
 تم‌های تصاویر: `dark` (Ember Dusk)، `light` (Warm Paper)، `high-contrast`
 (پالت سیستم). زبان‌ها: `fa` (RTL، ارقام فارسی) و `en` (LTR، ارقام لاتین).
-سه تم دیگر (Obsidian/Midnight/Nordic) با همان توکن‌ها در
-`tests-js/browser/appearance.mjs` و قرارداد سریع سنجیده می‌شوند و تصویر مرجع
-جدا ندارند.
+سه تم دیگر (Obsidian/Midnight/Nordic) در زمان این گزارش فقط با همان توکن‌ها در
+`tests-js/browser/appearance.mjs` و قرارداد سریع سنجیده شده بودند. ماتریس جدید
+هر شش تم و هر دو زبان اکنون در
+[`docs/screenshots/ui-polish/theme-identities/`](../screenshots/ui-polish/theme-identities/README.md)
+و گزارش [۲۰۲۶-۱۲-۲۶](visual-review-2026-12-26.md) ثبت شده است.
 
 ## نتیجه‌ی اندازه‌گیری به‌ازای هر معیار
 

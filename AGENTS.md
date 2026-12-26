@@ -150,11 +150,11 @@ python3 scripts/make_manifest.py --final
   settings control and its own reset (`data-reset-setting`).
   Guarded by `tests-js/appearance.test.js` and `tests-js/browser/appearance.mjs`;
   docs live in `docs/APPEARANCE_FA.md`.
-- The shipped palettes are two warm identities, not flat grey: dark "Ember
-  Dusk" (`--bg` `#14100f`, coral accent `#ff9e78`) and light "Warm Paper"
-  (`--bg` `#f7f1e8`, terracotta accent `#ab3f24`); high contrast keeps its
-  black/yellow palette and only gains the shared tokens so no surface falls
-  back to a warm colour. `style.css` owns one token block per theme
+- The shipped palettes include two warm identities, not flat grey: dark
+  "Ember Dusk" (`--bg` `#14100f`, coral accent `#ff9e78`) and light "Warm
+  Paper" (`--bg` `#f7f1e8`, terracotta accent `#ab3f24`); high contrast keeps
+  its black/yellow palette so no surface falls back to a warm colour. Obsidian,
+  Midnight and Nordic own their graphite, navy and cool-ivory identities. `style.css` owns one token block per theme
   (`--accent-line`, `--accent-glow`, `--today-a`/`--today-b`, `--on-accent`,
   `--on-red`, `--card`, `--field`, `--scrim`, `--gold-line`, `--red-line`, …)
   and components read tokens only, so a theme is one block rather than a sweep
@@ -165,10 +165,11 @@ python3 scripts/make_manifest.py --final
   ringed cell and the selected day is a separate outline, so both read at once.
   `scripts/contrast-audit.mjs` (`npm run audit:contrast`) composites every
   translucent surface over its `--bg` and checks 294 text/control pairs (49 per
-  theme, six themes) at 4.5:1; `scripts/ui-screenshots.mjs` writes the Dock,
-  Popup, Full month and
-  Settings reference shots in `docs/screenshots/ui-polish/`. Guarded by the
-  existing appearance and a11y tests; docs live in `docs/APPEARANCE_FA.md`.
+  theme, six themes) at 4.5:1; `node scripts/ui-screenshots.mjs --core-only`
+  writes the 84 Dock, Popup, Full month and Settings identity reference shots
+  in `docs/screenshots/ui-polish/theme-identities/`, separate from historical
+  captures. Guarded by the existing appearance and a11y tests; docs live in
+  `docs/APPEARANCE_FA.md`.
 - Theme switching is one short, paint-only transition (UI polish): `app.js`
   adds `theme-switching` to `<html>`, forces one style flush so the browser has
   a "before" colour, swaps `<body data-theme>`, then removes the class after
@@ -1156,12 +1157,13 @@ python3 scripts/make_manifest.py --final
   stay warm, high contrast stays neutral with `--accent` `#ffd400`, no component
   keeps a literal hex (the allowances are the label fallback
   `var(--on-accent,#fff)`, the six `body.web` ambient gradients and the theme
-  picker's own preview swatches), the floating surfaces share the 24px radius
-  and the full surface stays square; all six theme blocks (Ember Dusk, Warm
+  picker's own preview swatches), the floating surfaces share the same
+  theme-owned radius (24px in Ember Dusk) and the full surface stays square;
+  all six theme blocks (Ember Dusk, Warm
   Paper, Obsidian, Midnight, Nordic, high contrast) must also declare the island
   depth tokens, so no capsule falls back to the dark surface.
   `tests-js/browser/visual-redesign.mjs` is the painted layer: in Persian RTL
-  and English LTR across dark/light/high contrast it measures the dock capsule
+  and English LTR across all six themes it measures the dock capsule
   in its native box (the painted island is exactly 118×58 / 140×64 / 156×72 px
   inside the 126×66 / 148×72 / 164×80 DIP window, so the 4 DIP transparent
   frame is on all four sides, ≥1.8:1 horizontal proportions, a full pill radius
@@ -1177,16 +1179,17 @@ python3 scripts/make_manifest.py --final
   pairs that never overlap, 20px checkboxes, no sideways scroll), plus that
   today paints the theme accent and every surface actually changes between
   themes. Reference images come from `scripts/ui-screenshots.mjs`, which is
-  locale-aware (`--locales fa,en`) and theme-complete (`--themes
-  dark,light,high-contrast`, both defaults) and writes 36
-  `docs/screenshots/ui-polish/<surface>-<locale>-<theme>.png` frames for six
-  surfaces — settings is captured twice, from the top of the dialog and on the
-  appearance group, because one frame of a dialog taller than the screen reads
-  as clipping — hiding the transient toast and answering every mock-host request
-  so a "not available" notice never lands in a shot. The review of those frames
-  is `docs/evidence/visual-review-*.md` (result per criterion, the accepted
-  scroll affordances, and what stays NOT RUN) and the unit test fails without
-  it. Both layers are Chromium evidence only: the
+  locale-aware (`--locales fa,en`) and theme-complete (all six IDs by
+  default) and `--core-only` writes 84 frames to
+  `docs/screenshots/ui-polish/theme-identities/<surface>-<locale>-<theme>.png`
+  for seven surfaces — settings is captured from the top of the dialog, on the
+  appearance group and as an isolated picker, because one frame of a dialog
+  taller than the screen reads as clipping — hiding the transient toast and
+  answering every mock-host request so a "not available" notice never lands in
+  a shot. `docs/evidence/visual-review-*.md` records the historical and
+  six-theme reviews (result per criterion, accepted scroll affordances and
+  what stays NOT RUN); the unit test fails without a review. Both layers are
+  Chromium evidence only: the
   native rows live in section ۳-د of
   `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md` and in the `VISUAL-REDESIGN` status
   row, which stays `NOT RUN` until a Windows record exists. Docs live in
