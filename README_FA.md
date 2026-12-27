@@ -137,7 +137,7 @@
 | برنامه اجرا نمی‌شود | `%LOCALAPPDATA%\ShavinCalendar\ShavinCalendar.log` را ببینید. |
 | داده بارگذاری نشد | برنامه خودکار `.bak` را بارگذاری می‌کند و فایل خراب را قرنطینه می‌کند؛ پیام هشدار را جدی بگیرید. |
 | یادآور نمایش داده نمی‌شود | در تنظیمات، «یادآورها» و «نوتیفیکیشن» را فعال کنید؛ در Windows Focus Assist را بررسی کنید. |
-| فونت فارسی درست نیست | فونت Vazirmatn همراه بسته است؛ نصب دستی لازم نیست. |
+| فونت فارسی درست نیست | فونت‌های Estedad و Vazirmatn همراه بسته‌اند؛ نصب دستی لازم نیست. |
 | نصب‌کننده توسط SmartScreen مسدود شد | فایل امضا نشده است؛ برای انتشار عمومی امضا لازم است. |
 
 برای گزارش خطا، از تنظیمات → «تشخیص» فایل پشتیبانی بگیرید. این فایل محتوای تقویم را شامل نمی‌شود.
@@ -181,4 +181,4 @@ Get-FileHash .\Portable\ShavinCalendar-Portable-win-x64.zip -Algorithm SHA256
 
 ## ۱۲. مجوز
 
-کد پروژه متعلق به پروژه Shavin Calendar است. فونت Vazirmatn تحت SIL Open Font License 1.1 همراه بسته است (`Web/assets/OFL-Vazirmatn.txt`). Microsoft Edge WebView2 و بوت‌استرپ آن تابع شرایط مایکروسافت هستند. فهرست کامل در `THIRD_PARTY_NOTICES_FA.md`.
+کد پروژه متعلق به پروژه Shavin Calendar است. فونت‌های Estedad و Vazirmatn تحت SIL Open Font License 1.1 همراه بسته‌اند (`Web/assets/OFL-Estedad.txt` و `Web/assets/OFL-Vazirmatn.txt`). Microsoft Edge WebView2 و بوت‌استرپ آن تابع شرایط مایکروسافت هستند. فهرست کامل در `THIRD_PARTY_NOTICES_FA.md`.

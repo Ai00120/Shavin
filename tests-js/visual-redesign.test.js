@@ -112,21 +112,21 @@ test('every theme redeclares the whole surface token set', () => {
   }
 });
 
-test('the two shipped themes stay one warm family and high contrast stays system', () => {
-  // Ember Dusk and Warm Paper are described in docs/APPEARANCE_FA.md; these are
-  // the two identities the redesign shipped, not a grey default.
-  assert.equal(token('dark', '--bg'), '#14100f');
-  assert.equal(token('dark', '--accent'), '#ff9e78');
-  assert.equal(token('light', '--bg'), '#f7f1e8');
-  assert.equal(token('light', '--accent'), '#ab3f24');
+test('the two shipped themes stay one electric-blue glass family and high contrast stays system', () => {
+  // Night Glass and Day Glass are described in docs/APPEARANCE_FA.md; these are
+  // the two glass identities the redesign ships, not a grey default.
+  assert.equal(token('dark', '--bg'), '#0c1424');
+  assert.equal(token('dark', '--accent'), '#5c9dff');
+  assert.equal(token('light', '--bg'), '#eef3fb');
+  assert.equal(token('light', '--accent'), '#2050d8');
 
-  const warm = (value) => {
+  const cool = (value) => {
     const { r, g, b } = hexToRgb(value);
-    return r > b && r >= g;
+    return b > r && b >= g;
   };
   for (const theme of ['dark', 'light']) {
     for (const name of ['--bg', '--accent', '--accent-2']) {
-      assert.ok(warm(token(theme, name)), `the ${theme} theme keeps a warm ${name} (${token(theme, name)})`);
+      assert.ok(cool(token(theme, name)), `the ${theme} theme keeps a blue-glass ${name} (${token(theme, name)})`);
     }
   }
 

@@ -271,8 +271,8 @@ try {
   {
     const { context, page } = await openPage('dark', { mode: 'popup' });
     const theme = await tokens(page);
-    assert.equal(theme.accent, '#ff9e78');
-    assert.equal(theme.focus, '0 0 0 3px #ff9e78', 'the dark focus token is the dark accent');
+    assert.equal(theme.accent, '#5c9dff');
+    assert.equal(theme.focus, '0 0 0 3px #5c9dff', 'the dark focus token is the dark accent');
     assert.ok(alpha(theme.surfaceHover) > alpha(theme.surface), 'the dark hover is stronger than the surface');
     assert.ok(alpha(theme.surfacePressed) > alpha(theme.surfaceHover), 'the dark pressed state is stronger than hover');
 
@@ -305,8 +305,8 @@ try {
   {
     const { context, page } = await openPage('light', { mode: 'popup' });
     const theme = await tokens(page);
-    assert.equal(theme.accent, '#ab3f24');
-    assert.equal(theme.focus, '0 0 0 3px #ab3f24', 'the light focus token follows the light accent');
+    assert.equal(theme.accent, '#2050d8');
+    assert.equal(theme.focus, '0 0 0 3px #2050d8', 'the light focus token follows the light accent');
     assert.ok(alpha(theme.surfaceHover) > alpha(theme.surface), 'the light hover is stronger than the surface');
     assert.ok(alpha(theme.surfacePressed) > alpha(theme.surfaceHover), 'the light pressed state is stronger than hover');
 

@@ -2,6 +2,13 @@
 
 ---
 
+## ۰. Estedad
+
+- فایل‌ها: `Web/assets/Estedad-Regular.woff2`، `Medium`، `SemiBold`، `Bold`.
+- مجوز: SIL Open Font License 1.1.
+- متن کامل: `Web/assets/OFL-Estedad.txt`.
+- منبع: https://github.com/aminabedi68/Estedad
+
 ## ۱. Vazirmatn
 
 - فایل‌ها: `Web/assets/Vazirmatn-Regular.woff2`، `Medium`، `SemiBold`، `Bold`.

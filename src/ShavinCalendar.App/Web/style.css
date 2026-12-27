@@ -1,3 +1,10 @@
+/* Estedad (OFL 1.1) is the default UI family; Vazirmatn stays bundled as the
+   explicit "vazirmatn" choice and as the automatic fallback while the Estedad
+   woff2 files ship with the package. */
+@font-face{font-family:'Estedad';src:url('assets/Estedad-Regular.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:'Estedad';src:url('assets/Estedad-Medium.woff2') format('woff2');font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:'Estedad';src:url('assets/Estedad-SemiBold.woff2') format('woff2');font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:'Estedad';src:url('assets/Estedad-Bold.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap}
 @font-face{font-family:'Vazirmatn';src:url('assets/Vazirmatn-Regular.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:'Vazirmatn';src:url('assets/Vazirmatn-Medium.woff2') format('woff2');font-weight:500;font-style:normal;font-display:swap}
 @font-face{font-family:'Vazirmatn';src:url('assets/Vazirmatn-SemiBold.woff2') format('woff2');font-weight:600;font-style:normal;font-display:swap}
@@ -6,7 +13,7 @@
 /* Preferences belong to the page, not to an individual preview.  Keeping
    these on html lets a dark preview reset its palette without resetting the
    user's font, text size or density inside the picker. */
-html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
+html{--font:'Estedad','Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
 /* The preview selector shares each theme block; it never duplicates a palette
    or a component rule, and stays independent of the currently active theme. */
 .theme-preview[data-theme="dark"],:root{
@@ -38,43 +45,43 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   /* Palette "Ember Dusk": warm espresso ink, peach ambient light and a coral
      accent.  Every colour is a token so a theme is one block, not a sweep of
      per-component overrides. */
-  --bg:#14100f;
-  --glass:rgba(34,26,23,.78);
-  --glass-strong:rgba(42,33,29,.94);
-  --surface:rgba(255,236,224,.06);
-  --surface-hover:rgba(255,236,224,.16);
-  --surface-pressed:rgba(255,236,224,.26);
-  --scrollbar-track:rgba(255,236,224,.06);
-  --scrollbar-thumb:rgba(255,214,192,.3);
-  --scrollbar-thumb-hover:rgba(255,214,192,.5);
-  --line:rgba(255,214,192,.13);
-  --line-strong:rgba(255,214,192,.24);
-  --text:#f8efe9;
-  --muted:#c6b3a8;
-  --faint:#a9948a;
-  --accent:#ff9e78;
-  --accent-2:#ef7566;
-  --accent-soft:rgba(255,158,120,.18);
-  --accent-line:rgba(255,158,120,.42);
-  --accent-glow:rgba(255,120,80,.34);
-  --on-accent:#2a1108;
-  --today-a:rgba(255,158,120,.28);
-  --today-b:rgba(239,117,102,.14);
+  --bg:#0c1424;
+  --glass:rgba(16,28,50,.62);
+  --glass-strong:rgba(20,34,60,.88);
+  --surface:rgba(148,190,255,.07);
+  --surface-hover:rgba(148,190,255,.15);
+  --surface-pressed:rgba(148,190,255,.24);
+  --scrollbar-track:rgba(148,190,255,.08);
+  --scrollbar-thumb:rgba(148,190,255,.34);
+  --scrollbar-thumb-hover:rgba(148,190,255,.55);
+  --line:rgba(148,190,255,.14);
+  --line-strong:rgba(148,190,255,.28);
+  --text:#eef4ff;
+  --muted:#b7c7e4;
+  --faint:#9fb1d4;
+  --accent:#5c9dff;
+  --accent-2:#7fb5ff;
+  --accent-soft:rgba(59,130,246,.18);
+  --accent-line:rgba(59,130,246,.44);
+  --accent-glow:rgba(59,130,246,.36);
+  --on-accent:#061433;
+  --today-a:rgba(59,130,246,.26);
+  --today-b:rgba(59,130,246,.12);
   /* Out-of-month day text.  Separate from --faint because the cell keeps a
      surface background: these values hold 3:1 against it, so an outside day is
      de-emphasised without becoming invisible.  The weekend/holiday hues keep
      their own de-emphasised values so the meaning survives. */
-  --outside:#8f7d74;
-  --outside-faint:#8a7971;
-  --outside-red:#b96a76;
-  --outside-gold:#b39a6c;
-  --field:rgba(12,8,7,.42);
-  --card:rgba(42,33,29,.92);
-  --scrim:rgba(8,4,3,.6);
+  --outside:#8494b3;
+  --outside-faint:#7f8fb0;
+  --outside-red:#b97e8c;
+  --outside-gold:#ab9870;
+  --field:rgba(7,12,26,.52);
+  --card:rgba(28,44,76,.66);
+  --scrim:rgba(4,8,20,.6);
   /* The tick and the checked border.  A literal per theme (it mirrors
      --on-accent) so the mark never depends on a derived colour; every theme
      accent keeps at least 3:1 against it. */
-  --check:#2a1108;
+  --check:#061433;
   /* One checkbox box for every surface (settings, editors, focus, trades). */
   --check-size:20px;
   /* One control system: buttons, fields, selects and segmented controls share
@@ -82,9 +89,9 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
      45px select with a 36px button or a 28px reset beside a 34px field. */
   --control-h:36px;
   --control-h-sm:30px;
-  --control-radius:10px;
-  --control-radius-lg:12px;
-  --control-radius-sm:8px;
+  --control-radius:12px;
+  --control-radius-lg:14px;
+  --control-radius-sm:9px;
   --control-px:10px;
   --label-weight:500;
   --heading-weight:600;
@@ -113,20 +120,20 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --radius-lg:26px;
   --radius:18px;
   --radius-sm:12px;
-  --shadow:0 28px 64px rgba(6,3,2,.55),0 6px 18px rgba(6,3,2,.32),inset 0 1px 0 rgba(255,236,224,.05);
+  --shadow:0 32px 72px rgba(2,8,24,.6),0 8px 22px rgba(2,8,24,.34),inset 0 1px 0 rgba(160,200,255,.09);
   /* Dock edge island (UI-08).  The island is a surface with its own sheen,
      hairline and depth so it reads on any desktop, in both themes; the native
      window keeps a 4 DIP transparent frame for that depth. */
-  --island-sheen:rgba(255,240,230,.07);
-  --island-line:rgba(255,214,192,.2);
+  --island-sheen:rgba(160,200,255,.09);
+  --island-line:rgba(148,190,255,.28);
   --island-ring:1px;
   --island-mark-radius:50%;
   --island-mark-fill:radial-gradient(circle at 34% 28%,var(--accent-soft),transparent 72%);
   --island-mark-ring:1px;
-  --island-shadow:0 1px 3px rgba(6,3,2,.34);
-  --island-shadow-hover:0 2px 5px rgba(6,3,2,.4);
+  --island-shadow:0 1px 3px rgba(2,8,24,.4);
+  --island-shadow-hover:0 2px 6px rgba(2,8,24,.48);
   --focus:0 0 0 3px var(--accent);
-  --blur:blur(24px) saturate(150%);
+  --blur:blur(28px) saturate(165%);
   /* Motion tokens (UI-08). Short and restrained: no spring, no scale larger
      than a 2% press, and nothing longer than 180 ms on an interaction. */
   --motion-fast:110ms;
@@ -139,40 +146,40 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --panel-radius:24px;
   --card-radius:16px;
   --card-pad:13px;
-  --card-gap:4px;
-  --section-gap:18px;
+  --card-gap:5px;
+  --section-gap:20px;
   --separator:var(--line);
   --separator-width:1px;
   --card-border:var(--line);
   --card-border-width:1px;
-  --card-shadow:0 8px 18px rgba(6,3,2,.24),inset 0 1px 0 rgba(255,236,224,.07);
+  --card-shadow:0 10px 26px rgba(2,8,24,.34),inset 0 1px 0 rgba(160,200,255,.08);
   --card-wash:linear-gradient(160deg,var(--surface),transparent 62%);
   --panel-wash:linear-gradient(170deg,var(--surface),transparent 34%);
   --full-wash:radial-gradient(900px 420px at 84% -12%,var(--accent-soft),transparent 62%),linear-gradient(170deg,var(--surface),transparent 32%);
   --dialog-wash:linear-gradient(165deg,var(--surface),transparent 45%);
   --dialog-shadow:var(--shadow);
-  --field-radius:10px;
+  --field-radius:11px;
   --field-border:var(--line);
-  --field-shadow:inset 0 1px 3px rgba(6,3,2,.28);
+  --field-shadow:inset 0 1px 3px rgba(2,8,24,.3);
   --primary-fill:linear-gradient(135deg,var(--accent),var(--accent-2));
-  --primary-border:rgba(255,255,255,.22);
-  --primary-shadow:0 10px 24px var(--accent-glow),inset 0 1px 0 rgba(255,255,255,.3);
-  --primary-shadow-hover:0 14px 30px var(--accent-glow),inset 0 1px 0 rgba(255,255,255,.35);
-  --primary-shadow-active:0 6px 16px var(--accent-glow);
+  --primary-border:rgba(255,255,255,.26);
+  --primary-shadow:0 12px 30px var(--accent-glow),inset 0 1px 0 rgba(255,255,255,.3);
+  --primary-shadow-hover:0 16px 36px var(--accent-glow),inset 0 1px 0 rgba(255,255,255,.35);
+  --primary-shadow-active:0 6px 18px var(--accent-glow);
   --secondary-fill:var(--surface);
   --secondary-border:var(--line);
-  --control-shadow:0 2px 6px rgba(6,3,2,.12);
-  --control-shadow-hover:0 6px 14px rgba(6,3,2,.18);
+  --control-shadow:0 2px 8px rgba(2,8,24,.14);
+  --control-shadow-hover:0 8px 18px rgba(2,8,24,.22);
   --selection-fill:var(--accent-soft);
   --selection-text:var(--accent);
   --selection-border:var(--accent);
   --selection-ring:inset 0 0 0 1px var(--accent);
-  --day-radius:10px;
-  --day-radius-lg:12px;
+  --day-radius:12px;
+  --day-radius-lg:14px;
   --day-number-radius:999px;
-  --day-hover-shadow:0 4px 12px rgba(0,0,0,.10);
-  --day-selection-fill:var(--surface-hover);
-  --day-today-shadow:0 2px 8px var(--today-b);
+  --day-hover-shadow:0 6px 16px rgba(2,8,24,.18);
+  --day-selection-fill:var(--accent-soft);
+  --day-today-shadow:0 3px 10px var(--today-b);
   --body-weight:400;
   --display-weight:700;
   --heading-tracking:-.01em;
@@ -194,36 +201,36 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
 
 /* Warm Paper: ivory paper, precise understated borders and comfortable air. */
 .theme-preview[data-theme="light"],body[data-theme="light"]{
-  --bg:#f7f1e8;
-  --glass:rgba(255,252,247,.84);
-  --glass-strong:rgba(255,253,249,.96);
-  --surface:rgba(74,42,30,.06);
-  --surface-hover:rgba(74,42,30,.15);
-  --surface-pressed:rgba(74,42,30,.24);
-  --scrollbar-track:rgba(90,50,35,.08);
-  --scrollbar-thumb:rgba(90,50,35,.3);
-  --scrollbar-thumb-hover:rgba(90,50,35,.48);
-  --line:rgba(90,50,35,.16);
-  --line-strong:rgba(90,50,35,.24);
-  --text:#2b201b;
-  --muted:#6a554a;
-  --faint:#7d6559;
-  --accent:#ab3f24;
-  --accent-2:#8f301a;
-  --accent-soft:rgba(171,63,36,.12);
-  --accent-line:rgba(171,63,36,.32);
-  --accent-glow:rgba(171,63,36,.22);
-  --on-accent:#fff8f4;
-  --today-a:rgba(171,63,36,.2);
-  --today-b:rgba(171,63,36,.09);
-  --outside:#8a7264;
-  --outside-faint:#8b7669;
-  --outside-red:#a85450;
-  --outside-gold:#8a6a2a;
-  --field:rgba(255,255,255,.78);
-  --card:rgba(255,253,249,.9);
-  --scrim:rgba(60,35,25,.32);
-  --check:#fff8f4;
+  --bg:#eef3fb;
+  --glass:rgba(255,255,255,.62);
+  --glass-strong:rgba(255,255,255,.86);
+  --surface:rgba(38,70,140,.06);
+  --surface-hover:rgba(38,70,140,.15);
+  --surface-pressed:rgba(38,70,140,.23);
+  --scrollbar-track:rgba(48,78,150,.08);
+  --scrollbar-thumb:rgba(48,78,150,.3);
+  --scrollbar-thumb-hover:rgba(48,78,150,.48);
+  --line:rgba(48,78,150,.15);
+  --line-strong:rgba(48,78,150,.26);
+  --text:#172442;
+  --muted:#4d618c;
+  --faint:#57699a;
+  --accent:#2050d8;
+  --accent-2:#183eb2;
+  --accent-soft:rgba(37,99,235,.12);
+  --accent-line:rgba(37,99,235,.34);
+  --accent-glow:rgba(37,99,235,.24);
+  --on-accent:#ffffff;
+  --today-a:rgba(37,99,235,.16);
+  --today-b:rgba(37,99,235,.07);
+  --outside:#75819f;
+  --outside-faint:#737e9d;
+  --outside-red:#a04b52;
+  --outside-gold:#83641f;
+  --field:rgba(255,255,255,.84);
+  --card:rgba(255,255,255,.66);
+  --scrim:rgba(22,40,88,.3);
+  --check:#ffffff;
   --gold:#7a5406;
   --gold-line:rgba(122,84,6,.38);
   --gold-soft:rgba(122,84,6,.1);
@@ -240,20 +247,20 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --orange:#8a4406;
   --orange-line:rgba(138,68,6,.36);
   --orange-soft:rgba(138,68,6,.1);
-  --shadow:0 26px 60px rgba(74,42,30,.16),0 4px 14px rgba(74,42,30,.1),inset 0 1px 0 rgba(255,255,255,.65);
-  --island-sheen:rgba(255,255,255,.72);
-  --island-line:rgba(90,50,35,.22);
+  --shadow:0 30px 64px rgba(22,44,96,.16),0 6px 16px rgba(22,44,96,.1),inset 0 1px 0 rgba(255,255,255,.8);
+  --island-sheen:rgba(255,255,255,.75);
+  --island-line:rgba(48,78,150,.24);
   --island-ring:1px;
   --island-mark-radius:35%;
   --island-mark-fill:var(--accent-soft);
   --island-mark-ring:1px;
-  --island-shadow:0 1px 3px rgba(74,42,30,.14);
-  --island-shadow-hover:0 2px 5px rgba(74,42,30,.2);
+  --island-shadow:0 1px 3px rgba(22,44,96,.16);
+  --island-shadow-hover:0 2px 6px rgba(22,44,96,.22);
   --focus:0 0 0 3px var(--accent);
-  --blur:blur(22px) saturate(140%);
+  --blur:blur(26px) saturate(155%);
   --radius-lg:22px;
   --radius:14px;
-  --radius-sm:8px;
+  --radius-sm:9px;
   --panel-radius:18px;
   --card-radius:12px;
   --card-pad:15px;
@@ -263,35 +270,35 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --separator-width:1px;
   --card-border:var(--line-strong);
   --card-border-width:1px;
-  --card-shadow:0 2px 6px rgba(74,42,30,.09),inset 0 1px 0 rgba(255,255,255,.7);
+  --card-shadow:0 6px 18px rgba(22,44,96,.1),inset 0 1px 0 rgba(255,255,255,.85);
   --card-wash:none;
   --panel-wash:linear-gradient(170deg,var(--surface),transparent 25%);
   --full-wash:radial-gradient(900px 420px at 84% -12%,var(--accent-soft),transparent 65%),linear-gradient(170deg,var(--surface),transparent 28%);
   --dialog-wash:linear-gradient(160deg,var(--surface),transparent 36%);
-  --dialog-shadow:0 18px 42px rgba(74,42,30,.18),0 2px 8px rgba(74,42,30,.08);
+  --dialog-shadow:0 20px 46px rgba(22,44,96,.18),0 2px 8px rgba(22,44,96,.08);
   --control-radius:8px;
   --control-radius-lg:10px;
   --control-radius-sm:6px;
-  --field-radius:6px;
+  --field-radius:8px;
   --field-border:var(--line-strong);
-  --field-shadow:inset 0 1px 2px rgba(74,42,30,.08);
+  --field-shadow:inset 0 1px 2px rgba(22,44,96,.08);
   --primary-fill:linear-gradient(180deg,var(--accent),var(--accent-2));
   --primary-border:var(--accent-2);
-  --primary-shadow:0 2px 5px rgba(74,42,30,.16);
-  --primary-shadow-hover:0 4px 8px rgba(74,42,30,.2);
-  --primary-shadow-active:0 1px 2px rgba(74,42,30,.18);
+  --primary-shadow:0 4px 10px rgba(37,99,235,.24);
+  --primary-shadow-hover:0 6px 14px rgba(37,99,235,.3);
+  --primary-shadow-active:0 2px 5px rgba(37,99,235,.2);
   --secondary-fill:var(--field);
   --secondary-border:var(--line-strong);
-  --control-shadow:none;
-  --control-shadow-hover:0 2px 5px rgba(74,42,30,.12);
+  --control-shadow:0 1px 3px rgba(22,44,96,.1);
+  --control-shadow-hover:0 4px 10px rgba(22,44,96,.14);
   --selection-fill:var(--accent-soft);
   --selection-text:var(--accent);
   --selection-border:var(--accent);
   --selection-ring:inset 0 0 0 1px var(--accent);
-  --day-radius:7px;
-  --day-radius-lg:9px;
+  --day-radius:8px;
+  --day-radius-lg:10px;
   --day-number-radius:6px;
-  --day-hover-shadow:0 2px 6px rgba(74,42,30,.12);
+  --day-hover-shadow:0 3px 8px rgba(22,44,96,.14);
   --day-selection-fill:var(--accent-soft);
   --day-today-shadow:0 1px 2px var(--today-b);
   --label-weight:500;
@@ -305,8 +312,8 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
 /* Obsidian: neutral graphite, precise geometry and minimal elevation. */
 .theme-preview[data-theme="obsidian"],body[data-theme="obsidian"]{
   --bg:#0e1013;
-  --glass:rgba(24,27,32,.8);
-  --glass-strong:rgba(32,36,42,.95);
+  --glass:rgba(22,26,32,.66);
+  --glass-strong:rgba(30,35,44,.9);
   --surface:rgba(226,232,240,.055);
   --surface-hover:rgba(226,232,240,.14);
   --surface-pressed:rgba(226,232,240,.24);
@@ -330,8 +337,8 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --outside-faint:#7b8794;
   --outside-red:#b07a86;
   --outside-gold:#b0a07a;
-  --field:rgba(6,8,10,.45);
-  --card:rgba(32,36,42,.93);
+  --field:rgba(6,8,10,.5);
+  --card:rgba(28,33,42,.72);
   --scrim:rgba(4,6,8,.62);
   --check:#0a1119;
   --gold:#e8cf9a;
@@ -350,8 +357,8 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --orange:#f3c078;
   --orange-line:rgba(243,192,120,.42);
   --orange-soft:rgba(243,192,120,.12);
-  --shadow:0 28px 64px rgba(0,0,0,.58),0 6px 18px rgba(0,0,0,.34),inset 0 1px 0 rgba(226,232,240,.05);
-  --island-sheen:rgba(226,232,240,.06);
+  --shadow:0 30px 68px rgba(0,0,0,.6),0 8px 20px rgba(0,0,0,.32),inset 0 1px 0 rgba(226,232,240,.06);
+  --island-sheen:rgba(226,232,240,.07);
   --island-line:rgba(190,205,225,.22);
   --island-ring:1px;
   --island-mark-radius:25%;
@@ -360,7 +367,7 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --island-shadow:0 1px 3px rgba(2,4,8,.42);
   --island-shadow-hover:0 2px 5px rgba(2,4,8,.5);
   --focus:0 0 0 3px var(--accent);
-  --blur:blur(24px) saturate(140%);
+  --blur:blur(26px) saturate(150%);
   --radius-lg:16px;
   --radius:10px;
   --radius-sm:6px;
@@ -373,7 +380,7 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --separator-width:1px;
   --card-border:var(--line-strong);
   --card-border-width:1px;
-  --card-shadow:0 3px 10px rgba(0,0,0,.28),inset 0 1px 0 rgba(226,232,240,.035);
+  --card-shadow:0 6px 16px rgba(0,0,0,.3),inset 0 1px 0 rgba(226,232,240,.04);
   --card-wash:none;
   --panel-wash:none;
   --full-wash:linear-gradient(165deg,var(--surface),transparent 28%);
@@ -415,8 +422,8 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
 /* Midnight: navy layers and a controlled blue edge, with quiet luminous cues. */
 .theme-preview[data-theme="midnight"],body[data-theme="midnight"]{
   --bg:#0a1226;
-  --glass:rgba(17,27,50,.8);
-  --glass-strong:rgba(23,35,62,.95);
+  --glass:rgba(16,28,54,.66);
+  --glass-strong:rgba(22,36,66,.9);
   --surface:rgba(190,216,255,.055);
   --surface-hover:rgba(190,216,255,.14);
   --surface-pressed:rgba(190,216,255,.24);
@@ -428,20 +435,20 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --text:#eaf1fd;
   --muted:#aebbd4;
   --faint:#95a3bf;
-  --accent:#84a9dc;
-  --accent-2:#6289c0;
+  --accent:#6ea8ff;
+  --accent-2:#8cbbff;
   --accent-soft:rgba(132,169,220,.18);
-  --accent-line:rgba(132,169,220,.42);
-  --accent-glow:rgba(84,124,196,.34);
+  --accent-line:rgba(110,168,255,.44);
+  --accent-glow:rgba(96,144,240,.34);
   --on-accent:#06101f;
-  --today-a:rgba(132,169,220,.28);
-  --today-b:rgba(98,137,192,.14);
+  --today-a:rgba(110,168,255,.26);
+  --today-b:rgba(110,168,255,.13);
   --outside:#7483a0;
   --outside-faint:#71809d;
   --outside-red:#b47f94;
   --outside-gold:#b0a27c;
-  --field:rgba(4,9,20,.45);
-  --card:rgba(23,35,62,.93);
+  --field:rgba(4,9,20,.5);
+  --card:rgba(22,36,66,.72);
   --scrim:rgba(2,6,16,.64);
   --check:#06101f;
   --gold:#e9d3a0;
@@ -460,8 +467,8 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --orange:#f4c37e;
   --orange-line:rgba(244,195,126,.42);
   --orange-soft:rgba(244,195,126,.12);
-  --shadow:0 28px 64px rgba(1,4,12,.6),0 6px 18px rgba(1,4,12,.36),inset 0 1px 0 rgba(190,216,255,.05);
-  --island-sheen:rgba(190,216,255,.07);
+  --shadow:0 30px 68px rgba(1,4,14,.62),0 8px 20px rgba(1,4,14,.36),inset 0 1px 0 rgba(190,216,255,.07);
+  --island-sheen:rgba(190,216,255,.08);
   --island-line:rgba(150,185,235,.24);
   --island-ring:1px;
   --island-mark-radius:40%;
@@ -470,7 +477,7 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --island-shadow:0 1px 3px rgba(1,4,12,.46);
   --island-shadow-hover:0 2px 5px rgba(1,4,12,.54);
   --focus:0 0 0 3px var(--accent);
-  --blur:blur(24px) saturate(140%);
+  --blur:blur(28px) saturate(160%);
   --radius-lg:24px;
   --radius:16px;
   --radius-sm:10px;
@@ -483,7 +490,7 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --separator-width:1px;
   --card-border:var(--line);
   --card-border-width:1px;
-  --card-shadow:0 12px 25px rgba(1,4,12,.42),0 0 0 1px rgba(150,185,235,.05),inset 0 1px 0 rgba(190,216,255,.09);
+  --card-shadow:0 12px 26px rgba(1,4,14,.44),0 0 0 1px rgba(150,185,235,.06),inset 0 1px 0 rgba(190,216,255,.1);
   --card-wash:linear-gradient(150deg,var(--surface),transparent 70%);
   --panel-wash:linear-gradient(155deg,var(--accent-soft),transparent 42%);
   --full-wash:radial-gradient(850px 400px at 84% -12%,var(--accent-soft),transparent 62%),linear-gradient(155deg,var(--surface),transparent 40%);
@@ -497,9 +504,9 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --field-shadow:inset 0 1px 4px rgba(1,4,12,.4);
   --primary-fill:linear-gradient(120deg,var(--accent),var(--accent-2));
   --primary-border:var(--accent-line);
-  --primary-shadow:0 6px 18px var(--accent-glow),inset 0 1px 0 rgba(190,216,255,.24);
-  --primary-shadow-hover:0 9px 24px var(--accent-glow),inset 0 1px 0 rgba(190,216,255,.35);
-  --primary-shadow-active:0 3px 10px var(--accent-glow);
+  --primary-shadow:0 12px 28px var(--accent-glow),inset 0 1px 0 rgba(255,255,255,.28);
+  --primary-shadow-hover:0 16px 34px var(--accent-glow),inset 0 1px 0 rgba(255,255,255,.32);
+  --primary-shadow-active:0 6px 16px var(--accent-glow);
   --secondary-fill:var(--surface);
   --secondary-border:var(--line-strong);
   --control-shadow:0 2px 8px rgba(1,4,12,.22);
@@ -525,8 +532,8 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
 /* Nordic: cool ivory, crisp separation and breathable, quiet elevation. */
 .theme-preview[data-theme="nordic"],body[data-theme="nordic"]{
   --bg:#f3f4f1;
-  --glass:rgba(252,253,252,.86);
-  --glass-strong:rgba(255,255,255,.96);
+  --glass:rgba(255,255,255,.68);
+  --glass-strong:rgba(255,255,255,.92);
   --surface:rgba(38,62,78,.06);
   --surface-hover:rgba(38,62,78,.14);
   --surface-pressed:rgba(38,62,78,.22);
@@ -550,8 +557,8 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --outside-faint:#7b8790;
   --outside-red:#9c5f64;
   --outside-gold:#7a6634;
-  --field:rgba(255,255,255,.8);
-  --card:rgba(255,255,255,.92);
+  --field:rgba(255,255,255,.82);
+  --card:rgba(255,255,255,.7);
   --scrim:rgba(30,45,60,.32);
   --check:#ffffff;
   --gold:#6f5506;
@@ -570,8 +577,8 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --orange:#82500a;
   --orange-line:rgba(130,80,10,.36);
   --orange-soft:rgba(130,80,10,.1);
-  --shadow:0 26px 60px rgba(30,45,60,.14),0 4px 14px rgba(30,45,60,.09),inset 0 1px 0 rgba(255,255,255,.7);
-  --island-sheen:rgba(255,255,255,.78);
+  --shadow:0 28px 62px rgba(30,45,60,.15),0 6px 16px rgba(30,45,60,.1),inset 0 1px 0 rgba(255,255,255,.8);
+  --island-sheen:rgba(255,255,255,.76);
   --island-line:rgba(38,62,78,.2);
   --island-ring:1px;
   --island-mark-radius:30%;
@@ -580,7 +587,7 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --island-shadow:0 1px 3px rgba(30,45,60,.12);
   --island-shadow-hover:0 2px 5px rgba(30,45,60,.18);
   --focus:0 0 0 3px var(--accent);
-  --blur:blur(22px) saturate(135%);
+  --blur:blur(24px) saturate(145%);
   --radius-lg:24px;
   --radius:16px;
   --radius-sm:10px;
@@ -593,7 +600,7 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --separator-width:1px;
   --card-border:var(--line);
   --card-border-width:1px;
-  --card-shadow:0 3px 10px rgba(30,45,60,.08);
+  --card-shadow:0 5px 14px rgba(30,45,60,.09),inset 0 1px 0 rgba(255,255,255,.85);
   --card-wash:none;
   --panel-wash:linear-gradient(165deg,var(--surface),transparent 28%);
   --full-wash:linear-gradient(170deg,var(--surface),transparent 24%);
@@ -632,11 +639,11 @@ html{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--density:1}
   --label-tracking:.025em;
   color-scheme:light;
 }
-body.web{background:radial-gradient(1200px 720px at 80% 8%,rgba(255,146,102,.22),transparent 62%),radial-gradient(900px 620px at 8% 94%,rgba(126,92,255,.16),transparent 62%),linear-gradient(165deg,#1d1512,#14100f 52%,#0b0807)}
-body.web[data-theme="light"]{background:radial-gradient(1200px 720px at 80% 8%,rgba(255,178,132,.5),transparent 64%),radial-gradient(900px 620px at 6% 94%,rgba(196,166,255,.3),transparent 64%),linear-gradient(165deg,#fdf8f1,#f7f1e8 55%,#f0e5d9)}
-body.web[data-theme="obsidian"]{background:radial-gradient(1000px 640px at 78% 6%,rgba(120,152,196,.16),transparent 64%),radial-gradient(820px 560px at 6% 96%,rgba(86,104,132,.14),transparent 64%),linear-gradient(165deg,#15181d,#0e1013 55%,#08090b)}
-body.web[data-theme="midnight"]{background:radial-gradient(1000px 660px at 82% 4%,rgba(84,124,196,.22),transparent 64%),radial-gradient(860px 580px at 4% 96%,rgba(56,72,140,.18),transparent 64%),linear-gradient(165deg,#0e1934,#0a1226 55%,#060b18)}
-body.web[data-theme="nordic"]{background:radial-gradient(1100px 700px at 82% 6%,rgba(150,178,202,.4),transparent 64%),radial-gradient(900px 620px at 4% 96%,rgba(196,208,220,.36),transparent 64%),linear-gradient(165deg,#fafbfa,#f3f4f1 55%,#e7eae6)}
+body.web{background:radial-gradient(1100px 700px at 82% 4%,rgba(59,130,246,.22),transparent 60%),radial-gradient(900px 600px at 10% 94%,rgba(124,92,255,.16),transparent 60%),linear-gradient(168deg,#16234a,#0c1424 52%,#070f20)}
+body.web[data-theme="light"]{background:radial-gradient(1100px 700px at 80% 6%,rgba(59,130,246,.20),transparent 62%),radial-gradient(900px 620px at 8% 94%,rgba(167,139,250,.16),transparent 62%),linear-gradient(168deg,#f7fafe,#eef3fb 55%,#e2ebfb)}
+body.web[data-theme="obsidian"]{background:radial-gradient(1000px 640px at 80% 6%,rgba(110,160,235,.18),transparent 62%),radial-gradient(840px 560px at 8% 96%,rgba(120,92,255,.10),transparent 62%),linear-gradient(168deg,#161b23,#0e1013 55%,#090a0d)}
+body.web[data-theme="midnight"]{background:radial-gradient(1000px 660px at 82% 4%,rgba(80,140,255,.24),transparent 62%),radial-gradient(860px 580px at 6% 96%,rgba(120,92,255,.16),transparent 60%),linear-gradient(168deg,#12224a,#0a1226 55%,#060c1e)}
+body.web[data-theme="nordic"]{background:radial-gradient(1100px 700px at 82% 6%,rgba(110,160,220,.28),transparent 62%),radial-gradient(900px 620px at 6% 96%,rgba(150,180,235,.20),transparent 62%),linear-gradient(168deg,#fbfcfd,#f3f4f1 55%,#e8ecec)}
 /* High contrast is a solid system palette, never an ambient gradient: the
    fallback build must show the same black surface the native window uses. */
 body.web[data-theme="high-contrast"]{background:#000}
@@ -757,7 +764,7 @@ body[data-accent="custom"] .primary-btn,body[data-accent="custom"] .segmented bu
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:transparent;color:var(--text);font-family:var(--font);font-size:var(--fs-14);font-weight:var(--body-weight);line-height:1.6;overflow:hidden;-webkit-font-smoothing:antialiased}
-body[dir="ltr"][data-font="auto"]{font-family:'Segoe UI',Vazirmatn,sans-serif}
+body[dir="ltr"][data-font="auto"]{font-family:'Segoe UI',Estedad,Vazirmatn,sans-serif}
 body[data-font="vazirmatn"]{--font:'Vazirmatn','Segoe UI',Tahoma,sans-serif}
 body[data-font="segoe"]{--font:'Segoe UI','Vazirmatn',Tahoma,sans-serif}
 body[data-font="tahoma"]{--font:Tahoma,'Segoe UI','Vazirmatn',sans-serif}
@@ -1396,7 +1403,7 @@ body.show-week-numbers .popup .weekdays,body.show-week-numbers .popup .days-grid
    openModal owns the outside press so a global exit control (the full "back to
    dock" and the popup close buttons) stays hittable on the first click. */
 .modal-backdrop{position:fixed;inset:0;background:var(--scrim);backdrop-filter:blur(8px);display:grid;place-items:center;z-index:120;padding:18px;pointer-events:none}
-.modal-card{width:min(560px,94vw);max-height:88vh;overflow:auto;background:var(--dialog-wash),var(--glass-strong);border:1px solid var(--line-strong);border-radius:var(--panel-radius);box-shadow:var(--dialog-shadow);padding:22px;position:relative;pointer-events:auto}
+.modal-card{width:min(560px,94vw);max-height:88vh;overflow:auto;background:var(--dialog-wash),var(--glass-strong);backdrop-filter:var(--blur);border:1px solid var(--line-strong);border-radius:var(--panel-radius);box-shadow:var(--dialog-shadow);padding:22px;position:relative;pointer-events:auto}
 .modal-card.wide{width:min(760px,94vw)}
 /* The heading keeps its own track clear of the absolutely positioned close
    control, so a long title never runs under it in either direction. */
