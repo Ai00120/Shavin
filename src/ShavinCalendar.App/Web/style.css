@@ -64,7 +64,7 @@ html{--font:'Estedad','Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--
   --accent-soft:rgba(59,130,246,.18);
   --accent-line:rgba(59,130,246,.44);
   --accent-glow:rgba(59,130,246,.36);
-  --on-accent:#061433;
+  --on-accent:#020817;
   --today-a:rgba(59,130,246,.26);
   --today-b:rgba(59,130,246,.12);
   /* Out-of-month day text.  Separate from --faint because the cell keeps a
@@ -801,7 +801,7 @@ button:disabled{cursor:not-allowed;opacity:.5}
    frame; tests-js/dock-readability.test.js compares both declarations.
    Clock > day > month is the visual hierarchy. */
 .dock{--dock-w:140px;--dock-h:64px;--dock-clock:17px;--dock-day:12.5px;--dock-month:11px;--dock-badge:15px;--dock-mark:26px;--dock-gap:7px;--dock-pad:7px;display:grid;place-items:center;background:transparent}
-body[data-dock-size="small"] .dock{--dock-w:118px;--dock-h:58px;--dock-clock:15px;--dock-day:11px;--dock-month:10px;--dock-badge:14px;--dock-mark:22px;--dock-gap:6px;--dock-pad:6px}
+body[data-dock-size="small"] .dock{--dock-w:118px;--dock-h:58px;--dock-clock:15px;--dock-day:11px;--dock-month:10px;--dock-badge:14px;--dock-mark:20px;--dock-gap:4px;--dock-pad:4px}
 body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19px;--dock-day:14px;--dock-month:12px;--dock-badge:16px;--dock-mark:30px;--dock-gap:8px;--dock-pad:8px}
 /* A capsule fills the painted island. Depth comes from a tight outer shadow
    (inside the 4 DIP frame), a hairline and a top sheen, never from a gradient
