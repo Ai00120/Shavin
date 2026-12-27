@@ -271,8 +271,8 @@ try {
   {
     const { context, page } = await openPage('dark', { mode: 'popup' });
     const theme = await tokens(page);
-    assert.equal(theme.accent, '#ff9e78');
-    assert.equal(theme.focus, '0 0 0 3px #ff9e78', 'the dark focus token is the dark accent');
+    assert.equal(theme.accent, '#5c9dff');
+    assert.equal(theme.focus, '0 0 0 3px #5c9dff', 'the dark focus token is the dark accent');
     assert.ok(alpha(theme.surfaceHover) > alpha(theme.surface), 'the dark hover is stronger than the surface');
     assert.ok(alpha(theme.surfacePressed) > alpha(theme.surfaceHover), 'the dark pressed state is stronger than hover');
 
@@ -305,8 +305,8 @@ try {
   {
     const { context, page } = await openPage('light', { mode: 'popup' });
     const theme = await tokens(page);
-    assert.equal(theme.accent, '#ab3f24');
-    assert.equal(theme.focus, '0 0 0 3px #ab3f24', 'the light focus token follows the light accent');
+    assert.equal(theme.accent, '#2050d8');
+    assert.equal(theme.focus, '0 0 0 3px #2050d8', 'the light focus token follows the light accent');
     assert.ok(alpha(theme.surfaceHover) > alpha(theme.surface), 'the light hover is stronger than the surface');
     assert.ok(alpha(theme.surfacePressed) > alpha(theme.surfaceHover), 'the light pressed state is stronger than hover');
 
@@ -320,9 +320,9 @@ try {
     await assertFocus(page, '#popupGrid .day:not(.outside)', 'light day cell');
     await page.screenshot({ path: path.join(OUT, 'ui-polish-light-popup-day-focus.png') });
     await assertScrollbars(page, '#popupEvents', {
-      thumb: 'rgba(90, 50, 35, 0.3)',
-      hover: 'rgba(90, 50, 35, 0.48)',
-      track: 'rgba(90, 50, 35, 0.08)'
+      thumb: 'rgba(48, 78, 150, 0.3)',
+      hover: 'rgba(48, 78, 150, 0.48)',
+      track: 'rgba(48, 78, 150, 0.08)'
     });
 
     await assertHoverBackground(page, '#popupPin', 'light icon button');
@@ -356,9 +356,9 @@ try {
     await assertFocus(page, '#eventList .event-main', 'light event row');
     await assertFocus(page, '#fullNote', 'light full note');
     await assertScrollbars(page, '.day-panel-body', {
-      thumb: 'rgba(90, 50, 35, 0.3)',
-      hover: 'rgba(90, 50, 35, 0.48)',
-      track: 'rgba(90, 50, 35, 0.08)'
+      thumb: 'rgba(48, 78, 150, 0.3)',
+      hover: 'rgba(48, 78, 150, 0.48)',
+      track: 'rgba(48, 78, 150, 0.08)'
     });
 
     await assertHoverBackground(page, '.view-tabs .tab[data-view="week"]', 'light tab');
@@ -378,9 +378,9 @@ try {
     await page.mouse.move(1, 1);
     await page.waitForTimeout(350);
     await assertScrollbars(page, '#modalRoot .modal-card', {
-      thumb: 'rgba(90, 50, 35, 0.3)',
-      hover: 'rgba(90, 50, 35, 0.48)',
-      track: 'rgba(90, 50, 35, 0.08)'
+      thumb: 'rgba(48, 78, 150, 0.3)',
+      hover: 'rgba(48, 78, 150, 0.48)',
+      track: 'rgba(48, 78, 150, 0.08)'
     });
     await page.locator('#appearanceSection').scrollIntoViewIfNeeded();
     await page.waitForTimeout(200);

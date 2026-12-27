@@ -4,9 +4,9 @@
 // truth.  Every value has a documented safe default and the accent keeps a
 // contrast floor against the active theme background.
 
-// The shipped themes.  `dark` and `light` are the original Ember Dusk and Warm
-// Paper ids and stay stable so a document saved before the new identities
-// existed keeps rendering exactly the theme it named.
+// The shipped themes.  The `dark` and `light` ids stay stable across palette
+// generations: a document saved under Ember Dusk or Warm Paper keeps rendering
+// the theme it named, now painted as Night Glass and Day Glass.
 export const THEME_IDS = Object.freeze([
   'dark', 'light', 'high-contrast', 'obsidian', 'midnight', 'nordic'
 ]);
@@ -38,19 +38,19 @@ export function isKnownTheme(theme) {
 // theme", so a document written before the accent had a control keeps exactly
 // the colour it always rendered.
 export const THEME_ACCENTS = Object.freeze({
-  dark: '#ff9e78',
-  light: '#ab3f24',
+  dark: '#5c9dff',
+  light: '#2050d8',
   'high-contrast': '#ffd400',
   obsidian: '#9db8d9',
-  midnight: '#84a9dc',
+  midnight: '#6ea8ff',
   nordic: '#3f617d'
 });
 
 // The background each theme paints behind the accent; the contrast floor is
 // measured against it.
 export const THEME_BACKGROUNDS = Object.freeze({
-  dark: '#14100f',
-  light: '#f7f1e8',
+  dark: '#0c1424',
+  light: '#eef3fb',
   'high-contrast': '#000000',
   obsidian: '#0e1013',
   midnight: '#0a1226',

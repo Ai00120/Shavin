@@ -349,7 +349,7 @@ test('the accent, font and density switches are declared in the stylesheet', () 
   for (const font of ['vazirmatn', 'segoe', 'tahoma']) {
     assert.ok(css.includes(`body[data-font="${font}"]{--font:`), `the ${font} family must be declared`);
   }
-  assert.match(css, /body\[dir="ltr"\]\[data-font="auto"\]\{font-family:'Segoe UI',Vazirmatn,sans-serif\}/,
+  assert.match(css, /body\[dir="ltr"\]\[data-font="auto"\]\{font-family:'Segoe UI',Estedad,Vazirmatn,sans-serif\}/,
     'the automatic font keeps the shipped English behaviour');
   assert.match(css, /body\[data-accent="custom"\] \.primary-btn/,
     'a user accent must carry readable label text');
@@ -398,10 +398,11 @@ test('the six theme identities are distinct, complete and readable', () => {
   assert.equal(isKnownTheme('nordic'), true);
   assert.equal(isKnownTheme('neon'), false);
 
-  // The original ids keep the exact background and accent a saved document
-  // already rendered; the new ids are accepted by the same validator.
-  assert.equal(THEME_BACKGROUNDS.dark, '#14100f');
-  assert.equal(THEME_BACKGROUNDS.light, '#f7f1e8');
+  // The glass redesign (GGLASS-01) re-points the original ids at the new
+  // identities: saved documents render the theme they named with the new
+  // palette, and every id is accepted by the same validator.
+  assert.equal(THEME_BACKGROUNDS.dark, '#0c1424');
+  assert.equal(THEME_BACKGROUNDS.light, '#eef3fb');
   assert.equal(THEME_BACKGROUNDS['high-contrast'], '#000000');
   for (const theme of THEME_IDS) {
     assert.equal(normalizePreferences({ theme }).theme, theme);
@@ -439,7 +440,7 @@ test('the six theme identities are distinct, complete and readable', () => {
         `${theme}: native surfaces use the light palette`);
     }
     // The page gradient for each identity exists, so the body never falls
-    // back to the Ember Dusk ambient light.
+    // back to the dark ambient light.
     if (theme !== 'dark') {
       assert.ok(css.includes(`body.web[data-theme="${theme}"]{background:`), `${theme}: page background is declared`);
     }

@@ -1601,7 +1601,7 @@ public partial class MainWindow : Window
                     break;
                 case "theme":
                     var theme = GetString(message.Root, "theme");
-                    // IsLightThemeName knows every light identity (Warm Paper and
+                    // IsLightThemeName knows every light identity (Day Glass and
                     // Nordic); high contrast owns its own opaque surface.
                     _themeDark = !IsLightThemeName(theme);
                     _highContrast = string.Equals(theme, "high-contrast", StringComparison.OrdinalIgnoreCase);
@@ -3192,7 +3192,7 @@ public partial class MainWindow : Window
             $"window.ShavinHost && window.ShavinHost.windowStateChanged({JsonSerializer.Serialize(payload)});");
     }
 
-    // The page paints two light identities (Warm Paper and Nordic), so the
+    // The page paints two light identities (Day Glass and Nordic), so the
     // native title bar and acrylic tint follow the same list as appearance.js
     // instead of treating only "light" as light.
     private static bool IsLightThemeName(string? theme) =>

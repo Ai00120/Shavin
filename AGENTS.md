@@ -150,11 +150,15 @@ python3 scripts/make_manifest.py --final
   settings control and its own reset (`data-reset-setting`).
   Guarded by `tests-js/appearance.test.js` and `tests-js/browser/appearance.mjs`;
   docs live in `docs/APPEARANCE_FA.md`.
-- The shipped palettes include two warm identities, not flat grey: dark
-  "Ember Dusk" (`--bg` `#14100f`, coral accent `#ff9e78`) and light "Warm
-  Paper" (`--bg` `#f7f1e8`, terracotta accent `#ab3f24`); high contrast keeps
-  its black/yellow palette so no surface falls back to a warm colour. Obsidian,
-  Midnight and Nordic own their graphite, navy and cool-ivory identities. `style.css` owns one token block per theme
+- The shipped palettes are glass identities (GGLASS-01): dark "Night Glass"
+  (`--bg` `#0c1424`, electric-blue accent `#5c9dff`) and light "Day Glass"
+  (`--bg` `#eef3fb`, royal electric accent `#2050d8`), both painted on
+  translucent `--glass`/`--card` surfaces with a stronger `--blur`; the accent
+  washes (`--accent-soft`, `--today-a`/`--today-b`) keep the `#3b82f6`
+  electric-blue hue family. High contrast keeps its black/yellow palette so no
+  glass surface falls back to a themed colour. Obsidian, Midnight and Nordic
+  own their graphite, navy and cool-ivory identities (Midnight's accent is
+  `#6ea8ff`). `style.css` owns one token block per theme
   (`--accent-line`, `--accent-glow`, `--today-a`/`--today-b`, `--on-accent`,
   `--on-red`, `--card`, `--field`, `--scrim`, `--gold-line`, `--red-line`, …)
   and components read tokens only, so a theme is one block rather than a sweep
