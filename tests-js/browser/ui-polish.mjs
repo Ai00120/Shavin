@@ -320,9 +320,9 @@ try {
     await assertFocus(page, '#popupGrid .day:not(.outside)', 'light day cell');
     await page.screenshot({ path: path.join(OUT, 'ui-polish-light-popup-day-focus.png') });
     await assertScrollbars(page, '#popupEvents', {
-      thumb: 'rgba(90, 50, 35, 0.3)',
-      hover: 'rgba(90, 50, 35, 0.48)',
-      track: 'rgba(90, 50, 35, 0.08)'
+      thumb: 'rgba(48, 78, 150, 0.3)',
+      hover: 'rgba(48, 78, 150, 0.48)',
+      track: 'rgba(48, 78, 150, 0.08)'
     });
 
     await assertHoverBackground(page, '#popupPin', 'light icon button');
@@ -356,9 +356,9 @@ try {
     await assertFocus(page, '#eventList .event-main', 'light event row');
     await assertFocus(page, '#fullNote', 'light full note');
     await assertScrollbars(page, '.day-panel-body', {
-      thumb: 'rgba(90, 50, 35, 0.3)',
-      hover: 'rgba(90, 50, 35, 0.48)',
-      track: 'rgba(90, 50, 35, 0.08)'
+      thumb: 'rgba(48, 78, 150, 0.3)',
+      hover: 'rgba(48, 78, 150, 0.48)',
+      track: 'rgba(48, 78, 150, 0.08)'
     });
 
     await assertHoverBackground(page, '.view-tabs .tab[data-view="week"]', 'light tab');
@@ -378,9 +378,9 @@ try {
     await page.mouse.move(1, 1);
     await page.waitForTimeout(350);
     await assertScrollbars(page, '#modalRoot .modal-card', {
-      thumb: 'rgba(90, 50, 35, 0.3)',
-      hover: 'rgba(90, 50, 35, 0.48)',
-      track: 'rgba(90, 50, 35, 0.08)'
+      thumb: 'rgba(48, 78, 150, 0.3)',
+      hover: 'rgba(48, 78, 150, 0.48)',
+      track: 'rgba(48, 78, 150, 0.08)'
     });
     await page.locator('#appearanceSection').scrollIntoViewIfNeeded();
     await page.waitForTimeout(200);
