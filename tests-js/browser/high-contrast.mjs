@@ -310,8 +310,8 @@ async function scrollbarOf(page, selector) {
   const scrollbar = await scrollbarOf(page, '.day-panel-body');
   assert.notEqual(scrollbar.thumb, 'rgb(0, 0, 0)', 'the light scrollbar thumb is not black');
   assert.notEqual(scrollbar.track, 'rgb(0, 0, 0)', 'the light scrollbar track is not black');
-  assert.equal(scrollbar.thumb, 'rgba(90, 50, 35, 0.3)');
-  assert.equal(scrollbar.track, 'rgba(90, 50, 35, 0.08)');
+  assert.equal(scrollbar.thumb, 'rgba(48, 78, 150, 0.3)');
+  assert.equal(scrollbar.track, 'rgba(48, 78, 150, 0.08)');
   await page.screenshot({ path: path.join(OUT, 'light-full-scrollbar.png') });
   await context.close();
 }
