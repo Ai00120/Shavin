@@ -81,7 +81,7 @@ html{--font:'Estedad','Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--
   /* The tick and the checked border.  A literal per theme (it mirrors
      --on-accent) so the mark never depends on a derived colour; every theme
      accent keeps at least 3:1 against it. */
-  --check:#061433;
+  --check:#020817;
   /* One checkbox box for every surface (settings, editors, focus, trades). */
   --check-size:20px;
   /* One control system: buttons, fields, selects and segmented controls share
