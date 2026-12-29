@@ -90,8 +90,9 @@ public partial class MainWindow : Window
     // A pinned popup survives deactivation; the UI owns the pin (temporary or
     // persisted) and reports it through the uiState bridge message.
     private bool _popupPinned;
-    private bool _reallyExit;
-    private bool _shutdownInProgress;
+    // One exit state machine (Core) so a close request that only returns to the
+    // dock is distinct from a shutdown in progress or a committed exit.
+    private readonly ShutdownLifecycle _lifecycle = new();
     private TaskCompletionSource<bool>? _shutdownCompletion;
     private bool _effectsApplied;
     private bool _themeDark = true;
@@ -247,22 +248,42 @@ public partial class MainWindow : Window
 
     public void ActivateFromExternalLaunch()
     {
-        if (!IsVisible || _mode == "dock")
+        // A second launch can be signalled after the user already asked to exit
+        // (tray "quit", logoff or session ending). Check the real lifecycle
+        // before SetMode/Show/Activate, and log the refusal locally instead of
+        // letting it reach the dispatcher exception handler.
+        var reason = _lifecycle.CanActivate(IsLoaded, Dispatcher.HasShutdownStarted);
+        if (reason != ActivationBlockReason.None)
         {
-            SetMode("popup", force: true);
+            AppLog.Info($"External activation ignored. Reason={ActivationGuard.Describe(reason)}");
             return;
         }
-        if (WindowState == WindowState.Minimized)
+
+        try
         {
-            // SetMode restores the window and re-applies the presentation it
-            // had before minimizing, including a maximized full window.
-            SetMode(_mode, force: true, activate: true);
-            return;
+            if (!IsVisible || _mode == "dock")
+            {
+                SetMode("popup", force: true);
+                return;
+            }
+            if (WindowState == WindowState.Minimized)
+            {
+                // SetMode restores the window and re-applies the presentation it
+                // had before minimizing, including a maximized full window.
+                SetMode(_mode, force: true, activate: true);
+                return;
+            }
+            // A restored fullscreen window must regain the monitor box instead of
+            // staying at whatever box Windows restored it to.
+            if (_fullscreen) ApplyFullscreenBounds();
+            Activate();
         }
-        // A restored fullscreen window must regain the monitor box instead of
-        // staying at whatever box Windows restored it to.
-        if (_fullscreen) ApplyFullscreenBounds();
-        Activate();
+        catch (Exception error)
+        {
+            // The window or its WebView can already be torn down; a late
+            // activation is not an application failure.
+            AppLog.Exception("ExternalActivation", error);
+        }
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -355,7 +376,7 @@ public partial class MainWindow : Window
         // runs right after the handshake) has already rendered the popup.
         Dispatcher.BeginInvoke(new Action(() =>
         {
-            if (!_uiReady || _reallyExit) return;
+            if (!_uiReady || _lifecycle.ExitCommitted) return;
             _ = ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.openQuickCapture();");
         }), DispatcherPriority.Background);
     }
@@ -368,7 +389,7 @@ public partial class MainWindow : Window
     /// </summary>
     public void RunReminderTick()
     {
-        if (_reallyExit || _shutdownInProgress) return;
+        if (_lifecycle.ExitCommitted || _lifecycle.ShutdownInProgress) return;
         if (!_uiReady || WebView.CoreWebView2 is null)
         {
             // The tick started the application: remember it and run the check as
@@ -386,7 +407,7 @@ public partial class MainWindow : Window
         _pendingReminderTick = false;
         Dispatcher.BeginInvoke(new Action(() =>
         {
-            if (!_uiReady || _reallyExit) return;
+            if (!_uiReady || _lifecycle.ExitCommitted) return;
             _ = ExecuteScriptAsync("window.ShavinHost && window.ShavinHost.reminderTick();");
         }), DispatcherPriority.Background);
     }
@@ -548,7 +569,7 @@ public partial class MainWindow : Window
     // (R-08) and is untouched by this path.
     private void OpenQuickCapture()
     {
-        if (_reallyExit || _shutdownInProgress) return;
+        if (_lifecycle.ExitCommitted || _lifecycle.ShutdownInProgress) return;
         if (!_uiReady || WebView.CoreWebView2 is null)
         {
             // Pressed before the UI handshake finished: remember it and deliver
@@ -707,7 +728,7 @@ public partial class MainWindow : Window
             {
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (!IsLoaded || _reallyExit || _fullscreen) return;
+                    if (!IsLoaded || _lifecycle.ExitCommitted || _fullscreen) return;
                     if (WindowState == WindowState.Minimized)
                     {
                         // Minimized again before the deferred placement ran;
@@ -2355,7 +2376,7 @@ public partial class MainWindow : Window
 
     private async Task EvaluateBackupAsync()
     {
-        if (_reallyExit || _shutdownInProgress) return;
+        if (_lifecycle.ExitCommitted || _lifecycle.ShutdownInProgress) return;
         try
         {
             var inventory = await Task.Run(() => _backups.Inspect());
@@ -3552,7 +3573,11 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (_reallyExit) return;
+        if (_lifecycle.ExitCommitted) return;
+        // Closing the surface returns to the dock; the close is cancelled here
+        // and the exit lifecycle stays untouched, so a later second launch can
+        // still activate this window. Only ShutdownApplication or the Windows
+        // session-ending path commits the exit.
         e.Cancel = true;
         SetMode("dock");
     }
@@ -3656,8 +3681,8 @@ public partial class MainWindow : Window
 
     public async void ShutdownApplication()
     {
-        if (_reallyExit || _shutdownInProgress) return;
-        _shutdownInProgress = true;
+        if (_lifecycle.ExitCommitted || _lifecycle.ShutdownInProgress) return;
+        if (!_lifecycle.BeginShutdown()) return;
 
         var saved = true;
         if (_webReady && WebView.CoreWebView2 is not null)
@@ -3685,13 +3710,13 @@ public partial class MainWindow : Window
                 MessageBoxImage.Warning);
             if (choice != MessageBoxResult.Yes)
             {
-                _shutdownInProgress = false;
+                _lifecycle.CancelShutdown();
                 _shutdownCompletion = null;
                 return;
             }
         }
 
-        _reallyExit = true;
+        _lifecycle.CommitExit();
         try { _trayIcon?.Dispose(); } catch { }
         System.Windows.Application.Current.Shutdown();
     }
@@ -3702,18 +3727,18 @@ public partial class MainWindow : Window
     // frame, bounded by a deadline so the OS is never blocked indefinitely.
     internal void HandleSessionEnding()
     {
-        if (_reallyExit) return;
-        if (_shutdownInProgress)
+        if (_lifecycle.ExitCommitted) return;
+        if (_lifecycle.ShutdownInProgress)
         {
             // Another exit path already owns the flush and the completion source.
-            _reallyExit = true;
+            _lifecycle.CommitExit();
             return;
         }
 
         if (_webReady && WebView.CoreWebView2 is not null)
         {
             var saved = false;
-            _shutdownInProgress = true;
+            _lifecycle.BeginShutdown();
             _shutdownCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             try
             {
@@ -3743,7 +3768,7 @@ public partial class MainWindow : Window
             else AppLog.Warning("Windows session ended before the pending save was acknowledged; unsaved changes may be lost.");
         }
 
-        _reallyExit = true;
+        _lifecycle.CommitExit();
         try { System.Windows.Application.Current.Shutdown(); }
         catch (Exception error) { AppLog.Exception("SessionEndingShutdown", error); }
     }
