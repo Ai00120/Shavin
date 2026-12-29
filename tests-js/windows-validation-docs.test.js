@@ -120,11 +120,22 @@ test('the PR build job runs only supported Windows checks and reports its scope'
   assert.equal(build.includes('continue-on-error'), false, 'a failing step must fail the required check');
 });
 
-test('the PR browser job stays on Linux', () => {
-  const browser = jobBlock(workflow('pr-validation.yml'), 'browser');
-  assert.match(browser, /runs-on: ubuntu-24\.04/);
-  assert.ok(browser.includes('node scripts/run-browser-suites.mjs'));
-  assert.equal(/windows/i.test(browser), false, 'the Chromium job must not claim to be a Windows job');
+test('the PR browser suites run in four isolated Linux shards with a stable required gate', () => {
+  const shards = jobBlock(workflow('pr-validation.yml'), 'browser-shards');
+  assert.ok(shards.includes('runs-on: ubuntu-24.04'));
+  assert.ok(shards.includes('shard: [1, 2, 3, 4]'));
+  assert.ok(shards.includes('fail-fast: false'), 'all shards must finish so every failure is visible');
+  assert.ok(shards.includes('--shard-index ${{ matrix.shard }}'));
+  assert.ok(shards.includes('--shard-count 4'));
+  assert.ok(shards.includes('pr-browser-suite-shard-${{ matrix.shard }}'));
+  assert.equal(/windows/i.test(shards), false, 'Chromium shards must run on Linux');
+
+  const gate = jobBlock(workflow('pr-validation.yml'), 'browser');
+  assert.ok(gate.includes('name: browser'));
+  assert.ok(gate.includes('if: always()'));
+  assert.ok(gate.includes('needs: [browser-shards]'));
+  assert.ok(gate.includes('needs.browser-shards.result'));
+  assert.equal(gate.includes('continue-on-error'), false, 'the aggregate browser check remains blocking');
 });
 
 test('the nightly job compiles the installer natively before the JS suite runs', () => {
@@ -137,8 +148,24 @@ test('the nightly job compiles the installer natively before the JS suite runs',
   assert.ok(installIndex !== -1 && installIndex < unitTestIndex, 'NSIS must be installed before the JS suite runs');
   assert.ok(nightly.includes('--results-directory artifacts/dotnet-tests'));
   assert.ok(nightly.includes('full-validation-windows-evidence'));
-  assert.match(nightly, /Chromium, not WebView2/, 'the suite must not be described as WebView2');
+  assert.ok(nightly.includes('separate four-shard Linux matrix'), 'nightly browser coverage must be parallel and separate from Windows validation');
   assert.ok(nightly.includes('NOT RUN'), 'the nightly scope must name what it does not run');
+});
+
+test('the nightly browser suites use the same four-shard Linux gate', () => {
+  const source = workflow('nightly-validation.yml');
+  const shards = jobBlock(source, 'browser-shards');
+  assert.ok(shards.includes('runs-on: ubuntu-24.04'));
+  assert.ok(shards.includes('shard: [1, 2, 3, 4]'));
+  assert.ok(shards.includes('npx playwright install --with-deps chromium'));
+  assert.ok(shards.includes('--shard-index ${{ matrix.shard }}'));
+  assert.ok(shards.includes('nightly-browser-suite-shard-${{ matrix.shard }}'));
+  assert.ok(shards.includes('Chromium, not WebView2'));
+
+  const gate = jobBlock(source, 'browser');
+  assert.ok(gate.includes('name: browser'));
+  assert.ok(gate.includes('needs: [browser-shards]'));
+  assert.ok(gate.includes('needs.browser-shards.result'));
 });
 
 test('the release job compiles and verifies packaging without executing it', () => {

@@ -9,11 +9,13 @@
 //
 // Usage:
 //   node scripts/run-browser-suites.mjs [--json <path>] [--timeout <ms>]
+//     [--shard-index <1-based-index> --shard-count <count>]
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { selectSuiteShard } from './browser-suite-sharding.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB_ROOT = path.join(ROOT, 'src', 'ShavinCalendar.App', 'Web');
@@ -38,7 +40,7 @@ const MIME = {
 };
 
 function parseArgs(argv) {
-  const options = { json: DEFAULT_SUMMARY, timeoutMs: DEFAULT_TIMEOUT_MS };
+  const options = { json: DEFAULT_SUMMARY, timeoutMs: DEFAULT_TIMEOUT_MS, shardIndex: null, shardCount: null };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--json') {
@@ -50,12 +52,28 @@ function parseArgs(argv) {
       if (!Number.isFinite(value) || value <= 0) throw new Error('--timeout needs a positive number of milliseconds');
       options.timeoutMs = value;
       index += 1;
+    } else if (arg === '--shard-index') {
+      const value = Number(argv[index + 1]);
+      if (!Number.isInteger(value) || value < 1) throw new Error('--shard-index needs a positive 1-based integer');
+      options.shardIndex = value;
+      index += 1;
+    } else if (arg === '--shard-count') {
+      const value = Number(argv[index + 1]);
+      if (!Number.isInteger(value) || value < 1) throw new Error('--shard-count needs a positive integer');
+      options.shardCount = value;
+      index += 1;
     } else if (arg === '--help' || arg === '-h') {
-      console.log('Usage: node scripts/run-browser-suites.mjs [--json <path>] [--timeout <ms>]');
+      console.log('Usage: node scripts/run-browser-suites.mjs [--json <path>] [--timeout <ms>] [--shard-index <1-based-index> --shard-count <count>]');
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
+  }
+  if ((options.shardIndex === null) !== (options.shardCount === null)) {
+    throw new Error('--shard-index and --shard-count must be supplied together');
+  }
+  if (options.shardCount !== null && options.shardIndex > options.shardCount) {
+    throw new Error('--shard-index cannot be greater than --shard-count');
   }
   return options;
 }
@@ -202,7 +220,11 @@ function discoverSuites() {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  const suites = discoverSuites();
+  const discoveredSuites = discoverSuites();
+  const suites = options.shardCount === null
+    ? discoveredSuites
+    : selectSuiteShard(discoveredSuites, options.shardIndex, options.shardCount);
+  const shard = options.shardCount === null ? null : { index: options.shardIndex, count: options.shardCount };
   const startedAt = Date.now();
   const results = [];
   let server = null;
@@ -212,7 +234,8 @@ async function main() {
     server = createStaticServer();
     await listen(server);
     console.log(`Serving ${path.relative(ROOT, WEB_ROOT)} on http://${HOST}:${PORT}`);
-    console.log(`Running ${suites.length} browser suites from ${path.relative(ROOT, SUITE_DIR)}`);
+    const shardLabel = shard ? ` (shard ${shard.index}/${shard.count})` : '';
+    console.log(`Running ${suites.length} of ${discoveredSuites.length} browser suites from ${path.relative(ROOT, SUITE_DIR)}${shardLabel}`);
 
     for (const name of suites) {
       console.log(`\n=== ${name} ===`);
@@ -243,6 +266,8 @@ async function main() {
   const payload = {
     generatedAt: new Date().toISOString(),
     baseUrl: BASE_URL,
+    discoveredSuiteCount: discoveredSuites.length,
+    shard,
     node: process.version,
     platform: `${process.platform} ${process.arch}`,
     suites: results,
@@ -264,7 +289,8 @@ async function main() {
   const summaryPath = path.relative(ROOT, options.json);
   console.log(`Summary: ${summaryPath.startsWith('..') ? options.json : summaryPath}`);
 
-  if (fatalError || failed.length > 0 || results.length === 0) process.exitCode = 1;
+  const intentionallyEmptyShard = shard !== null && discoveredSuites.length > 0 && results.length === 0;
+  if (fatalError || failed.length > 0 || (results.length === 0 && !intentionallyEmptyShard)) process.exitCode = 1;
 }
 
 await main();
