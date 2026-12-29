@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   OVERLAY_MIN_WIDTH, OVERLAY_MIN_HEIGHT, OVERLAY_QUEUE_MAX,
-  canHostOverlay, pushPendingOverlay, nextPendingOverlay
+  canHostOverlay, pushPendingOverlay, nextPendingOverlay, pruneExpiredOverlays
 } from '../src/ShavinCalendar.App/Web/js/ui/overlay-fit.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -63,6 +63,16 @@ test('the queue keeps the newest messages and drops the oldest', () => {
   assert.deepEqual(pushPendingOverlay(undefined, { message: 'first' }), [{ message: 'first', kind: '' }]);
 });
 
+test('a deferred Undo message keeps its action', () => {
+  const action = { label: 'Undo', onSelect: () => {}, timeout: 15000 };
+  const queued = pushPendingOverlay([], { message: 'Task deleted', kind: '', action });
+  assert.equal(queued.length, 1);
+  assert.deepEqual(queued[0].action, action, 'the deferred message can still undo');
+  assert.equal(nextPendingOverlay(queued).action.label, 'Undo');
+  const ignored = pushPendingOverlay([], { message: 'plain', action: { label: '  ' } });
+  assert.equal(ignored[0].action, undefined, 'an action without a label is not rendered');
+});
+
 test('a failure outranks a later success, and the newer message wins at equal rank', () => {
   const queue = [
     { message: 'saved', kind: 'success' },
@@ -77,9 +87,9 @@ test('a failure outranks a later success, and the newer message wins at equal ra
 });
 
 test('showToast queues instead of painting when the window is too small', () => {
-  assert.match(DOM, /import \{ canHostOverlay, nextPendingOverlay, pushPendingOverlay \} from '\.\/overlay-fit\.js';/);
-  assert.match(DOM, /export function showToast\(message, kind = ''\) \{/);
-  assert.match(DOM, /if \(!canHostOverlay\(\{ width: window\.innerWidth, height: window\.innerHeight \}\)\) \{\s*pendingToasts = pushPendingOverlay\(pendingToasts, \{ message, kind \}\);\s*return;/);
+  assert.match(DOM, /import \{ canHostOverlay, nextPendingOverlay, pruneExpiredOverlays, pushPendingOverlay \} from '\.\/overlay-fit\.js';/);
+  assert.match(DOM, /export function showToast\(message, kind = '', action = null\) \{/);
+  assert.match(DOM, /pendingToasts = pushPendingOverlay\(pendingToasts, \{\s*message,\s*kind,\s*\.\.\.\(usable \? \{ action: usable, expiresAt: Date\.now\(\) \+ usable\.timeout \} : \{\}\)\s*\}\);/);
   assert.match(DOM, /export function flushPendingToasts\(\) \{/);
   assert.match(DOM, /const next = nextPendingOverlay\(pendingToasts\);/);
 });
@@ -99,4 +109,24 @@ test('a mode change and a window resize both flush the deferred notices', () => 
   assert.ok(flush.includes('flushPendingToasts()'), 'the toast queue is flushed');
   assert.ok(flush.includes('this._reminderTray.flush()'), 'the reminder tray is flushed');
   assert.match(APP, /const onResize = createResizeCoalescer\(\(\) => \{\s*this\.flushDeferredOverlays\(\);\s*this\.fitNoteFields\(\);\s*this\.updatePanelScrollAffordance\(\);\s*(?:\/\/[^\n]*\n\s*)?this\.syncWindowChrome\(\);\s*\}\);\s*window\.addEventListener\('resize', onResize\);/);
+});
+
+// The Undo toast (SHV-04) is a queued notice with an action, so the queue must
+// protect it: three later plain messages cannot evict it, and a stale action is
+// dropped instead of appearing long after its 15 s window closed.
+test('a queued Undo action survives the bounded queue and expires with its window', () => {
+  const action = { label: 'Undo', onSelect: () => {}, timeout: 15000 };
+  let queue = pushPendingOverlay([], { message: 'Event deleted', kind: '', action, expiresAt: 1000 });
+  for (const message of ['one', 'two', 'three', 'four']) {
+    queue = pushPendingOverlay(queue, { message, kind: 'success' });
+  }
+  assert.equal(queue.length, OVERLAY_QUEUE_MAX);
+  assert.ok(queue.some((entry) => entry.action?.label === 'Undo'), 'the action is never the evicted entry');
+  assert.equal(queue[0].message, 'Event deleted', 'the action keeps its place at the head');
+
+  const now = 500;
+  assert.equal(pruneExpiredOverlays(queue, now).length, queue.length, 'an open window keeps the action');
+  const later = pruneExpiredOverlays(queue, 1001);
+  assert.ok(later.every((entry) => !entry.action), 'a closed window drops the action');
+  assert.equal(pruneExpiredOverlays(undefined).length, 0);
 });

@@ -57,10 +57,11 @@ import {
 } from '../core/profiles.js';
 import {
   PRIORITIES, TASK_STATUSES, normalizeEvent, normalizeTask, duplicateEvent, searchEvents, eventInstants,
-  filterTasks, transitionTask, taskStatus, isTaskOpen, generateId
+  filterTasks, transitionTask, taskStatus, isTaskOpen, generateId,
+  isRecordDeleted, activeRecords, markRecordDeleted, UNDO_WINDOW_MS
 } from '../core/model.js';
 import {
-  detachTaskDependencies, isRepeatedlyPostponed, taskPostponeStats, taskWorkState
+  isRepeatedlyPostponed, taskPostponeStats, taskWorkState
 } from '../core/task-graph.js';
 import {
   createInboxItem, markInboxDeleted, normalizeInboxItem, inboxCounts, inboxConversionLabelKey,
@@ -90,7 +91,7 @@ import {
   defaultTradeTemplate, tradeFieldLabelKey, TRADE_FIELDS, TRADE_RISK_MODES, TRADE_RISK_MAX,
   TRADE_SETUP_MAX, TRADE_TEXT_MAX, TRADE_CHECKLIST_MAX_ITEMS, TRADE_CHECKLIST_LABEL_MAX,
   TRADE_ENTRIES_MAX, TRADE_RULES_MAX, TRADE_RULE_TEXT_MAX, TRADE_LINKS_MAX,
-  recordTradeOutcome as recordTradeOutcomeEntry, updateTradeLinks
+  recordTradeOutcome as recordTradeOutcomeEntry, updateTradeLinks, markTradeDeleted, restoreTradeEntry
 } from '../core/trade-journal.js';
 import {
   serializeTradeJournal, serializeTradeJournalCsv, parseTradeJournal, mergeTradeJournal,
@@ -829,7 +830,7 @@ export class ShavinApp {
     const key = `${iso}|${this.version}`;
     if (this._dayCache.has(key)) return this._dayCache.get(key);
     const events = this.eventsForDate(iso);
-    const tasks = this.data.tasks.filter((task) => task.dueDate === iso);
+    const tasks = this.data.tasks.filter((task) => !isRecordDeleted(task) && task.dueDate === iso);
     const holidays = this.prefs.showHolidays
       ? this.holidays.entriesForISO(iso, { preferences: this.prefs, holidays: this.data.holidays, locale: this.locale })
       : [];
@@ -906,7 +907,7 @@ export class ShavinApp {
     const lookback = maxOccurrenceSpanDays(this.data.events);
     const out = [];
     for (const event of this.data.events) {
-      if (event.status === 'cancelled') continue;
+      if (event.status === 'cancelled' || isRecordDeleted(event)) continue;
       if (options.filters?.calendarId && event.calendarId !== options.filters.calendarId) continue;
       if (options.filters?.category && event.category !== options.filters.category) continue;
       if (options.filters?.priority && event.priority !== options.filters.priority) continue;
@@ -1510,41 +1511,92 @@ export class ShavinApp {
       if (ok) this.deleteEvent(event, 'all', occurrence);
       return;
     }
-    const options = h('div', { class: 'modal-actions', style: { flexDirection: 'column', alignItems: 'stretch' } }, [
-      h('button', { type: 'button', class: 'subtle-btn', onclick: () => { modal.close(); this.deleteEvent(event, 'occurrence', occurrence); } }, this.t('thisOccurrence')),
-      h('button', { type: 'button', class: 'subtle-btn', onclick: () => { modal.close(); this.deleteEvent(event, 'future', occurrence); } }, this.t('thisAndFuture')),
-      h('button', { type: 'button', class: 'danger-btn', onclick: () => { modal.close(); this.deleteEvent(event, 'all', occurrence); } }, this.t('allSeries'))
-    ]);
-    const modal = await this.openCustomModal(this.t('deleteSeriesConfirm'), options);
+    // The handlers receive the dialog's own close function: the awaiting
+    // promise only settles when the dialog closes, so a handler that captured
+    // the `modal` binding of an `await` would throw before the choice ran.
+    return this.openCustomModal(this.t('deleteSeriesConfirm'), (close) => h('div', {
+      class: 'modal-actions',
+      style: { flexDirection: 'column', alignItems: 'stretch' }
+    }, [
+      h('button', { type: 'button', class: 'subtle-btn', onclick: () => { close(); this.deleteEvent(event, 'occurrence', occurrence); } }, this.t('thisOccurrence')),
+      h('button', { type: 'button', class: 'subtle-btn', onclick: () => { close(); this.deleteEvent(event, 'future', occurrence); } }, this.t('thisAndFuture')),
+      h('button', { type: 'button', class: 'danger-btn', onclick: () => { close(); this.deleteEvent(event, 'all', occurrence); } }, this.t('allSeries'))
+    ]));
   }
 
-  openCustomModal(title, body) {
+  openCustomModal(title, buildBody) {
     return new Promise((resolve) => {
-      const modal = openModal(h('div', {}, [h('h3', {}, title), body, h('div', { class: 'modal-actions' }, [
-        h('button', { type: 'button', class: 'subtle-btn', onclick: () => { modal.close(); resolve(null); } }, this.t('cancel'))
+      let modal = null;
+      const close = () => modal?.close();
+      const body = typeof buildBody === 'function' ? buildBody(close) : buildBody;
+      modal = openModal(h('div', {}, [h('h3', {}, title), body, h('div', { class: 'modal-actions' }, [
+        h('button', { type: 'button', class: 'subtle-btn', onclick: () => { close(); resolve(null); } }, this.t('cancel'))
       ])]), { onClose: () => resolve(null) });
     });
   }
 
+  // One Undo affordance for every record deletion (SHV-04).  The caller keeps
+  // the record as it was just before the change, so restoring is exact: the
+  // recurrence rule, exdates, overrides, dependencies and attachment
+  // references are the stored ones, not a reconstruction.
+  showUndoToast(message, restore) {
+    showToast(message, '', {
+      label: this.t('undoDelete'),
+      timeout: UNDO_WINDOW_MS,
+      onSelect: () => {
+        const restored = restore();
+        showToast(this.t(restored === false ? 'recordRestoreMissing' : 'recordRestored'), restored === false ? 'error' : 'success');
+      }
+    });
+  }
+
+  restoreEventSnapshot(snapshot) {
+    if (!snapshot?.id) return false;
+    const index = this.data.events.findIndex((entry) => entry.id === snapshot.id);
+    if (index >= 0) this.data.events[index] = snapshot;
+    else this.data.events.push(snapshot);
+    this.scheduleSave();
+    this.refresh();
+    return true;
+  }
+
   deleteEvent(event, scope, occurrence) {
+    if (this._readOnlyReason) {
+      showToast(this.t('futureSchemaReadOnly'), 'error');
+      return false;
+    }
+    const index = this.data.events.findIndex((e) => e.id === event.id);
+    const snapshot = index >= 0 ? JSON.parse(JSON.stringify(this.data.events[index])) : null;
+    // Deleting one occurrence is an EXDATE tombstone and "this and future"
+    // truncates the rule; neither is a trash operation, so neither removes the
+    // series.  Deleting the whole series soft-deletes the master and keeps its
+    // overrides in place, so Undo restores the edits too.
+    let removeSeries = false;
     if (scope === 'all' || !occurrence) {
-      this.data.events = this.data.events.filter((e) => e.id !== event.id);
+      removeSeries = Boolean(snapshot);
     } else if (scope === 'occurrence') {
       const master = this.data.events.find((e) => e.id === event.id);
       if (master) master.exdates = [...new Set([...(master.exdates || []), occurrence.date])];
     } else if (scope === 'future') {
       const master = this.data.events.find((e) => e.id === event.id);
       if (master) {
-        if (compareISO(occurrence.date, master.start.date) <= 0) {
-          this.data.events = this.data.events.filter((e) => e.id !== event.id);
-        } else {
-          master.recurrence = { ...master.recurrence, until: { date: addDaysToISO(occurrence.date, -1) }, count: null };
-        }
+        if (compareISO(occurrence.date, master.start.date) <= 0) removeSeries = true;
+        else master.recurrence = { ...master.recurrence, until: { date: addDaysToISO(occurrence.date, -1) }, count: null };
       }
+    }
+    if (removeSeries && index >= 0) {
+      this.data.events[index] = markRecordDeleted(this.data.events[index]);
     }
     this.scheduleSave();
     this.refresh();
-    showToast(this.t('eventDeleted'));
+    if (removeSeries) {
+      this.showUndoToast(this.t('eventDeleted'), () => this.restoreEventSnapshot(snapshot));
+    } else {
+      // One occurrence and "this and future" rewrite the rule; they are not a
+      // trash operation, so there is nothing to undo (SHV-04).
+      showToast(this.t(scope === 'occurrence' ? 'eventOccurrenceRemoved' : 'eventFutureRemoved'), 'success');
+    }
+    return true;
   }
 
   duplicateEvent(event) {
@@ -1572,17 +1624,33 @@ export class ShavinApp {
     showToast(this.t('taskSaved'), 'success');
   }
 
+  // Deleting a task keeps the record and every edge that points at it: the
+  // dependency graph is not detached, so Undo restores it exactly and a task
+  // that depended on this one shows the dependency as trashed instead of
+  // silently losing it (SHV-04).
   deleteTask(task) {
-    // Deleting a task cuts the edges that point at it, so no other task stays
-    // waiting on a record that no longer exists.  The affected tasks are named
-    // in a notice instead of changing silently.
-    const { tasks, affected } = detachTaskDependencies(this.data.tasks, task.id);
-    this.data.tasks = tasks.filter((item) => item.id !== task.id);
+    if (this._readOnlyReason) {
+      showToast(this.t('futureSchemaReadOnly'), 'error');
+      return false;
+    }
+    const index = this.data.tasks.findIndex((item) => item.id === task.id);
+    if (index < 0) return false;
+    const snapshot = JSON.parse(JSON.stringify(this.data.tasks[index]));
+    this.data.tasks[index] = markRecordDeleted(this.data.tasks[index]);
     this.scheduleSave();
     this.refresh();
-    if (affected.length) {
-      showToast(this.t('taskDependencyDetached', { n: this.localize(affected.length) }));
-    }
+    this.showUndoToast(this.t('taskDeleted'), () => this.restoreTaskSnapshot(snapshot));
+    return true;
+  }
+
+  restoreTaskSnapshot(snapshot) {
+    if (!snapshot?.id) return false;
+    const index = this.data.tasks.findIndex((entry) => entry.id === snapshot.id);
+    if (index >= 0) this.data.tasks[index] = snapshot;
+    else this.data.tasks.push(snapshot);
+    this.scheduleSave();
+    this.refresh();
+    return true;
   }
 
   toggleTask(task) {
@@ -1642,7 +1710,7 @@ export class ShavinApp {
       const event = link.kind === 'event' ? this.data.events.find((item) => item.id === link.id) : null;
       // A link whose record is gone is not drawn; the stored reference stays
       // untouched so a restored import can point at it again.
-      if (link.kind === 'event' && !event) continue;
+      if (link.kind === 'event' && (!event || isRecordDeleted(event))) continue;
       const label = link.kind === 'event' ? event.title : link.id;
       badges.push(h('button', {
         type: 'button',
@@ -1689,6 +1757,17 @@ export class ShavinApp {
         dataset: { state: 'waiting' },
         title: work.waitingReason
       }, `⏳ ${this.t('taskWaiting')}`));
+    }
+    if (work.trashed.length) {
+      const names = work.trashed
+        .map((id) => this.data.tasks.find((item) => item.id === id)?.title)
+        .filter(Boolean)
+        .join(' · ');
+      badges.push(h('span', {
+        class: 'task-state trashed',
+        dataset: { state: 'trashed' },
+        title: names || this.t('taskDependencyTrashed')
+      }, `🗑 ${this.t('taskDependencyTrashed')}`));
     }
     if (work.missing.length) {
       badges.push(h('span', {
@@ -2138,8 +2217,11 @@ export class ShavinApp {
     // Imported properties outside the supported subset are recorded on the
     // event; the exporter cannot write them, so the user is told instead of
     // losing them without a word (DAT-08).
-    const unsupported = unsupportedExportProperties(this.data.events);
-    const content = serializeICS(this.data.events, { calendarName: this.t('appName') });
+    // iCalendar has no trash concept, so the export carries the active
+    // calendar; a soft-deleted event stays in the JSON document and its Undo.
+    const exported = activeRecords(this.data.events);
+    const unsupported = unsupportedExportProperties(exported);
+    const content = serializeICS(exported, { calendarName: this.t('appName') });
     const result = await bridge.saveFile('ShavinCalendar.ics', content);
     if (!result.ok) {
       if (!result.cancelled) showToast(this.transferError(result), 'error');
@@ -3188,8 +3270,15 @@ export class ShavinApp {
   }
 
   deleteInboxItem(id) {
+    if (this._readOnlyReason) {
+      showToast(this.t('futureSchemaReadOnly'), 'error');
+      return null;
+    }
     const index = this.data.inbox.findIndex((entry) => entry?.id === id);
     if (index < 0) return null;
+    // The inbox keeps its own state machine; the snapshot is what makes Undo
+    // restore the exact prior state, including a conversion trace.
+    const snapshot = JSON.parse(JSON.stringify(this.data.inbox[index]));
     let next;
     try {
       next = markInboxDeleted(this.data.inbox[index]);
@@ -3200,8 +3289,24 @@ export class ShavinApp {
     this.data.inbox[index] = next;
     this.scheduleSave();
     this.refresh();
-    showToast(this.t('inboxDeleted'), 'success');
+    this.showUndoToast(this.t('inboxDeleted'), () => this.restoreInboxSnapshot(snapshot));
     return next;
+  }
+
+  restoreInboxSnapshot(snapshot) {
+    if (!snapshot?.id) return false;
+    let restored;
+    try {
+      restored = normalizeInboxItem(snapshot);
+    } catch {
+      return false;
+    }
+    const index = this.data.inbox.findIndex((entry) => entry?.id === restored.id);
+    if (index >= 0) this.data.inbox[index] = restored;
+    else this.data.inbox.push(restored);
+    this.scheduleSave();
+    this.refresh();
+    return true;
   }
 
   // ---------- inbox → event/task/note (P4-05 / CAP-05) ----------
@@ -3824,7 +3929,7 @@ export class ShavinApp {
     const list = Array.isArray(this.data.trades) ? this.data.trades : [];
     if (this._tradeDraftId) {
       const open = list.find((entry) => entry?.id === this._tradeDraftId);
-      if (open && open.state === 'draft') return open;
+      if (open && open.state === 'draft' && !isRecordDeleted(open)) return open;
     }
     return sortedTradeEntries(list, { includeDecided: false })[0] || null;
   }
@@ -3885,6 +3990,58 @@ export class ShavinApp {
     this._tradeDraftId = id;
     this.refresh();
     byId('tradeSetup')?.focus();
+  }
+
+  async confirmDeleteTrade(id) {
+    if (this.tradeReadOnly) {
+      showToast(this.t('tradeReadOnly'), 'error');
+      return false;
+    }
+    const entry = this.data.trades.find((item) => item?.id === id);
+    if (!entry || isRecordDeleted(entry)) return false;
+    const ok = await openConfirm(this, this.t('tradeDeleteConfirm'), {
+      okLabel: this.t('tradeDeleteAction'),
+      title: this.t('tradeDeleteTitle'),
+      danger: true
+    });
+    if (!ok) return false;
+    return this.deleteTrade(id);
+  }
+
+  deleteTrade(id) {
+    if (this.tradeReadOnly) {
+      showToast(this.t('tradeReadOnly'), 'error');
+      return false;
+    }
+    const index = this.data.trades.findIndex((item) => item?.id === id);
+    if (index < 0) return false;
+    const snapshot = JSON.parse(JSON.stringify(this.data.trades[index]));
+    this.data.trades[index] = markTradeDeleted(this.data.trades[index]);
+    // The form must not keep binding a draft that just left the page.
+    if (this._tradeDraftId === id) {
+      this._tradeDraftId = null;
+      this._tradeNewDraft = true;
+    }
+    this.scheduleSave();
+    this.refresh();
+    this.showUndoToast(this.t('tradeDeleted'), () => this.restoreTradeSnapshot(snapshot));
+    return true;
+  }
+
+  restoreTradeSnapshot(snapshot) {
+    if (!snapshot?.id) return false;
+    let restored;
+    try {
+      restored = restoreTradeEntry(snapshot);
+    } catch {
+      return false;
+    }
+    const index = this.data.trades.findIndex((entry) => entry?.id === restored.id);
+    if (index >= 0) this.data.trades[index] = restored;
+    else this.data.trades.push(restored);
+    this.scheduleSave();
+    this.refresh();
+    return true;
   }
 
   // The draft is created by the first edit, not by opening the page: an empty
@@ -4060,12 +4217,12 @@ export class ShavinApp {
   tradeLinkTarget(link) {
     if (link?.kind === 'event') {
       const event = this.data.events.find((item) => item?.id === link.id);
-      if (!event?.start?.date) return null;
+      if (!event?.start?.date || isRecordDeleted(event)) return null;
       return { label: `${this.formatDate(event.start.date)} · ${event.title}` };
     }
     if (link?.kind === 'task') {
       const task = this.data.tasks.find((item) => item?.id === link.id);
-      return task ? { label: task.title } : null;
+      return task && !isRecordDeleted(task) ? { label: task.title } : null;
     }
     if (link?.kind === 'note') {
       try {
@@ -4095,11 +4252,11 @@ export class ShavinApp {
       out.push({ kind, id, label });
     };
     for (const event of this.data.events) {
-      if (!event?.id || !expandOccurrences(event, date, date).length) continue;
+      if (!event?.id || isRecordDeleted(event) || !expandOccurrences(event, date, date).length) continue;
       push('event', event.id, `${this.formatDate(date)} · ${event.title}`);
     }
     for (const task of this.data.tasks) {
-      if (!task?.id || task.dueDate !== date) continue;
+      if (!task?.id || isRecordDeleted(task) || task.dueDate !== date) continue;
       push('task', task.id, task.title);
     }
     const note = this.getNote(date).trim();
@@ -4133,7 +4290,7 @@ export class ShavinApp {
     const kind = String(value).slice(0, separator);
     const linkId = String(value).slice(separator + 1);
     const entry = (Array.isArray(this.data.trades) ? this.data.trades : []).find((item) => item?.id === id);
-    if (!entry || !linkId) return false;
+    if (!entry || isRecordDeleted(entry) || !linkId) return false;
     const links = Array.isArray(entry.links) ? entry.links : [];
     if (links.some((link) => link.kind === kind && link.id === linkId)) return false;
     if (links.length >= TRADE_LINKS_MAX) {
@@ -4145,7 +4302,7 @@ export class ShavinApp {
 
   removeTradeLink(id, link) {
     const entry = (Array.isArray(this.data.trades) ? this.data.trades : []).find((item) => item?.id === id);
-    if (!entry) return false;
+    if (!entry || isRecordDeleted(entry)) return false;
     const links = (Array.isArray(entry.links) ? entry.links : [])
       .filter((item) => !(item.kind === link?.kind && item.id === link?.id));
     return this.setTradeLinks(id, links);
@@ -4921,7 +5078,7 @@ export class ShavinApp {
     byId('tradingSessionsTitle').textContent = this.t('tradingSessions');
     byId('statusZone').textContent = `${this.prefs.timeZoneId} · ${this.formatSecondaryAll(this.selectedISO)}`;
     const inboxActive = inboxCounts(this.data.inbox).active;
-    byId('statusCounts').textContent = `${this.data.events.length} ${this.t('eventCount')} · ${this.data.tasks.length} ${this.t('taskCount')} · ${Object.keys(this.data.notes).length} ${this.t('noteCount')} · ${this.t('inboxCountSummary', { n: this.localize(inboxActive) })}`;
+    byId('statusCounts').textContent = `${activeRecords(this.data.events).length} ${this.t('eventCount')} · ${activeRecords(this.data.tasks).length} ${this.t('taskCount')} · ${Object.keys(this.data.notes).length} ${this.t('noteCount')} · ${this.t('inboxCountSummary', { n: this.localize(inboxActive) })}`;
     byId('statusData').textContent = this.t('dataSafe');
   }
 
@@ -5082,8 +5239,8 @@ export class ShavinApp {
     }
 
     for (const task of this.data.tasks) {
-      // A finished or cancelled task is not a reminder source.
-      if (!isTaskOpen(task) || !task.dueDate) continue;
+      // A finished, cancelled or trashed task is not a reminder source.
+      if (!isTaskOpen(task) || isRecordDeleted(task) || !task.dueDate) continue;
       const reminders = task.reminders?.length
         ? task.reminders
         : (task.reminderMinutes != null ? [{ minutesBefore: task.reminderMinutes }] : []);

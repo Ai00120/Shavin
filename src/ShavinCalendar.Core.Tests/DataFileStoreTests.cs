@@ -237,6 +237,43 @@ public sealed class DataFileStoreTests : IDisposable
         Assert.Contains(_store.ListBackups(), entry => entry.Name.Contains("pre-migration"));
     }
 
+    // SHV-04: a soft-deleted record is still user data. The host never filters,
+    // rewrites or drops a record, so a `deletedAt` marker must survive the real
+    // save/load path byte for byte; only the UI decides what a view shows.
+    [Fact]
+    public async Task Soft_deleted_records_survive_a_save_and_load_round_trip()
+    {
+        var json = """
+        {
+          "schemaVersion": 4,
+          "preferences": {},
+          "notes": {},
+          "events": [
+            { "id": "e1", "title": "trashed", "start": { "date": "2025-03-21", "time": "09:00", "tz": "UTC" },
+              "allDay": false, "durationMinutes": 60, "deletedAt": "2026-12-29T10:00:00.000Z" }
+          ],
+          "tasks": [
+            { "id": "t1", "title": "trashed", "deletedAt": "2026-12-29T10:00:00.000Z" }
+          ],
+          "trades": [
+            { "id": "tr1", "setup": "trashed", "deletedAt": "2026-12-29T10:00:00.000Z" }
+          ]
+        }
+        """;
+        var data = DataShapeValidator.Parse(json);
+
+        var result = await _store.SaveAsync(data);
+        Assert.True(result.Ok, result.Error);
+
+        var loaded = await _store.LoadAsync();
+        Assert.Equal("2026-12-29T10:00:00.000Z",
+            loaded.Data.GetProperty("events")[0].GetProperty("deletedAt").GetString());
+        Assert.Equal("2026-12-29T10:00:00.000Z",
+            loaded.Data.GetProperty("tasks")[0].GetProperty("deletedAt").GetString());
+        Assert.Equal("2026-12-29T10:00:00.000Z",
+            loaded.Data.GetProperty("trades")[0].GetProperty("deletedAt").GetString());
+    }
+
     [Fact]
     public async Task Persian_document_within_the_canonical_cap_is_saved_as_raw_utf8()
     {

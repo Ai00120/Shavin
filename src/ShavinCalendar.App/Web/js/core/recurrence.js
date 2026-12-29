@@ -2,6 +2,7 @@
 // Expanding in wall-clock space is what keeps "09:00 every Monday" at 09:00
 // across DST transitions; instants are derived afterwards by timezone.js.
 import { addDaysToISO, compareISO, daysInGregorianMonth, isoToJDN, jdnToISO } from './civil.js';
+import { isRecordDeleted } from './record-lifecycle.js';
 
 const WEEKDAYS = Object.freeze({ SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 });
 const WEEKDAY_TOKENS = Object.freeze(['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']);
@@ -322,6 +323,9 @@ function exdateMatches(exdates, date, time) {
 }
 
 export function expandOccurrences(event, rangeStartISO, rangeEndISO, options = {}) {
+  // A soft-deleted event has no occurrences in any derived query; the stored
+  // record keeps its recurrence details so Undo can bring the series back.
+  if (isRecordDeleted(event)) return [];
   const allDay = Boolean(event.allDay);
   const start = event.start || {};
   if (!start.date) return [];

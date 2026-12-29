@@ -14,6 +14,7 @@ import {
   buildInboxConversion, applyInboxConversion, buildInboxConversionRevert, applyInboxConversionRevert
 } from '../src/ShavinCalendar.App/Web/js/core/inbox-convert.js';
 import { createInboxItem, reopenInboxItem, inboxCounts } from '../src/ShavinCalendar.App/Web/js/core/inbox.js';
+import { isRecordDeleted } from '../src/ShavinCalendar.App/Web/js/core/record-lifecycle.js';
 import {
   SCHEMA_VERSION, createDefaultData, validateData, serializeData, parseDataJson
 } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
@@ -217,7 +218,7 @@ test('a converted item and its target survive a save/load round-trip', () => {
   assert.equal(reloaded.events.length, 1);
 });
 
-test('undo removes the created record and reopens the source item', () => {
+test('undo soft-deletes the created record and reopens the source item', () => {
   const item = capture('جلسه با تیم', 'event');
   const data = documentWith(item);
   applyInboxConversion(data, item.id, {
@@ -228,7 +229,8 @@ test('undo removes the created record and reopens the source item', () => {
 
   assert.equal(plan.type, 'event');
   assert.equal(plan.remove.id, data.events[0]?.id ?? plan.remove.id);
-  assert.equal(data.events.length, 0, 'the created event is removed');
+  assert.equal(data.events.length, 1, 'the created event stays in the document (SHV-04)');
+  assert.equal(isRecordDeleted(data.events[0]), true, 'undo marks it deleted instead of destroying it');
   assert.equal(data.inbox[0].state, 'open', 'a confirmed kind reopens as open');
   assert.equal(data.inbox[0].convertedTo, null, 'the trace is cleared');
   assert.equal(data.inbox[0].rawText, item.rawText, 'the raw text is kept');
@@ -239,7 +241,8 @@ test('undo removes the created record and reopens the source item', () => {
     type: 'event', input: captureReviewEventInput(eventReview()), now: '2026-12-16T11:00:00.000Z'
   });
   assert.equal(again.id, `evt_${item.id}`);
-  assert.equal(data.events.length, 1);
+  assert.equal(data.events.length, 1, 'the soft-deleted target is revived, not duplicated');
+  assert.equal(isRecordDeleted(data.events[0]), false);
 });
 
 test('converting confirms the kind and undo reopens the item with it', () => {
@@ -254,7 +257,8 @@ test('converting confirms the kind and undo reopens the item with it', () => {
   applyInboxConversionRevert(data, task.id);
   applyInboxConversionRevert(data, draft.id);
 
-  assert.equal(data.tasks.length, 0);
+  assert.equal(data.tasks.length, 1);
+  assert.equal(isRecordDeleted(data.tasks[0]), true, 'the created task is soft-deleted');
   assert.equal(data.notes[inboxNoteKey('2026-12-16')], undefined, 'an emptied day note is removed');
   assert.equal(data.inbox[0].state, 'open', 'the confirmed kind reopens as open');
   assert.equal(data.inbox[0].kind, 'task', 'converting confirmed the kind');

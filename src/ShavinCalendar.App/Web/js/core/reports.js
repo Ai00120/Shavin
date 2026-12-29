@@ -29,6 +29,7 @@ import { expandOccurrences } from './recurrence.js';
 import { isTaskOpen, taskStatus } from './model.js';
 import { focusElapsedMs } from './focus.js';
 import { TRADE_ADHERENCE_LEVELS } from './trade-journal.js';
+import { isRecordDeleted } from './record-lifecycle.js';
 
 export const REPORT_PERIODS = Object.freeze(['day', 'week', 'month']);
 export const REPORT_DEFAULT_PERIOD = 'day';
@@ -293,8 +294,9 @@ function eventMetrics(events, range, timeZoneId) {
   for (const event of events) {
     if (!isObject(event) || !event.id || !event.start?.date) continue;
     // A cancelled event is not on the plan, so it is not counted and cannot be
-    // drilled into as a planned item.
-    if (event.status === 'cancelled') continue;
+    // drilled into as a planned item; a soft-deleted one is not on the plan
+    // either, because the user removed it.
+    if (event.status === 'cancelled' || isRecordDeleted(event)) continue;
     let list = [];
     try {
       list = expandOccurrences(event, range.from, range.to, { maxOccurrences: 1000 });
@@ -367,7 +369,7 @@ function taskMetrics(tasks, range, todayISO) {
   let doneDueInRange = 0;
 
   for (const task of tasks) {
-    if (!isObject(task) || !task.id) continue;
+    if (!isObject(task) || !task.id || isRecordDeleted(task)) continue;
     const status = taskStatus(task);
     const dueDate = task.dueDate && isValidISO(task.dueDate) ? task.dueDate : null;
     if (status === 'done') {
@@ -504,7 +506,7 @@ function tradeMetrics(trades, range) {
   const adherenceKnown = [];
   let full = 0;
   for (const entry of trades) {
-    if (!isObject(entry) || !entry.id) continue;
+    if (!isObject(entry) || !entry.id || isRecordDeleted(entry)) continue;
     if (!isValidISO(entry.date) || !inRange(entry.date, range)) continue;
     if (entry.state === 'approved') {
       approved.push(entry);

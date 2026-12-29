@@ -10,6 +10,7 @@ import { DEFAULT_CATEGORIES, TASK_STATUSES, taskStatus } from './model.js';
 import { validateTaskDependencyGraph } from './task-graph.js';
 import { normalizeInboxItem, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX } from './inbox.js';
 import { attachmentListErrors } from './attachments.js';
+import { isDeletionTimestamp } from './record-lifecycle.js';
 import { normalizeHotkeyGesture, HOTKEY_DEFAULT_GESTURE } from './hotkey.js';
 import { CAPACITY_DEFAULTS, normalizeCapacityParams } from './day-capacity.js';
 // Pre-trade plans (P6-02) are an additive, optional document section plus an
@@ -914,6 +915,9 @@ export function validateData(data) {
       if (!isValidTimeZone(event?.start?.tz || 'UTC')) errors.push(`events[${index}].start.tz`);
       errors.push(...attachmentListErrors(event?.attachments, `events[${index}].attachments`));
       if (!isReminderList(event?.reminders)) errors.push(`events[${index}].reminders`);
+      // Reversible deletion is one optional timestamp; a stored record that
+      // carries another value is a writer bug, not a state the page can render.
+      if (event?.deletedAt != null && !isDeletionTimestamp(event.deletedAt)) errors.push(`events[${index}].deletedAt`);
     });
   }
   // A stored task must keep its lifecycle consistent: an unknown status or a
@@ -933,6 +937,7 @@ export function validateData(data) {
       if (task?.dueHistory != null && !Array.isArray(task.dueHistory)) errors.push(`tasks[${index}].dueHistory`);
       if (!isReminderList(task?.reminders)) errors.push(`tasks[${index}].reminders`);
       errors.push(...attachmentListErrors(task?.attachments, `tasks[${index}].attachments`));
+      if (task?.deletedAt != null && !isDeletionTimestamp(task.deletedAt)) errors.push(`tasks[${index}].deletedAt`);
     });
     // A cycle or a reference to a task that is not in the document is a fact
     // about the stored data, not a reason to refuse the document: it is
@@ -965,6 +970,7 @@ export function validateData(data) {
         if (!isObject(entry?.plannedRisk) || !TRADE_RISK_MODES.includes(entry.plannedRisk.mode)) {
           errors.push(`trades[${index}].plannedRisk`);
         }
+        if (entry?.deletedAt != null && !isDeletionTimestamp(entry.deletedAt)) errors.push(`trades[${index}].deletedAt`);
         if ((entry?.state === 'approved' || entry?.state === 'skipped') && typeof entry?.planDecidedAt !== 'string') {
           errors.push(`trades[${index}].planDecidedAt`);
         }

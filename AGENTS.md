@@ -423,6 +423,31 @@ python3 scripts/make_manifest.py --final
   `tests-js/companion-preferences.test.js` and
   `tests-js/browser/trading-sessions.mjs`; docs live in
   `docs/TRADING_SESSIONS_FA.md`.
+- Reversible deletion (SHV-04) is a state change, not a removal: an event, task
+  or trade plan keeps its record with an optional `deletedAt` ISO marker
+  (absent = active), so schema v4 is unchanged, no migration runs, and a
+  document written before it loads with every record active. `js/core/record-lifecycle.js`
+  is pure and owns `UNDO_WINDOW_MS` (15 s), `normalizeDeletedAt`,
+  `isRecordDeleted`, `activeRecords`, `markRecordDeleted` (idempotent copy) and
+  `restoreRecord`; `model.js` re-exports them and `isTaskOpen` returns false for
+  a deleted task, so review, Now & Next and reminders inherit the rule.
+  `expandOccurrences` returns no occurrence for a deleted event, search never
+  indexes one, and reports, trade report, activity, footer counts and the
+  dependency graph filter through the same predicate (a trashed dependency is
+  reported as `trashed`, never `missing`, and `detachTaskDependencies` is not
+  called). The Inbox keeps its own `state: 'deleted'` machine and only gains the
+  shared Undo toast; a conversion revert soft-deletes instead of splicing. Each
+  delete route shows one accessible Undo button
+  (`showToast(message, kind, { label, onSelect, timeout })`) for 15 s: a plain
+  notice waits in the existing bounded queue instead of replacing it, a queued
+  action is never evicted, and an action whose window closed while queued is
+  dropped. No attachment is removed and the full-document export and backups
+  keep soft-deleted records. Trash management is SHV-05. Guarded by
+  `tests-js/soft-delete.test.js`, `tests-js/browser/soft-delete.mjs`, the
+  updated `tests-js/inbox-convert.test.js`/`tests-js/overlay-fit.test.js` and
+  the Core `DataFileStoreTests` round trip; docs live in `docs/SOFT_DELETE.md`.
+  Windows runtime behaviour is NOT RUN.
+
 - Damaged settings never block startup: `normalizePreferences` in `storage.js`
   validates and defaults every preference key on its own, unknown keys are kept,
   and a broken `preferences` block is not a document error (neither
@@ -525,9 +550,10 @@ python3 scripts/make_manifest.py --final
   write, `findTaskDependencyCycles`/`validateTaskDependencyGraph` report a stored
   cycle, a dangling reference or a self edge (warnings in `validateData`, never a
   blocked startup), `taskWorkState` derives `blocked` (an open dependency) or
-  `waiting` (the user's reason) and nothing stores that state, and
-  `detachTaskDependencies` cuts the edges pointing at a deleted task while
-  `deleteTask` names the affected tasks in a notice. `taskPostponeStats` counts
+  `waiting` (the user's reason) and nothing stores that state, and since SHV-04
+  a soft-deleted task keeps its edges: `taskWorkState` reports the target in
+  `trashed` (not `missing`, not blocking) and `detachTaskDependencies` is a
+  separate explicit repair, not part of `deleteTask`. `taskPostponeStats` counts
   only recorded moves where `to > from` (a first date or an earlier date is not a
   postpone; the count is never stored), and no path reschedules a task
   automatically. Guarded by `tests-js/task-graph.test.js` and

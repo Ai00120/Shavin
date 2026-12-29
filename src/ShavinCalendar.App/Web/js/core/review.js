@@ -18,7 +18,7 @@
 // its real instants so that property is observable, not assumed.
 import { addDaysToISO, compareISO, daysBetweenISO, isValidISO } from './civil.js';
 import { isValidTimeZone, wallParts, wallTimeToInstant, weekdayIndexForISO } from './timezone.js';
-import { isTaskOpen, taskStatus } from './model.js';
+import { isTaskOpen, isRecordDeleted, taskStatus } from './model.js';
 import { taskDueHistoryAfterChange, taskWorkState } from './task-graph.js';
 import { focusElapsedMs } from './focus.js';
 import { jalaliToISO, parseJalaliDateKey } from './jalali.js';
@@ -139,7 +139,7 @@ function unavailable() {
 function completedItems(tasks, range, timeZoneId, totals) {
   const items = [];
   for (const task of tasks) {
-    if (!isObject(task) || !task.id) continue;
+    if (!isObject(task) || !task.id || isRecordDeleted(task)) continue;
     if (taskStatus(task) !== 'done') continue;
     const day = reviewDayFor(task.completedAt, timeZoneId);
     if (!day) {
@@ -175,7 +175,7 @@ function taskDaysOverdue(task, todayISO) {
 function overdueItems(tasks, todayISO) {
   const items = [];
   for (const task of tasks) {
-    if (!isObject(task) || !task.id || !isTaskOpen(task)) continue;
+    if (!isObject(task) || !task.id || isRecordDeleted(task) || !isTaskOpen(task)) continue;
     if (!task.dueDate || !isValidISO(task.dueDate)) continue;
     const work = taskWorkState(task, tasks);
     // A blocked or waiting task belongs to the waiting section so one task is
@@ -205,7 +205,7 @@ function overdueItems(tasks, todayISO) {
 function waitingItems(tasks, todayISO) {
   const items = [];
   for (const task of tasks) {
-    if (!isObject(task) || !task.id || !isTaskOpen(task)) continue;
+    if (!isObject(task) || !task.id || isRecordDeleted(task) || !isTaskOpen(task)) continue;
     const work = taskWorkState(task, tasks);
     if (work.state !== 'blocked' && work.state !== 'waiting') continue;
     items.push({

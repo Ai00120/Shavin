@@ -3,7 +3,7 @@
 // no edge, state or count is stored a second time, and nothing reschedules a
 // task on its own — the only writer is the user saving the editor.
 import { compareISO, isValidISO } from './civil.js';
-import { TASK_DUE_HISTORY_MAX, isTaskOpen } from './model.js';
+import { TASK_DUE_HISTORY_MAX, isRecordDeleted, isTaskOpen } from './model.js';
 
 // How many recorded postponements make the pattern "repeated".  It is a
 // display threshold, not a stored flag, so it can move without a migration.
@@ -121,28 +121,34 @@ export function wouldCreateTaskDependencyCycle(tasks, taskId, dependencyIds) {
 // `blocked` is derived from the dependencies themselves: a task is blocked while
 // at least one task it depends on is still open.  `waiting` is the user's own
 // declaration with a reason.  A dependency that is `done` or `cancelled` no
-// longer blocks, and a missing one is reported instead of blocking forever.
+// longer blocks, a missing one is reported instead of blocking forever, and a
+// dependency that sits in Trash is named separately: the edge is kept, so
+// restoring that task restores the graph unchanged.
 export function taskWorkState(task, tasks) {
   const waitingReason = String(task?.waitingReason ?? '').trim();
-  if (!task || !isTaskOpen(task)) {
-    return { state: 'closed', blockedBy: [], missing: [], waitingReason };
+  if (!task || isRecordDeleted(task) || !isTaskOpen(task)) {
+    return { state: 'closed', blockedBy: [], trashed: [], missing: [], waitingReason };
   }
   const index = taskIndex(tasks);
   const blockedBy = [];
+  const trashed = [];
   const missing = [];
   for (const dependencyId of taskDependencyIds(task)) {
     if (dependencyId === task.id) continue;
     const dependency = index.get(dependencyId);
     if (!dependency) missing.push(dependencyId);
+    else if (isRecordDeleted(dependency)) trashed.push(dependencyId);
     else if (isTaskOpen(dependency)) blockedBy.push(dependencyId);
   }
   const state = blockedBy.length ? 'blocked' : (waitingReason ? 'waiting' : 'ready');
-  return { state, blockedBy, missing, waitingReason };
+  return { state, blockedBy, trashed, missing, waitingReason };
 }
 
-// Removing a task cuts the edges that point at it, so no task is left blocked by
-// a record that no longer exists.  The affected ids are returned for the notice
-// the user sees; the removed task itself is not touched here.
+// Cutting the edges that point at a task is now an explicit repair action, not
+// part of deletion: a soft-deleted task stays in the document, so its edges
+// resolve and Undo restores the graph exactly (SHV-04).  The affected ids are
+// returned for the notice the user sees; the removed task itself is not touched
+// here.
 export function detachTaskDependencies(tasks, removedId) {
   const list = Array.isArray(tasks) ? tasks : [];
   const affected = [];

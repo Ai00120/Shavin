@@ -7,6 +7,7 @@
 // The source is neither copied into the target nor deleted: it keeps
 // `convertedTo` as the reference and its raw text (ADR-002, one data core).
 import { normalizeEvent, normalizeTask } from './model.js';
+import { markRecordDeleted } from './record-lifecycle.js';
 import { isValidISO } from './civil.js';
 import { isoToJalali, jalaliDateKey } from './jalali.js';
 import {
@@ -236,9 +237,12 @@ export function applyInboxConversionRevert(data, itemId, options = {}) {
   });
 
   if (plan.remove) {
+    // Undoing a conversion is still a record deletion, so the target is marked
+    // instead of being spliced out: no user record is destroyed by any path,
+    // and a later conversion reuses the same derived id (SHV-04).
     const list = plan.remove.type === 'event' ? doc.events : doc.tasks;
     const removeIndex = list.findIndex((record) => record && record.id === plan.remove.id);
-    if (removeIndex >= 0) list.splice(removeIndex, 1);
+    if (removeIndex >= 0) list[removeIndex] = markRecordDeleted(list[removeIndex], { now: options.now });
   }
   if (plan.note) {
     if (plan.note.text) doc.notes[plan.note.key] = plan.note.text;

@@ -1,7 +1,8 @@
 import { ShavinApp } from './ui/app.js';
 import { bridge } from './ui/bridge.js';
 import {
-  normalizeEvent, normalizeTask, transitionTask, filterTasks, taskStatus, isTaskOpen, TASK_STATUSES
+  normalizeEvent, normalizeTask, transitionTask, filterTasks, taskStatus, isTaskOpen, TASK_STATUSES,
+  isRecordDeleted, activeRecords, markRecordDeleted, restoreRecord, UNDO_WINDOW_MS
 } from './core/model.js';
 import {
   normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted, inboxCounts
@@ -25,6 +26,7 @@ import {
   detachTaskDependencies, findTaskDependencyCycles, isRepeatedlyPostponed, taskPostponeStats,
   taskWorkState, validateTaskDependencyGraph, wouldCreateTaskDependencyCycle
 } from './core/task-graph.js';
+import { markTradeDeleted, restoreTradeEntry, tradeEntries } from './core/trade-journal.js';
 
 document.body.classList.add(bridge.isHost ? 'host' : 'web');
 const app = new ShavinApp();
@@ -39,12 +41,14 @@ window.ShavinCore = {
   buildPersonalReport,
   detachTaskDependencies, findTaskDependencyCycles, isRepeatedlyPostponed, taskPostponeStats,
   taskWorkState, validateTaskDependencyGraph, wouldCreateTaskDependencyCycle,
+  isRecordDeleted, activeRecords, markRecordDeleted, restoreRecord, UNDO_WINDOW_MS,
   reminderKey, reminderFireState, reminderFireKey, reminderActionToken,
   applyReminderAction, normalizeReminderActionState,
   buildReminderPlan, serializeReminderPlan,
   startFocusSession, pauseFocusSession, resumeFocusSession, endFocusSession, touchFocusSession,
   focusElapsedMs, recoverFocusSession, appendFocusSession, focusDayProgress, focusHistory,
-  normalizeFocusDocument, shouldMuteNotification, focusClockParts
+  normalizeFocusDocument, shouldMuteNotification, focusClockParts,
+  markTradeDeleted, restoreTradeEntry, tradeEntries
 };
 
 app.init().catch((error) => {

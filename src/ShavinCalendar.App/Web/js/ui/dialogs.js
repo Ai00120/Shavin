@@ -3,7 +3,8 @@ import { h, openModal, button, iconButton, formRow, field, select, showToast } f
 import { COMMON_TIME_ZONES } from '../core/timezone.js';
 import { PRIORITIES, STATUSES, TASK_LINK_KINDS, TASK_NEXT_ACTION_MAX, TASK_ESTIMATE_MAX_MINUTES,
   TASK_WAITING_REASON_MAX,
-  allowedTaskTransitions, normalizeEvent, normalizeTask, eventEditInitial, buildEventEditPayload } from '../core/model.js';
+  allowedTaskTransitions, normalizeEvent, normalizeTask, eventEditInitial, buildEventEditPayload,
+  isRecordDeleted } from '../core/model.js';
 import { taskDueHistoryAfterChange, taskPostponeStats, wouldCreateTaskDependencyCycle } from '../core/task-graph.js';
 import { TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import { WEEKDAY_TOKENS } from '../core/recurrence.js';
@@ -231,6 +232,7 @@ export function openTaskEditor(state, { task = null, date } = {}) {
   const eventLinkSelect = select([
     { value: '', label: t('taskLinkNone') },
     ...state.data.events
+      .filter((event) => !isRecordDeleted(event) || links.some((link) => link.kind === 'event' && link.id === event.id))
       .slice()
       .sort((a, b) => String(b.start?.date || '').localeCompare(String(a.start?.date || '')))
       .slice(0, TASK_LINK_OPTION_LIMIT)
@@ -252,7 +254,10 @@ export function openTaskEditor(state, { task = null, date } = {}) {
   // without the user seeing it.
   const dependencies = Array.isArray(source.dependsOn) ? source.dependsOn : [];
   const dependencyCandidates = state.data.tasks
-    .filter((candidate) => candidate.id !== source.id)
+    // A trashed task is hidden as a new choice but kept while it is already a
+    // dependency, so saving never drops an edge the user did not touch.
+    .filter((candidate) => candidate.id !== source.id
+      && (!isRecordDeleted(candidate) || dependencies.includes(candidate.id)))
     .slice()
     .sort((a, b) => String(a.dueDate || '9999-12-31').localeCompare(String(b.dueDate || '9999-12-31'))
       || String(a.title).localeCompare(String(b.title)))
@@ -271,7 +276,7 @@ export function openTaskEditor(state, { task = null, date } = {}) {
     selected: dependencies.includes(candidate.id) ? true : null
   }, candidate.missing
     ? `${t('taskDependencyMissing')} · ${candidate.id}`
-    : `${candidate.title}${candidate.dueDate ? ` · ${state.formatDate(candidate.dueDate)}` : ''}`)));
+    : `${candidate.title}${isRecordDeleted(candidate) ? ` · ${t('taskDependencyTrashed')}` : ''}${candidate.dueDate ? ` · ${state.formatDate(candidate.dueDate)}` : ''}`)));
   const waitingInput = field('text', {
     id: 'taskWaitingReasonInput',
     value: source.waitingReason || '',
@@ -401,6 +406,7 @@ export function openSearch(state) {
     state.searchFilters.category = category.value || null;
     state.searchFilters.priority = priority.value || null;
     const items = state.data.events
+      .filter((event) => !isRecordDeleted(event))
       .filter((event) => state.eventMatches(event, state.searchQuery))
       .filter((event) => !state.searchFilters.category || event.category === state.searchFilters.category)
       .filter((event) => !state.searchFilters.priority || event.priority === state.searchFilters.priority)

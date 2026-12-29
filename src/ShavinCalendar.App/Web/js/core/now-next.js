@@ -5,6 +5,7 @@ import { addDaysToISO } from './civil.js';
 import { isValidTimeZone, wallParts, wallTimeToInstant } from './timezone.js';
 import { eventDurationMinutes } from './recurrence.js';
 import { isTaskOpen } from './model.js';
+import { isRecordDeleted } from './record-lifecycle.js';
 
 export const NOW_NEXT_HORIZON_DAYS = 30;
 export const PRIORITY_ORDER = Object.freeze({ none: 0, low: 1, normal: 2, high: 3, urgent: 4 });
@@ -114,7 +115,7 @@ export function selectNowNext({
     if ((PRIORITY_ORDER[nextEvent.event.priority] ?? 0) >= PRIORITY_ORDER.high) nextEvent.reason.push('high-priority');
   }
 
-  const openTasks = tasks.filter((task) => task && isTaskOpen(task) && task.dueDate);
+  const openTasks = tasks.filter((task) => task && isTaskOpen(task) && !isRecordDeleted(task) && task.dueDate);
   const dated = openTasks
     .map((task) => ({
       task,
@@ -159,7 +160,7 @@ export function selectNowNext({
     currentEvents,
     nextEvent,
     nextTask,
-    openTaskCount: tasks.filter((task) => task && isTaskOpen(task)).length,
+    openTaskCount: tasks.filter((task) => task && isTaskOpen(task) && !isRecordDeleted(task)).length,
     horizonDays
   };
 }

@@ -2,8 +2,8 @@
 // postpone counter (P5-02 / TSK-02): the day list draws a blocked and a waiting
 // indicator plus the postpone count read from the stored history, the editor
 // loads and saves the edges and the reason, a cycle is refused before it is
-// stored, deleting a task cuts the edges that point at it, and a reload keeps
-// every edge and the history.
+// stored, deleting a task keeps the record and the edges that point at it
+// (SHV-04 soft delete), and a reload keeps every edge and the history.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -139,21 +139,26 @@ assert.ok(afterPostpone.history[3].at, 'the move carries the time it happened');
 assert.equal(await page.evaluate(() => window.ShavinCore.taskPostponeStats(window.ShavinApp.data.tasks.find((t) => t.id === 'task_late')).count), 4);
 assert.equal(await page.evaluate(() => window.ShavinApp.data.tasks.find((t) => t.id === 'task_prereq').dueDate), seeded.day, 'no other task is rescheduled');
 
-// ---------- AC-2: deleting a task cuts the edges that point at it ----------
+// ---------- AC-2: deleting a task keeps the record and its edges ----------
 await page.locator('#taskList .task-item[data-task-id="task_prereq"] .del').click();
 await page.waitForTimeout(400);
 const afterDelete = await page.evaluate(() => {
   const app = window.ShavinApp;
+  const prereq = app.data.tasks.find((task) => task.id === 'task_prereq');
   return {
     ids: app.data.tasks.map((task) => task.id),
+    deleted: prereq ? window.ShavinCore.isRecordDeleted(prereq) : null,
     dependent: app.data.tasks.find((task) => task.id === 'task_dependent')
   };
 });
-assert.equal(afterDelete.ids.includes('task_prereq'), false, 'the task is deleted');
-assert.deepEqual(afterDelete.dependent.dependsOn, [], 'the edge that pointed at it is removed');
-assert.equal(await page.locator('#toast').textContent(), 'وابستگی ۱ وظیفه به این کار قطع شد', 'the user is told which task was affected');
+assert.equal(afterDelete.ids.includes('task_prereq'), true, 'the deleted task stays in the document');
+assert.equal(afterDelete.deleted, true, 'the deleted task carries a deletion timestamp');
+assert.deepEqual(afterDelete.dependent.dependsOn, ['task_prereq'], 'the edge that pointed at it is kept');
+assert.equal(await page.locator('#toast .toast-text').textContent(), await page.evaluate(() => window.ShavinApp.t('taskDeleted')));
+assert.equal(await page.locator('#toast .toast-action').count(), 1, 'the delete is reversible');
 await page.waitForTimeout(300);
-assert.equal(await dependent.locator('.task-state.blocked').count(), 0, 'the remaining task is no longer blocked');
+assert.equal(await dependent.locator('.task-state.blocked').count(), 0, 'a trashed dependency does not block');
+assert.equal(await dependent.locator('.task-state.trashed').count(), 1, 'the trashed dependency is named instead');
 
 // ---------- The edges and the history survive a reload ----------
 await page.waitForTimeout(900);
@@ -165,12 +170,14 @@ const reloaded = await page.evaluate(() => {
   const lateTask = app.data.tasks.find((task) => task.id === 'task_late');
   return {
     count: app.data.tasks.length,
+    active: app.data.tasks.filter((task) => !window.ShavinCore.isRecordDeleted(task)).length,
     waitingReason: waitingTask.waitingReason,
     dueDate: lateTask.dueDate,
     historyLength: lateTask.dueHistory.length
   };
 });
-assert.equal(reloaded.count, 4);
+assert.equal(reloaded.count, 5, 'the soft-deleted task survives the reload');
+assert.equal(reloaded.active, 4);
 assert.equal(reloaded.waitingReason, 'منتظر تأیید مدیر');
 assert.equal(reloaded.dueDate, laterDay);
 assert.equal(reloaded.historyLength, 4, 'the stored history is restored, so the count is rebuilt');
