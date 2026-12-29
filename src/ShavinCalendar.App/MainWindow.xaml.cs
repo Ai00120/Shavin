@@ -64,6 +64,10 @@ public partial class MainWindow : Window
     private const int WindowChromeMaxContent = 16;
 
     private readonly DataFileStore _store = new();
+    // Emergency journal (SHV-03).  It writes beside the primary document and
+    // never through DataFileStore, so a rescue write cannot rotate the .bak or
+    // touch the managed backup set.
+    private readonly EmergencyDocumentStore _emergency = new();
     // Attachment copies live in their own store; the document only keeps the
     // metadata that the UI receives here.
     private readonly AttachmentStore _attachments = new();
@@ -1480,6 +1484,18 @@ public partial class MainWindow : Window
                 case "save":
                     await HandleSaveAsync(message, requestId);
                     break;
+                case "saveEmergency":
+                    await HandleSaveEmergencyAsync(message, requestId);
+                    break;
+                case "emergencyState":
+                    await HandleEmergencyStateAsync(requestId);
+                    break;
+                case "recoverEmergency":
+                    await HandleRecoverEmergencyAsync(requestId);
+                    break;
+                case "discardEmergency":
+                    await HandleDiscardEmergencyAsync(requestId);
+                    break;
                 case "mode":
                     // Hover-open passes activate:false so the popup appears
                     // without stealing focus from the foreground window; the
@@ -1802,6 +1818,92 @@ public partial class MainWindow : Window
         await RespondAsync(requestId, new { ok = result.Ok, error = result.Error });
     }
 
+    // The emergency journal is a rescue path, not a second primary: it is only
+    // written when the normal save refused the document.  The payload is the
+    // user's whole document, so only a result code and a byte count are logged.
+    private async Task HandleSaveEmergencyAsync(BridgeMessage message, string? requestId)
+    {
+        if (!_initialDataDelivered)
+        {
+            await RespondAsync(requestId, new { ok = false, error = "handshake-not-ready" });
+            return;
+        }
+        if (message.Data is null || message.Data.Value.ValueKind != JsonValueKind.Object)
+        {
+            await RespondAsync(requestId, new { ok = false, error = "invalid-data" });
+            return;
+        }
+
+        var result = await _emergency.SaveAsync(message.Data.Value);
+        if (result.Ok)
+            AppLog.Warning($"Emergency journal written. Bytes={result.Size}");
+        else
+            AppLog.Error("EmergencySave", result.Error ?? "unknown");
+        await RespondAsync(requestId, new { ok = result.Ok, size = result.Size, error = result.Error });
+    }
+
+    private async Task HandleEmergencyStateAsync(string? requestId)
+    {
+        try
+        {
+            var inspection = await _emergency.InspectAsync();
+            var primaryExists = File.Exists(_store.DataPath);
+            await RespondAsync(requestId, new
+            {
+                ok = true,
+                exists = inspection.Exists,
+                valid = inspection.Valid,
+                reason = inspection.Reason,
+                createdAt = inspection.CreatedAt?.ToString("O"),
+                size = inspection.Size,
+                newerThanPrimary = inspection.NewerThanPrimary,
+                primaryExists,
+                primaryUpdatedAt = primaryExists
+                    ? new DateTimeOffset(File.GetLastWriteTimeUtc(_store.DataPath), TimeSpan.Zero).ToString("O")
+                    : null
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("EmergencyState", error);
+            await RespondAsync(requestId, new { ok = false, error = "emergency-state-failed" });
+        }
+    }
+
+    // The store creates and verifies the `pre-recovery` safety backup before it
+    // hands the journal's document back; the UI performs the single save and
+    // only a successful save may delete the journal.
+    private async Task HandleRecoverEmergencyAsync(string? requestId)
+    {
+        try
+        {
+            var result = await _emergency.RecoverAsync(_store);
+            if (result.Ok)
+                AppLog.Info($"Emergency journal recovered for the UI. SafetyBackup={(result.SafetyBackup is null ? "none" : "created")}");
+            else
+                AppLog.Warning($"Emergency recovery refused. Reason={result.Error ?? "unknown"}");
+            await RespondAsync(requestId, new
+            {
+                ok = result.Ok,
+                data = result.Ok ? (object)result.Data : null,
+                safetyBackup = result.SafetyBackup,
+                error = result.Error
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("EmergencyRecover", error);
+            await RespondAsync(requestId, new { ok = false, error = "emergency-recover-failed" });
+        }
+    }
+
+    private async Task HandleDiscardEmergencyAsync(string? requestId)
+    {
+        var ok = await _emergency.DiscardAsync();
+        AppLog.Info($"Emergency journal discard requested. Ok={ok}");
+        await RespondAsync(requestId, new { ok });
+    }
+
     // Only iCalendar files get the smaller documented cap; anything else is
     // treated as a JSON document so a misnamed backup can still be imported.
     private static bool IsIcsFile(string path) =>
@@ -1990,9 +2092,15 @@ public partial class MainWindow : Window
         {
             var name = GetString(message.Root, "name") ?? "ShavinCalendar.ics";
             var content = GetString(message.Root, "content") ?? string.Empty;
-            if (Encoding.UTF8.GetByteCount(content) > AppPaths.MaxExportBytes)
+            // A normal export keeps its documented cap.  The unsaved-document
+            // export (SHV-03) is the user's only copy of a document the save
+            // path refused, so it uses the emergency bound instead of being
+            // rejected for the same size that caused the failure.
+            var unsaved = GetBool(message.Root, "unsaved", false);
+            var limit = unsaved ? AppPaths.MaxEmergencyBytes : AppPaths.MaxExportBytes;
+            if (Encoding.UTF8.GetByteCount(content) > limit)
             {
-                await RespondAsync(requestId, new { ok = false, error = "too-large", limit = AppPaths.MaxExportBytes });
+                await RespondAsync(requestId, new { ok = false, error = "too-large", limit });
                 return;
             }
             using var dialog = new Forms.SaveFileDialog

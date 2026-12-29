@@ -359,6 +359,43 @@ python3 scripts/make_manifest.py --final
   for Windows `SessionEnding`) and prompts or logs on failure. Window close still
   only returns to the dock. Guarded by `tests-js/shutdown-flush.test.js` and
   `tests-js/browser/shutdown-flush.mjs`.
+- Storage capacity visibility and the emergency journal (SHV-03) are one
+  storage-safety layer, not a new document shape: `MAX_CANONICAL_BYTES` stays
+  5 MB and `schemaVersion` stays 4 (no migration). `js/core/storage-health.js` is
+  pure and owns the 70/85/95 % thresholds, the `X MB / 5 MB (%)` reading, the
+  save-failure episode reducer (`nextSaveFailure`, one announcement per episode),
+  the emergency envelope (`format`/`version`/`schemaVersion`/`createdAt`/`data`)
+  and the recovery decision (`valid` **and** newer than the primary). The meter
+  reuses `measureDocumentBytes` on a 900 ms debounce and after a successful
+  save, never per keystroke; it is shown in Settings (`#storageCapacity`) and as
+  a compact line beside the save state in the popup and full surfaces, and the
+  85/95 % states carry their action in the text, `title` and `aria-label`.
+  `persist()` treats a `ok: false` answer, a rejected promise and a local
+  serialization failure as failures: `_dirty` stays set and one persistent
+  body-level banner (`#storageFailureBanner`, roomy surfaces only) offers an
+  export of the unsaved in-memory document (bounded by the emergency cap and
+  posted with `unsaved: true`), a verified backup of the last saved file (never
+  labelled as containing unsaved changes) and the Storage settings. The
+  emergency journal is the separate `saveEmergency`/`emergencyState`/
+  `recoverEmergency`/`discardEmergency` bridge contract, stored beside the
+  primary at `AppPaths.EmergencyPath` through `EmergencyDocumentStore` (never
+  through `DataFileStore`, so `.bak`, timestamped and migration backups are
+  untouched): structural validation, a `.tmp` write, a SHA-256 read-back and an
+  atomic move; a corrupt journal is quarantined to `*.invalid-<timestamp>`
+  before a new write. Its bound is the documented `EMERGENCY_MAX_BYTES`
+  (20 MB, mirrored in `AppPaths.MaxEmergencyBytes` and asserted by
+  `tests-js/size-limits.test.js`) because reusing the 5 MB save cap would reject
+  the exact over-cap document this path rescues; `BridgeMessageValidator`'s
+  message cap is derived from it. One journal write per failure episode and one
+  on a failed final shutdown flush, with codes and byte counts only in the log.
+  At startup a valid journal newer than the primary offers Recover/Discard; a
+  recovery creates and verifies a `pre-recovery` safety backup first, saves the
+  recovered document through the one normal path and deletes the journal only
+  after that save succeeds. Guarded by `tests-js/storage-health.test.js`,
+  `tests-js/browser/storage-safety.mjs`, the Core `EmergencyDocumentStoreTests`
+  and the updated `tests-js/shutdown-flush.test.js`; docs live in
+  `docs/DATA_AND_BACKUP_FA.md`. Windows runtime behaviour (real disk-full,
+  read-only data folder, restart recovery) is still NOT RUN.
 - Companion clocks and trading sessions are additive preference keys
   (`companionZones`, `tradingSessions`), not a schema change: `normalizePreferences`
   validates each entry, canonicalises Windows zone ids to IANA through

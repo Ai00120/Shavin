@@ -1638,6 +1638,32 @@ input[type="radio"]:checked:disabled:hover{border-color:var(--check);background-
 .toast.error{border-color:var(--red-line);color:var(--red)}
 .toast.success{border-color:var(--green-line);color:var(--green)}
 
+/* Storage safety (SHV-03).  The two banners are persistent body-level notices:
+   they sit under a dialog (120) and the toast (130) so neither is covered by a
+   notice, and above the reminder card (110) because a failed save outranks a
+   reminder.  They are painted only on a roomy surface (overlay-fit.js). */
+.storage-banner{position:fixed;top:10px;inset-inline:10px;margin-inline:auto;max-width:min(620px,calc(100vw - 20px));display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:16px;background:var(--card);backdrop-filter:var(--blur);border:1px solid var(--red-line);box-shadow:var(--shadow);font-size:var(--fs-12);z-index:112;pointer-events:auto}
+.storage-banner.recovery{border-color:var(--gold-line)}
+.storage-banner.hidden{display:none}
+.storage-banner-body strong{display:block;font-size:var(--fs-13);color:var(--red);margin-block-end:2px}
+.storage-banner.recovery .storage-banner-body strong{color:var(--gold)}
+.storage-banner-body p{margin:0;color:var(--text);line-height:var(--leading-body);overflow-wrap:anywhere}
+.storage-banner-actions{display:flex;flex-wrap:wrap;gap:6px}
+.storage-state{flex:0 1 auto;min-width:0;font-size:var(--fs-10);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.storage-state.is-warning{color:var(--gold)}
+.storage-state.is-critical{color:var(--red);font-weight:600}
+.storage-meter{display:flex;flex-direction:column;gap:5px;min-width:0}
+.storage-meter-bar{height:8px;border-radius:999px;background:var(--field);border:1px solid var(--line);overflow:hidden}
+.storage-meter-fill{display:block;height:100%;border-radius:999px;background:var(--accent);transition:width var(--motion-base) var(--motion-ease)}
+.storage-meter-fill.level-warn{background:var(--gold)}
+.storage-meter-fill.level-high,.storage-meter-fill.level-critical{background:var(--red)}
+.storage-meter-line{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.storage-meter-text{font-size:var(--fs-12)}
+.storage-meter-state{font-size:var(--fs-11);color:var(--muted)}
+.storage-meter-state.level-warn{color:var(--gold)}
+.storage-meter-state.level-high,.storage-meter-state.level-critical{color:var(--red);font-weight:600}
+.storage-meter-advice{line-height:var(--leading-body)}
+
 @media (max-width:900px){.full-layout{grid-template-columns:minmax(0,1fr) 260px}.year-view{grid-template-columns:repeat(3,minmax(0,1fr))}}
 /* The popup is a 360–460 DIP window, so settings opened from it is narrower
    than the 720px breakpoint and must use one column instead of two 143px ones. */

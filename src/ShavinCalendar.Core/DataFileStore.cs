@@ -178,6 +178,27 @@ public sealed class DataFileStore
         }
     }
 
+    /// <summary>
+    /// Verified safety backup taken before a restore or an emergency recovery.
+    /// The reason is an allow-listed code, so it can never inject text into the
+    /// file name or the log, and a copy that fails its SHA-256 comparison is
+    /// removed instead of being reported as a backup.
+    /// </summary>
+    public async Task<string?> CreateSafetyBackupAsync(string reason, CancellationToken cancellationToken = default)
+    {
+        if (reason is not ("pre-recovery" or "pre-restore"))
+            throw new ArgumentOutOfRangeException(nameof(reason), "Unsupported safety backup reason.");
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            return await CreateTimestampedBackupCoreAsync(reason, cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private async Task<string?> CreateTimestampedBackupCoreAsync(string reason, CancellationToken cancellationToken)
     {
         if (!File.Exists(_dataPath)) return null;

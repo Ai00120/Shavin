@@ -94,6 +94,13 @@ export const MAX_ICS_IMPORT_BYTES = MAX_CANONICAL_BYTES;
 // one level deeper (+2 bytes per line), so its cap is the canonical cap plus a
 // fixed envelope allowance.
 export const MAX_EXPORT_BYTES = MAX_CANONICAL_BYTES + 512 * 1024;
+// The emergency journal (SHV-03) exists to rescue the document that the normal
+// save path refuses, so it must not reuse the 5 MB save cap: that would reject
+// exactly the over-cap document it is meant to save.  Its bound is the legacy
+// import bound (20 MB), which is already the largest document this build
+// accepts from disk.  Mirrored by AppPaths.MaxEmergencyBytes; change both
+// together (tests-js/size-limits.test.js compares them).
+export const EMERGENCY_MAX_BYTES = MAX_JSON_IMPORT_BYTES;
 /** @deprecated superseded by {@link MAX_CANONICAL_BYTES}. */
 export const MAX_DATA_BYTES = MAX_CANONICAL_BYTES;
 
