@@ -473,9 +473,11 @@ export const bridge = {
     return HOST ? request('quickCapture', {}, 15000) : { ok: false, unsupported: true };
   },
   // The UI owns the plan; the host persists it and registers the durable
-  // wake-up task from `enabled` (P5-04 / REM-03).
+  // wake-up task from `enabled` (P5-04 / REM-03). The plan rides under `data`
+  // like `save`, because the host validator extracts the root `data` property
+  // and the handler parses `message.Data` (SHV-02).
   async setReminderPlan(plan) {
-    return HOST ? request('reminderPlan', { plan }, 15000) : { ok: false, unsupported: true };
+    return HOST ? request('reminderPlan', { data: plan }, 15000) : { ok: false, unsupported: true };
   },
   async reminderSchedulerState() {
     return HOST ? request('reminderSchedulerState', {}, 10000) : { ok: false, unsupported: true };

@@ -497,16 +497,18 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task HandleReminderPlanAsync(BridgeMessage message, string? requestId)
     {
-        ReminderPlanSnapshot? plan = null;
-        if (message.Data is { } data && data.ValueKind == JsonValueKind.Object)
-            plan = ReminderPlanParser.Parse(data.GetRawText());
-        if (plan is null)
+        // One accepted envelope: the plan rides under `data` (SHV-02).  The
+        // same parser the scheduled tick reads validates it, so the file on
+        // disk is always readable by that tick.
+        var request = ReminderPlanRequest.Read(message);
+        if (request.Plan is null)
         {
-            AppLog.Warning("A reminder plan was rejected because it did not match the documented shape.");
-            await RespondAsync(requestId, new { ok = false, error = "invalid-plan" });
+            AppLog.Warning("A reminder plan was rejected because it did not match the documented envelope or shape.");
+            await RespondAsync(requestId, new { ok = false, error = request.Error });
             return;
         }
 
+        var plan = request.Plan;
         var saved = await _reminderPlans.SaveAsync(plan);
         if (!saved.Ok) AppLog.Warning($"The reminder plan was not stored. Error={saved.Error}");
         SyncReminderTask(plan.Enabled);

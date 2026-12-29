@@ -18,6 +18,7 @@ const task = read('src/ShavinCalendar.Core/ReminderTaskDefinition.cs');
 const appPaths = read('src/ShavinCalendar.Core/AppPaths.cs');
 const validator = read('src/ShavinCalendar.Core/BridgeMessageValidator.cs');
 const mainWindow = read('src/ShavinCalendar.App/MainWindow.xaml.cs');
+const planRequest = read('src/ShavinCalendar.Core/ReminderPlanRequest.cs');
 const app = read('src/ShavinCalendar.App/App.xaml.cs');
 const bridge = read('src/ShavinCalendar.App/Web/js/ui/bridge.js');
 const settings = read('src/ShavinCalendar.App/Web/js/ui/settings.js');
@@ -58,8 +59,13 @@ test('the wake-up task points at the documented argument and the sidecar path', 
 
 test('the plan is validated before it is stored and before it is read', () => {
   assert.match(mainWindow, /case "reminderPlan":\s*await HandleReminderPlanAsync\(message, requestId\);/);
-  assert.match(mainWindow, /ReminderPlanParser\.Parse\(data\.GetRawText\(\)\)/);
+  // The host reads the plan only from the root `data` envelope (SHV-02), and
+  // the same parser the scheduled tick reads validates it.
+  assert.match(mainWindow, /var request = ReminderPlanRequest\.Read\(message\);/);
+  assert.match(planRequest, /message\.Data is not \{ ValueKind: JsonValueKind\.Object \} data/);
+  assert.match(planRequest, /ReminderPlanParser\.Parse\(data\.GetRawText\(\)\)/);
   assert.match(mainWindow, /await _reminderPlans\.SaveAsync\(plan\)/);
+  assert.match(mainWindow, /SyncReminderTask\(plan\.Enabled\);/);
   assert.match(parser, /public static ReminderPlanSnapshot\? Parse\(string json\)/);
 });
 
@@ -87,7 +93,9 @@ test('one tick path only: a second instance hands the tick over instead of deliv
 
 test('the bridge allows both new actions and the UI calls them', () => {
   assert.match(validator, /"reminderPlan", "reminderSchedulerState"/);
-  assert.match(bridge, /request\('reminderPlan', \{ plan \}, 15000\)/);
+  // The plan rides under `data`, the envelope the validator extracts (SHV-02).
+  assert.match(bridge, /request\('reminderPlan', \{ data: plan \}, 15000\)/);
+  assert.doesNotMatch(bridge, /request\('reminderPlan', \{ plan \}/);
   assert.match(bridge, /request\('reminderSchedulerState', \{\}, 10000\)/);
   assert.match(mainWindow, /case "reminderSchedulerState":/);
 });

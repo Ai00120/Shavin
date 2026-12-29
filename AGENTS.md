@@ -669,10 +669,17 @@ python3 scripts/make_manifest.py --final
   record, and `NotificationProbe` reports a disabled system notification state
   (`system-disabled`) instead of assuming delivery. A denied registration keeps
   the in-process 60 s scheduler and is reported in settings, the log and one tray
-  balloon. Guarded by `tests-js/reminder-plan.test.js`,
+  balloon. The plan travels in the same root `data` envelope as `save`
+  (`bridge.setReminderPlan` posts `{ data: plan }`), and `ReminderPlanRequest` in
+  Core is the only accepted reader, so a root `plan` is rejected with
+  `invalid-plan` instead of being silently accepted in a second shape (SHV-02).
+  Guarded by `tests-js/reminder-plan.test.js`,
   `tests-js/reminder-scheduler-contract.test.js`,
-  `tests-js/browser/reminder-scheduler.mjs` and the Core
-  `ReminderSchedulerTests`; docs live in `docs/REMINDER_SCHEDULER_FA.md`.
+  `tests-js/reminder-plan-envelope.test.js`,
+  `tests-js/browser/reminder-scheduler.mjs`, the Core
+  `ReminderSchedulerTests` and `ReminderPlanBridgeContractTests` (which feed the
+  UI-captured message fixtures through the real validator); docs live in
+  `docs/REMINDER_SCHEDULER_FA.md`.
   Windows runtime evidence (shutdown/login/sleep/time-zone/permission-off/
   offline) is still NOT RUN.
 - Holiday data is a set of versioned, licensed dataset files under

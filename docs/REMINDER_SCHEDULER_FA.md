@@ -39,6 +39,7 @@
 | `js/core/reminder-plan.js` | خالص: از کاندیدها، پلن تحویل می‌سازد (due / future / deferred / expired / closed) و شکل sidecar را می‌سازد و می‌خواند |
 | `js/ui/app.js` | `collectReminderCandidates`، `runReminderCheck`، `publishReminderPlan`، `deliverReminder` (تنها مسیر تحویل) |
 | `Core/ReminderPlanStore.cs` | `ReminderPlanParser` (اعتبارسنجی و سقف) + ذخیره‌ی اتمیک `reminders.plan.json` |
+| `Core/ReminderPlanRequest.cs` | تنها پاکت پذیرفته‌شده‌ی `reminderPlan`: پلن زیر `data` (همان شکل `save`)؛ پلن در ریشه خوانده نمی‌شود (SHV-02) |
 | `Core/ReminderTick.cs` | `Decide(plan, now)`: آیا این تلنگر باید برنامه را بالا بیاورد؟ |
 | `Core/ReminderTaskDefinition.cs` | XML و آرگومان‌های `schtasks` (تست‌پذیر بدون ویندوز) |
 | `App/ReminderTaskService.cs` | اجرای `schtasks.exe` (ثبت/حذف وظیفه) |
@@ -54,7 +55,8 @@ UI (هر ۶۰ ثانیه و در هر رویداد)            Host             
 collectReminderCandidates()
   → buildReminderPlan(now)
   → deliverReminder() برای due‌ها
-  → serializeReminderPlan()  ──────────►  reminderPlan
+  → serializeReminderPlan()  ──────────►  reminderPlan { data: plan }
+                                          ReminderPlanRequest.Read (فقط data)
                                           ReminderPlanParser.Parse
                                           ReminderPlanStore.Save (atomic)
                                           SyncReminderTask(enabled) ──► schtasks /Create
@@ -145,6 +147,12 @@ Host آن‌ها را در `_lastNotificationKind`/`_lastNotificationRecordId` �
   sidecar، سقف ۶۴ مورد و خواننده‌ی تدافعی.
 - `tests-js/reminder-scheduler-contract.test.js` — تطبیق اعلان‌های JS و C#
   (نسخه، سقف، نام فیلدها، مسیر آرگومان، allowlist پل، نبود تحویل در Host).
+- `tests-js/reminder-plan-envelope.test.js` — پیام واقعی پل را می‌گیرد و همان
+  پاکت `data` را با fixtureها مقایسه می‌کند؛ پاکت قدیمی `{ plan }` شکست می‌خورد.
+- `src/ShavinCalendar.Core.Tests/ReminderPlanBridgeContractTests.cs` — همان
+  fixtureها را از اعتبارسنج و `ReminderPlanRequest` واقعی می‌گذراند، پلن
+  خاموش/خالی و پاکت قدیمی/خراب را رد می‌کند و ساخت/بازخوانی sidecar و تصمیم tick
+  را بررسی می‌کند.
 - `tests-js/browser/reminder-scheduler.mjs` — با Host شبیه‌سازی‌شده: تحویل،
   عدم تکرار، پلن ارسالی، tick، deep-link، خط وضعیت، نبود درخواست بیرونی.
 - `src/ShavinCalendar.Core.Tests/ReminderSchedulerTests.cs` — پارسر پلن،

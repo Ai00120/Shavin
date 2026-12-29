@@ -17,4 +17,9 @@
   <ItemGroup>
     <ProjectReference Include="../ShavinCalendar.Core/ShavinCalendar.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../../tests-js/fixtures/reminder-plan/*.json"
+          Link="fixtures/reminder-plan/%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
