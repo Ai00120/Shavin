@@ -11,6 +11,7 @@ import { buildWindowChrome } from './window-chrome.js';
 import { createResizeCoalescer } from './resize-coalescer.js';
 import { renderPlan } from './render-plan.js';
 import { createIcon, setIcon } from './icons.js';
+import { canHostOverlay } from './overlay-fit.js';
 import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
 import {
   quickMenuItems, menuIndexFor, clampMenuBox, wheelStepsMonth,
@@ -36,8 +37,13 @@ import {
   createDefaultData, defaultPreferences, normalizePreferences, resetPreferences, upgradeData,
   serializeData, exportDocument, importDocument, mergeEvents, parseDataJson, APP_VERSION,
   hasPendingMigrationBackup, confirmMigrationBackup,
-  MAX_JSON_IMPORT_BYTES, MAX_ICS_IMPORT_BYTES
+  MAX_JSON_IMPORT_BYTES, MAX_ICS_IMPORT_BYTES, EMERGENCY_MAX_BYTES, SCHEMA_VERSION,
+  measureDocumentBytes
 } from '../core/storage.js';
+import {
+  storageCapacity, capacityStateKey, capacityAdviceKey, nextSaveFailure, safeFailureReason,
+  buildEmergencyEnvelope, validateEmergencyEnvelope, emergencyRecoveryPlan
+} from '../core/storage-health.js';
 import {
   resolveAccent, appearanceCssVariables, ACCENT_VARIABLES, APPEARANCE_RESET_KEYS, isLightTheme
 } from '../core/appearance.js';
@@ -128,6 +134,12 @@ const VIEW_TRANSITION_MS = 140;
 // lost, so a missing message can never leave the app blank for good.
 const SURFACE_SWITCH_TIMEOUT_MS = 400;
 
+// One shape for the storage banners (SHV-03): a labelled action that carries no
+// markup, so a banner can never render document content as HTML.
+function bannerAction(label, className, dataset, handler) {
+  return h('button', { type: 'button', class: className, dataset, onclick: handler }, label);
+}
+
 export class ShavinApp {
   constructor(data) {
     this.appVersion = APP_VERSION;
@@ -166,6 +178,20 @@ export class ShavinApp {
     this._changeSeq = 0;
     this._flushPromise = null;
     this._readOnlyReason = this.data.meta?.readOnlyReason || null;
+    // Storage safety (SHV-03).  The displayed size is measured on a bounded
+    // debounce and after a successful save, never on every keystroke.  A
+    // save-failure episode stays visible until the document is persisted again
+    // or the user acts on it, and the emergency journal is written once per
+    // episode instead of once per failed keystroke.
+    this._capacity = null;
+    this._capacityDebounced = debounce(() => this.refreshCapacity(), 900);
+    this._saveFailure = nextSaveFailure(null, null);
+    this._saveFailureDismissed = false;
+    this._emergencyState = null;
+    this._emergencySaving = null;
+    this._emergencyWrittenSeq = -1;
+    this._emergencyWrittenOk = false;
+    this._emergencyChecked = null;
     // Settings preview (P7-03): null means the stored preferences are the only
     // value in play.  A preview session holds its own snapshot and draft.
     this._preview = null;
@@ -332,6 +358,9 @@ export class ShavinApp {
     this.syncHoverSettings();
     this.applyPin(this.prefs.popupPinSticky ? 'sticky' : 'none');
     this.applyFocusRecovery();
+    // The meter is measured once before the first paint, so no surface starts
+    // with an empty storage line.
+    this.refreshCapacity();
     this.refresh();
     // The note fields are measured in the app font. A webfont that arrives
     // after the first paint would otherwise keep the pre-font height and clip
@@ -352,7 +381,12 @@ export class ShavinApp {
     void this.refreshReminderSchedulerState();
     void this.refreshBackupHealth();
     this.announceRecoveredState();
-    this.persist({ silent: true });
+    // A journal from a previous run is offered as soon as the host answers.
+    // The check never holds up the first write: a slow or silent host would
+    // otherwise delay the startup save, and `attemptEmergencySave` waits for
+    // this same check before it writes, so a rescue copy is never overwritten.
+    this._emergencyChecked = this.checkEmergencyJournal();
+    if (!this._emergencyState?.plan?.offer) this.persist({ silent: true });
     if (bridge.isHost) {
       bridge.overlay(false);
       this.syncPinToHost();
@@ -413,6 +447,9 @@ export class ShavinApp {
   // still untouched until Apply.
   get prefs() { return this._preview ? this._preview.draft : this.data.preferences; }
   get previewActive() { return Boolean(this._preview); }
+  // The last measured canonical capacity (SHV-03); the settings surface reads it
+  // and repaints from the same value the popup and full surface show.
+  get capacity() { return this._capacity; }
   get t() { return this.i18n.t.bind(this.i18n); }
   get system() { return this._system; }
   get secondarySystem() { return this._secondarySystem; }
@@ -929,19 +966,384 @@ export class ShavinApp {
     // flight; otherwise the newer change would be reported as persisted.
     const seq = this._changeSeq;
     const settle = (result) => {
-      if (result?.ok && this._changeSeq === seq) this._dirty = false;
+      if (result?.ok === true) {
+        if (this._changeSeq === seq) this._dirty = false;
+        this.onSaveSucceeded();
+      } else {
+        // A rejected or failed save is never presented as saved: the dirty flag
+        // stays set and the persistent failure state takes over from the toast.
+        this.onSaveFailed({
+          code: result?.error === 'timeout' ? 'save-timeout' : 'host-rejected',
+          reason: safeFailureReason(result?.error || result?.info || 'save-failed')
+        });
+      }
       return result;
     };
     try {
+      // The local canonical/validation check is the one failure the emergency
+      // journal exists for: an over-cap document can never be saved normally.
       serializeData(this.data);
-      const reason = this._migrationPending ? 'migration' : (silent ? 'startup' : 'change');
-      const result = bridge.save(this.data, reason);
-      if (result && typeof result.then === 'function') return result.then(settle);
-      return settle(result);
     } catch (error) {
-      showToast(String(error?.message || error), 'error');
-      return { ok: false, error: String(error?.message || error) };
+      const failure = this.onSaveFailed({
+        code: 'serialize-failed',
+        reason: safeFailureReason(error?.message || error)
+      });
+      return { ok: false, error: failure.reason || 'serialize-failed' };
     }
+    const reason = this._migrationPending ? 'migration' : (silent ? 'startup' : 'change');
+    let result;
+    try {
+      result = bridge.save(this.data, reason);
+    } catch (error) {
+      return settle({ ok: false, error: safeFailureReason(error?.message || error) });
+    }
+    if (result && typeof result.then === 'function') {
+      // A rejected save promise is a failed save, not an unhandled rejection.
+      return result.then(settle, (error) => settle({ ok: false, error: safeFailureReason(error?.message || error) }));
+    }
+    return settle(result);
+  }
+
+  // ---------- storage safety (SHV-03) ----------
+  // The meter reuses the canonical UTF-8 measurement; the caller decides when
+  // it runs, so a keystroke never serialises the whole document.
+  refreshCapacity() {
+    let capacity;
+    try {
+      capacity = storageCapacity(measureDocumentBytes(this.data));
+    } catch {
+      // A document that cannot be measured keeps the last known reading instead
+      // of showing a zero that would read as "plenty of room".
+      return this._capacity;
+    }
+    this._capacity = capacity;
+    this.paintStorageCapacity();
+    return capacity;
+  }
+
+  capacityText(capacity = this._capacity) {
+    if (!capacity) return '';
+    const used = (capacity.bytes / (1024 * 1024)).toFixed(1);
+    const limit = String(Math.round(capacity.limit / (1024 * 1024)));
+    return this.t('storageMeterText', {
+      used: this.localize(used),
+      limit: this.localize(limit),
+      percent: this.localize(String(Math.round(capacity.ratio * 100)))
+    });
+  }
+
+  capacityAdviceText(capacity = this._capacity) {
+    if (!capacity) return '';
+    return this.t(capacityAdviceKey(capacity.level));
+  }
+
+  paintStorageCapacity() {
+    const capacity = this._capacity;
+    const text = this.capacityText(capacity);
+    const level = capacity?.level || 'ok';
+    const state = capacity ? this.t(capacityStateKey(level)) : '';
+    const advice = this.capacityAdviceText(capacity);
+    for (const id of ['popupStorageState', 'fullStorageState']) {
+      const el = byId(id);
+      if (!el) continue;
+      el.textContent = text;
+      el.dataset.level = level;
+      el.classList.toggle('is-warning', level === 'warn');
+      el.classList.toggle('is-critical', level === 'high' || level === 'critical');
+      // The compact line keeps the numbers; the full explanation is the title
+      // and the accessible name, so 85%/95% always carry their action.
+      const explanation = [state, advice].filter(Boolean).join(' — ');
+      el.title = explanation;
+      el.setAttribute('aria-label', `${this.t('storageCapacity')}: ${text}${explanation ? ` — ${explanation}` : ''}`);
+    }
+    const settings = byId('storageCapacity');
+    if (settings) replace(settings, this.storageCapacityNodes(capacity));
+  }
+
+  storageCapacityNodes(capacity) {
+    if (!capacity) return [h('div', { class: 'hint' }, this.t('storageMeterPending'))];
+    const level = capacity.level;
+    const width = Math.min(100, Math.max(0, capacity.percent));
+    return [
+      h('div', { class: 'storage-meter-bar', 'aria-hidden': 'true' }, [
+        h('span', { class: `storage-meter-fill level-${level}`, style: { width: `${width}%` } })
+      ]),
+      h('div', { class: 'storage-meter-line' }, [
+        h('span', { class: 'storage-meter-text' }, this.capacityText(capacity)),
+        h('span', { class: `storage-meter-state level-${level}` }, this.t(capacityStateKey(level)))
+      ]),
+      h('div', { class: 'hint storage-meter-advice' }, this.capacityAdviceText(capacity))
+    ];
+  }
+
+  onSaveSucceeded() {
+    // A successful write is the recovery point: the episode ends, the banner
+    // leaves and the displayed size is refreshed from the persisted document.
+    if (this._saveFailure.active) {
+      this._saveFailure = nextSaveFailure(null, null);
+      this._saveFailureDismissed = false;
+      this.paintStorageBanners();
+    }
+    this.refreshCapacity();
+  }
+
+  onSaveFailed(failure) {
+    const previous = this._saveFailure;
+    this._saveFailure = nextSaveFailure(previous, failure);
+    this._dirty = true;
+    if (this._saveFailure.announce) {
+      // One toast and one banner per episode: the next keystrokes only update
+      // the reason text, they never announce the same failure again.
+      this._saveFailureDismissed = false;
+      showToast(this.t('saveFailedBannerTitle'), 'error');
+      void this.attemptEmergencySave();
+    }
+    this.paintStorageBanners();
+    return this._saveFailure;
+  }
+
+  // The failure banner is body-level, so the same element serves the popup and
+  // the full surface.  It is not painted in dock mode (76-100 DIP): the state
+  // stays active and the banner appears on the next roomy surface.
+  paintStorageBanners() {
+    this.paintSaveFailureBanner();
+    this.paintEmergencyBanner();
+  }
+
+  paintSaveFailureBanner() {
+    const banner = byId('storageFailureBanner');
+    if (!banner) return;
+    const failure = this._saveFailure;
+    const roomy = canHostOverlay({ width: window.innerWidth, height: window.innerHeight });
+    const visible = Boolean(failure?.active) && !this._saveFailureDismissed && roomy;
+    banner.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    replace(banner, [
+      h('div', { class: 'storage-banner-body' }, [
+        h('strong', {}, this.t('saveFailedBannerTitle')),
+        h('p', {}, this.t('saveFailedBannerBody', { reason: failure.reason || this.t('saveFailedUnknownReason') }))
+      ]),
+      h('div', { class: 'storage-banner-actions' }, [
+        bannerAction(this.t('saveFailedExportMemory'), 'subtle-btn', { storageAction: 'export-unsaved' }, () => { void this.exportUnsavedDocument(); }),
+        bannerAction(this.t('saveFailedBackupDisk'), 'subtle-btn', { storageAction: 'backup-saved' }, () => { void this.backupSavedDocument(); }),
+        bannerAction(this.t('saveFailedOpenStorage'), 'subtle-btn', { storageAction: 'open-storage' }, () => openSettings(this)),
+        bannerAction(this.t('saveFailedDismiss'), 'text-btn', { storageAction: 'dismiss' }, () => { void this.dismissSaveFailure(); })
+      ])
+    ]);
+  }
+
+  async dismissSaveFailure() {
+    // Dismissal is an explicit user action and never claims the data is saved.
+    const ok = await openConfirm(this, this.t('saveFailedDismissConfirm'), {
+      title: this.t('saveFailedBannerTitle'), okLabel: this.t('saveFailedDismiss'), danger: true
+    });
+    if (!ok) return;
+    this._saveFailureDismissed = true;
+    this.paintSaveFailureBanner();
+  }
+
+  // An export of the in-memory document is the copy that contains the unsaved
+  // changes, so it is bounded by the emergency cap and labelled as unsaved.
+  async exportUnsavedDocument() {
+    let content;
+    try {
+      content = JSON.stringify({
+        format: 'shavin-calendar-unsaved',
+        exportedAt: new Date().toISOString(),
+        note: 'This file contains changes that were not saved to the calendar document.',
+        data: this.data
+      }, null, 2);
+    } catch {
+      showToast(this.t('saveFailedExportFailed'), 'error');
+      return;
+    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const result = await bridge.saveFile(`ShavinCalendar-unsaved-${stamp}.json`, content, {
+      mime: 'application/json;charset=utf-8',
+      unsaved: true
+    });
+    if (result.ok) showToast(this.t('saveFailedExportDone'), 'success');
+    else if (!result.cancelled) showToast(this.transferError(result), 'error');
+  }
+
+  // A managed backup covers the last known-good file on disk; it never claims
+  // to contain the unsaved changes.
+  async backupSavedDocument() {
+    const result = await bridge.backupNow();
+    if (result.ok) {
+      showToast(this.t('saveFailedBackupDone'), 'success');
+      void this.refreshBackupHealth();
+    } else if (result.error === 'no-data') {
+      showToast(this.t('saveFailedBackupUnavailable'), 'warning');
+    } else {
+      showToast(result.error || this.t('error'), 'error');
+    }
+  }
+
+  // One journal write per failure episode and at the final shutdown flush.  The
+  // envelope carries the whole dirty document, validated for structure and its
+  // own bound; nothing here logs or shows record content.
+  async attemptEmergencySave() {
+    if (this._emergencySaving) return this._emergencySaving;
+    if (this._emergencyChecked) {
+      try {
+        await this._emergencyChecked;
+      } catch {
+        // A failed startup check must not block the rescue write.
+      }
+    }
+    // A newer journal waiting for the user's decision is the more valuable
+    // copy; this session must not overwrite it.
+    if (this._emergencyState?.plan?.offer) return { ok: false, error: 'emergency-pending-recovery' };
+    // The same change sequence is already journalled: the shutdown flush runs
+    // right after the failure that wrote it and must not write it twice.
+    if (this._emergencyWrittenOk && this._emergencyWrittenSeq === this._changeSeq) {
+      return { ok: true, skipped: true };
+    }
+    const seq = this._changeSeq;
+    this._emergencySaving = (async () => {
+      let envelope;
+      try {
+        envelope = buildEmergencyEnvelope(this.data, { createdAt: new Date().toISOString(), schemaVersion: SCHEMA_VERSION });
+      } catch {
+        showToast(this.t('emergencySaveFailed'), 'error');
+        return { ok: false, error: 'emergency-invalid' };
+      }
+      const validation = validateEmergencyEnvelope(envelope, { maxBytes: EMERGENCY_MAX_BYTES });
+      if (!validation.ok) {
+        showToast(this.t('emergencySaveFailed'), 'error');
+        return { ok: false, error: validation.reason };
+      }
+      let result;
+      try {
+        result = await bridge.saveEmergency(envelope);
+      } catch {
+        result = { ok: false, error: 'emergency-failed' };
+      }
+      if (result?.ok) {
+        this._emergencyWrittenSeq = seq;
+        this._emergencyWrittenOk = true;
+        showToast(this.t('emergencySaved'), 'success');
+      } else {
+        this._emergencyWrittenOk = false;
+        showToast(this.t('emergencySaveFailed'), 'error');
+      }
+      return result;
+    })();
+    try {
+      return await this._emergencySaving;
+    } finally {
+      this._emergencySaving = null;
+    }
+  }
+
+  // Startup offer: a valid journal newer than the primary document is the only
+  // case that offers recovery.  A corrupt, unsupported or over-bound file is
+  // preserved and reported; nothing is applied automatically.
+  async checkEmergencyJournal() {
+    let status;
+    try {
+      status = await bridge.emergencyState();
+    } catch {
+      return null;
+    }
+    if (!status?.ok || !status.exists) {
+      this._emergencyState = null;
+      this.paintEmergencyBanner();
+      return null;
+    }
+    const plan = emergencyRecoveryPlan({
+      emergency: { exists: true, valid: status.valid, createdAt: status.createdAt, reason: status.reason },
+      primary: { exists: Boolean(status.primaryExists), updatedAt: status.primaryUpdatedAt }
+    });
+    this._emergencyState = { ...status, plan };
+    this.paintEmergencyBanner();
+    return this._emergencyState;
+  }
+
+  emergencyReasonKey(reason) {
+    const code = String(reason || '');
+    if (code.includes('too-large')) return 'emergencyTooLarge';
+    if (code.includes('schema') || code.includes('version')) return 'emergencyUnsupported';
+    return 'emergencyCorrupt';
+  }
+
+  paintEmergencyBanner() {
+    const banner = byId('emergencyRecoveryBanner');
+    if (!banner) return;
+    const state = this._emergencyState;
+    const roomy = canHostOverlay({ width: window.innerWidth, height: window.innerHeight });
+    const visible = Boolean(state?.exists) && roomy;
+    banner.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    if (state.plan?.offer) {
+      replace(banner, [
+        h('div', { class: 'storage-banner-body' }, [
+          h('strong', {}, this.t('emergencyRecoveryTitle')),
+          h('p', {}, this.t('emergencyRecoveryBody', { time: this.formatEmergencyTime(state.createdAt) }))
+        ]),
+        h('div', { class: 'storage-banner-actions' }, [
+          bannerAction(this.t('emergencyRecover'), 'primary-btn', { emergencyAction: 'recover' }, () => { void this.recoverEmergencyJournal(); }),
+          bannerAction(this.t('emergencyDiscard'), 'subtle-btn', { emergencyAction: 'discard' }, () => { void this.discardEmergencyJournal(); })
+        ])
+      ]);
+      return;
+    }
+    replace(banner, [
+      h('div', { class: 'storage-banner-body' }, [
+        h('strong', {}, this.t('emergencyPreservedTitle')),
+        h('p', {}, `${this.t(this.emergencyReasonKey(state.reason))} ${this.t('emergencyPreserved')}`)
+      ]),
+      h('div', { class: 'storage-banner-actions' }, [
+        bannerAction(this.t('emergencyOpenFolder'), 'subtle-btn', { emergencyAction: 'open-folder' }, () => { void bridge.openDataFolder(); }),
+        bannerAction(this.t('emergencyDiscard'), 'subtle-btn', { emergencyAction: 'discard' }, () => { void this.discardEmergencyJournal(); })
+      ])
+    ]);
+  }
+
+  formatEmergencyTime(iso) {
+    const parsed = Date.parse(iso || '');
+    if (!Number.isFinite(parsed)) return '—';
+    const wall = wallParts(new Date(parsed), this.prefs.timeZoneId);
+    return `${this.localize(wall.date)} ${this.localize(wall.time)}`;
+  }
+
+  async recoverEmergencyJournal() {
+    const result = await bridge.recoverEmergency();
+    if (!result?.ok || !result.data) {
+      showToast(this.t('emergencyRecoverFailed'), 'error');
+      return false;
+    }
+    // The host already created and verified the `pre-recovery` safety backup.
+    // The recovered document replaces the live one and is saved through the one
+    // normal save path; only that successful save may delete the journal.
+    this._emergencyState = null;
+    const saved = await this.replaceData(result.data);
+    if (saved?.ok === true) {
+      await bridge.discardEmergency();
+      showToast(this.t('emergencyRecovered'), 'success');
+      this.paintEmergencyBanner();
+      return true;
+    }
+    showToast(this.t('emergencyRecoverFailed'), 'error');
+    await this.checkEmergencyJournal();
+    return false;
+  }
+
+  async discardEmergencyJournal() {
+    const ok = await openConfirm(this, this.t('emergencyDiscardConfirm'), {
+      title: this.t('emergencyDiscard'), okLabel: this.t('emergencyDiscard'), danger: true
+    });
+    if (!ok) return false;
+    const result = await bridge.discardEmergency();
+    if (!result?.ok) {
+      showToast(this.t('error'), 'error');
+      return false;
+    }
+    this._emergencyState = null;
+    this.paintEmergencyBanner();
+    showToast(this.t('emergencyDiscarded'), 'success');
+    return true;
   }
 
   async flushForShutdown() {
@@ -961,7 +1363,12 @@ export class ShavinApp {
         }
         if (!this._dirty) return true;
         const result = await this.persist();
-        return result?.ok === true;
+        if (result?.ok === true) return true;
+        // The final flush failed, so the process is about to end with unsaved
+        // data: the emergency journal is the last bounded copy of it.  The
+        // return value stays false because the primary file was not written.
+        await this.attemptEmergencySave();
+        return false;
       } finally {
         this._flushPromise = null;
       }
@@ -974,6 +1381,9 @@ export class ShavinApp {
     this._dirty = true;
     this.invalidate();
     this._saveDebounced();
+    // The meter is a bounded, debounced measurement, never a serialisation per
+    // keystroke (SHV-03).
+    this._capacityDebounced();
   }
 
   onBridgeEvent(type, payload) {
@@ -987,7 +1397,13 @@ export class ShavinApp {
         const el = byId(id);
         if (el) el.textContent = state;
       }
-      if (!payload?.ok) showToast(`${this.t('saveFailed')}: ${payload?.info || ''}`, 'error');
+      if (payload?.ok) {
+        this.onSaveSucceeded();
+      } else {
+        // The persistent banner owns the failure state; a toast per save would
+        // recreate the storm this replaces (SHV-03).
+        this.onSaveFailed({ code: 'host-rejected', reason: safeFailureReason(payload?.info || 'save-failed') });
+      }
       if (payload?.ok && this._migrationPending) {
         this._migrationPending = false;
         // The host confirmed the verified `pre-migration` backup, so the ledger
@@ -1628,8 +2044,11 @@ export class ShavinApp {
     this.rebuildSystems();
     this.applyDocumentPreferences();
     this.invalidate();
-    this.persist();
+    const saved = this.persist();
     this.refresh();
+    // The emergency recovery needs the write result: only a persisted document
+    // may delete the journal it came from.
+    return saved;
   }
 
   // ---------- import / export ----------
@@ -1742,6 +2161,10 @@ export class ShavinApp {
     if (plan.dock) this.renderDock();
     if (plan.popup) this.renderPopup();
     if (plan.full) this.renderFull();
+    // The storage banners are body-level and shared by the popup and the full
+    // surface; they are cheap to paint and never re-measure the document.
+    this.paintStorageBanners();
+    this.paintStorageCapacity();
   }
 
   refresh() {

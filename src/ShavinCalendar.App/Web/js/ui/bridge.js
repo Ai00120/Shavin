@@ -3,12 +3,18 @@
 // outside Windows and used as a portable web build.
 import {
   createDefaultData, upgradeData, serializeData,
-  MAX_JSON_IMPORT_BYTES, MAX_EXPORT_BYTES, utf8ByteLength
+  MAX_JSON_IMPORT_BYTES, MAX_EXPORT_BYTES, EMERGENCY_MAX_BYTES, utf8ByteLength
 } from '../core/storage.js';
+import { validateEmergencyEnvelope } from '../core/storage-health.js';
 
 const HOST = typeof window !== 'undefined' && Boolean(window.chrome?.webview);
 const STORAGE_KEY = 'shavin.calendar.v3';
 const STORAGE_BACKUP_KEY = 'shavin.calendar.v3.bak';
+// The browser fallback keeps the emergency journal in its own key, exactly like
+// the host keeps it in its own file: it is never the primary document and it is
+// removed only after a confirmed recovery was saved.
+const EMERGENCY_KEY = 'shavin.calendar.emergency.v1';
+const EMERGENCY_SAFETY_KEY = 'shavin.calendar.v3.pre-recovery';
 
 // Ready/initial-data contract shared with the WPF host
 // (MainWindow.PushInitialDataAsync). The UI posts `ready` with a handshake id,
@@ -357,6 +363,77 @@ export const bridge = {
   shutdownComplete(ok) {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'shutdownComplete', ok: Boolean(ok) });
   },
+  // The emergency journal (SHV-03).  One write of the complete dirty document,
+  // validated for structure and against its own bound before it leaves the
+  // page.  The host answers with a code and a byte count only.
+  async saveEmergency(envelope) {
+    const validation = validateEmergencyEnvelope(envelope);
+    if (!validation.ok) return { ok: false, error: validation.reason, size: validation.bytes };
+    // A rescue write is bounded so a wedged host cannot hold the shutdown
+    // flush past the host's own 8 s shutdown wait.
+    if (HOST) return request('saveEmergency', { data: envelope }, 5000);
+    try {
+      const text = JSON.stringify(envelope);
+      localStorage.setItem(EMERGENCY_KEY, text);
+      if (localStorage.getItem(EMERGENCY_KEY) !== text) return { ok: false, error: 'emergency-verify-failed' };
+      return { ok: true, size: validation.bytes };
+    } catch {
+      return { ok: false, error: 'emergency-failed' };
+    }
+  },
+  async emergencyState() {
+    if (HOST) return request('emergencyState', {}, 15000);
+    let exists = false;
+    let envelope = null;
+    let readError = null;
+    try {
+      const text = localStorage.getItem(EMERGENCY_KEY);
+      if (text) {
+        exists = true;
+        envelope = JSON.parse(text);
+      }
+    } catch {
+      exists = true;
+      readError = 'emergency-unreadable';
+    }
+    if (!exists) return { ok: true, exists: false, valid: false, reason: null, createdAt: null, size: 0 };
+    const validation = readError ? { ok: false, reason: readError } : validateEmergencyEnvelope(envelope);
+    const primary = readBrowserData();
+    return {
+      ok: true,
+      exists: true,
+      valid: validation.ok,
+      reason: validation.reason,
+      createdAt: envelope?.createdAt || null,
+      size: validation.bytes || 0,
+      primaryExists: Boolean(localStorage.getItem(STORAGE_KEY)),
+      primaryUpdatedAt: primary?.meta?.updatedAt || null
+    };
+  },
+  async recoverEmergency() {
+    if (HOST) return request('recoverEmergency', {}, 60000);
+    const state = await this.emergencyState();
+    if (!state.ok || !state.valid) return { ok: false, error: state.reason || 'emergency-invalid' };
+    try {
+      const envelope = JSON.parse(localStorage.getItem(EMERGENCY_KEY));
+      const previous = localStorage.getItem(STORAGE_KEY);
+      // A verified safety copy of the current primary, exactly like the host's
+      // `pre-recovery` backup: recovery never destroys the only other copy.
+      if (previous) localStorage.setItem(EMERGENCY_SAFETY_KEY, previous);
+      return { ok: true, data: envelope.data, safetyBackup: previous ? EMERGENCY_SAFETY_KEY : null };
+    } catch {
+      return { ok: false, error: 'emergency-recover-failed' };
+    }
+  },
+  async discardEmergency() {
+    if (HOST) return request('discardEmergency', {}, 15000);
+    try {
+      localStorage.removeItem(EMERGENCY_KEY);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  },
   async pickFile({ accept = '.ics,text/calendar,application/json,text/plain', maxBytes = MAX_JSON_IMPORT_BYTES } = {}) {
     if (HOST) return request('pickFile', { accept, maxBytes }, 120000);
     return new Promise((resolve) => {
@@ -375,9 +452,12 @@ export const bridge = {
       input.click();
     });
   },
-  async saveFile(name, content, { mime = 'text/calendar;charset=utf-8' } = {}) {
-    if (utf8ByteLength(content) > MAX_EXPORT_BYTES) return { ok: false, error: 'too-large', limit: MAX_EXPORT_BYTES };
-    if (HOST) return request('saveFile', { name, content, mime }, 120000);
+  async saveFile(name, content, { mime = 'text/calendar;charset=utf-8', unsaved = false } = {}) {
+    // An unsaved-document export is the rescue copy of a document the save path
+    // refused, so it is bounded by the emergency cap instead of the export cap.
+    const limit = unsaved ? EMERGENCY_MAX_BYTES : MAX_EXPORT_BYTES;
+    if (utf8ByteLength(content) > limit) return { ok: false, error: 'too-large', limit };
+    if (HOST) return request('saveFile', { name, content, mime, unsaved: Boolean(unsaved) }, 120000);
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

@@ -13,9 +13,12 @@ public static class BridgeMessageValidator
     public const int ProtocolVersion = 1;
     // A save carries the canonical document; a saveFile carries an export file
     // whose content is embedded as a JSON string, where every quote, backslash
-    // and newline can double.  Two export caps plus an envelope allowance keeps
-    // both legal payloads under the limit without weakening the bound.
-    public const int MaxMessageBytes = 2 * (int)AppPaths.MaxExportBytes + 1024 * 1024;
+    // and newline can double.  The emergency journal (SHV-03) carries the whole
+    // dirty document and is documented at the larger emergency cap, because it
+    // exists to rescue a document the 5 MB save path refuses.  The bound is the
+    // emergency cap plus an envelope allowance; each handler still enforces its
+    // own limit before writing anything.
+    public const int MaxMessageBytes = (int)AppPaths.MaxEmergencyBytes + 1024 * 1024;
     public const int MaxActionLength = 32;
     public const int MaxHandshakeIdLength = 64;
 
@@ -26,6 +29,11 @@ public static class BridgeMessageValidator
         // window's native hit test (WIN-WINDOW-01). Geometry only: no content.
         "windowChrome",
         "close", "exit", "shutdownComplete",
+        // The emergency journal (SHV-03): one narrowly scoped write, plus the
+        // read/recover/discard actions the startup offer needs.  The payload is
+        // the user's document, so the host answers with codes only and never
+        // logs content.
+        "saveEmergency", "emergencyState", "recoverEmergency", "discardEmergency",
         "pickFile", "saveFile", "backup", "backupHealth", "listBackups", "restoreBackup",
         // Encrypted backup (BACKUP-UI-01).  Both actions carry a passphrase, so
         // the host only ever answers with a result code: the payload is never

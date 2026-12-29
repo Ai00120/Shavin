@@ -27,6 +27,12 @@ function harness({ save = async () => ({ ok: true }) } = {}) {
       if (result?.ok) app._dirty = false;
       return result;
     },
+    // The final flush writes the emergency journal when the primary save fails
+    // (SHV-03); the journal itself is covered by storage-health.test.js.
+    async attemptEmergencySave() {
+      calls.push(['emergency']);
+      return { ok: true };
+    },
     flushForShutdown: ShavinApp.prototype.flushForShutdown
   };
   return { app, calls };
@@ -106,7 +112,7 @@ test('flushForShutdown skips the save when nothing is dirty', async () => {
 
 test('a failed save keeps the document dirty and a retry can succeed', async () => {
   let attempts = 0;
-  const { app } = harness({
+  const { app, calls } = harness({
     save: async () => {
       attempts += 1;
       return attempts === 1 ? { ok: false, error: 'disk-full' } : { ok: true };
@@ -117,6 +123,8 @@ test('a failed save keeps the document dirty and a retry can succeed', async () 
   assert.equal(await app.flushForShutdown(), false);
   assert.equal(app._dirty, true, 'a rejected save must not clear the dirty flag');
   assert.equal(app._flushPromise, null, 'a failed flush must release the shared promise');
+  assert.deepEqual(calls.filter(([kind]) => kind === 'emergency'), [['emergency']],
+    'the failed final flush must leave a bounded copy of the dirty document');
 
   assert.equal(await app.flushForShutdown(), true);
   assert.equal(app._dirty, false);
@@ -178,7 +186,11 @@ test('persist clears the dirty flag only after the host confirms the save', asyn
     _migrationPending: false,
     _dirty: true,
     _changeSeq: 0,
-    persist: ShavinApp.prototype.persist
+    persist: ShavinApp.prototype.persist,
+    // The persistence contract under test is the dirty flag; the storage-safety
+    // state machine is covered by tests-js/storage-health.test.js.
+    onSaveSucceeded() {},
+    onSaveFailed(failure) { this.failure = failure; }
   };
 
   try {
@@ -207,7 +219,9 @@ test('a save that finishes after a newer edit does not clear the dirty flag', as
     _migrationPending: false,
     _dirty: true,
     _changeSeq: 0,
-    persist: ShavinApp.prototype.persist
+    persist: ShavinApp.prototype.persist,
+    onSaveSucceeded() {},
+    onSaveFailed(failure) { this.failure = failure; }
   };
 
   try {

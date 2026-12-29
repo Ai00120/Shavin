@@ -58,6 +58,14 @@ async function openPage() {
             case 'startupState':
               host.hostEvent({ requestId: message.requestId, ok: true, enabled: false });
               break;
+            // The failed flush writes the emergency journal (SHV-03); the mock
+            // answers it so the flush is not held by the request timeout.
+            case 'saveEmergency':
+              host.hostEvent({ requestId: message.requestId, ok: true, size: 2048 });
+              break;
+            case 'emergencyState':
+              host.hostEvent({ requestId: message.requestId, ok: true, exists: false });
+              break;
             default:
               break;
           }

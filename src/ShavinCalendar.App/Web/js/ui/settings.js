@@ -781,6 +781,18 @@ export function openSettings(state) {
   const dataPath = h('div', { class: 'hint' }, '...');
   bridge.dataPath().then((result) => { dataPath.textContent = result.path || '—'; });
 
+  // Storage capacity (SHV-03).  The meter reads the same measured value the
+  // popup and the full surface show; the app repaints this box while the dialog
+  // is open, so an Apply that changes the document updates it live.
+  const storageBox = h('div', {
+    class: 'storage-meter',
+    id: 'storageCapacity',
+    role: 'status',
+    'aria-live': 'polite'
+  });
+  state.refreshCapacity();
+  replace(storageBox, state.storageCapacityNodes(state.capacity));
+
   const backupSelect = select([], '', { 'aria-label': t('backup') });
   const refreshBackups = async () => {
     const result = await bridge.listBackups();
@@ -1131,6 +1143,7 @@ export function openSettings(state) {
     ]),
     h('div', { class: 'settings-section' }, [
       h('h4', {}, t('backup')),
+      formRow(t('storageCapacity'), storageBox, { full: true }),
       formRow(t('backupHealth'), backupHealthBox, { full: true }),
       formRow(t('dataPath'), dataPath, { full: true }),
       formRow(t('restore'), backupSelect, { full: true }),

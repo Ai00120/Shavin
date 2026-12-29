@@ -30,12 +30,28 @@ public static class AppPaths
     /// </summary>
     public const long MaxExportBytes = MaxDataBytes + 512 * 1024;
 
+    /// <summary>
+    /// Emergency journal cap (SHV-03).  The journal exists to rescue a document
+    /// that the normal save path refuses, so it keeps the larger legacy import
+    /// bound instead of the 5 MB save cap.  Mirrored by
+    /// <c>EMERGENCY_MAX_BYTES</c> in Web/js/core/storage.js.
+    /// </summary>
+    public const long MaxEmergencyBytes = MaxJsonImportBytes;
+
     public static string RootPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductFolderName);
 
     public static string DataPath => Path.Combine(RootPath, DataFileName);
     public static string BackupPath => DataPath + ".bak";
     public static string LogPath => Path.Combine(RootPath, LogFileName);
+
+    /// <summary>
+    /// Emergency journal (SHV-03): the complete dirty document that could not be
+    /// written to the primary file.  It sits beside the document so it never
+    /// changes the primary file's bytes, its schema version or its backups, and
+    /// it is deleted only after a confirmed recovery has been saved.
+    /// </summary>
+    public static string EmergencyPath => Path.Combine(RootPath, "ShavinCalendar.emergency.json");
 
     /// <summary>
     /// Derived reminder delivery plan (P5-04).  It sits beside the document

@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   MAX_CANONICAL_BYTES, MAX_JSON_IMPORT_BYTES, MAX_ICS_IMPORT_BYTES, MAX_EXPORT_BYTES,
+  EMERGENCY_MAX_BYTES,
   createDefaultData, utf8ByteLength, measureDocumentBytes, serializeData,
   parseDataJson, importDocument, exportDocument, mergeEvents
 } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
@@ -148,4 +149,5 @@ test('the C# host and the UI enforce the same size caps', () => {
   assert.equal(Number(resolve('MaxJsonImportBytes')), MAX_JSON_IMPORT_BYTES);
   assert.equal(Number(resolve('MaxIcsImportBytes')), MAX_ICS_IMPORT_BYTES);
   assert.equal(Number(resolve('MaxExportBytes')), MAX_EXPORT_BYTES);
+  assert.equal(Number(resolve('MaxEmergencyBytes')), EMERGENCY_MAX_BYTES);
 });
