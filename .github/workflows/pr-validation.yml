@@ -120,19 +120,16 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  browser:
-    name: browser
-    # A separate check on the same head commit, so branch protection can require
-    # it without touching the `build` context.  The Chromium suites used to run
-    # only in the nightly tier, so a browser regression could land on main
-    # before anything noticed.
-    #
-    # Pinned to 24.04 because `ubuntu-latest` now resolves to 26.04 and
-    # Playwright 1.56 refuses to install on it ("does not support chromium on
-    # ubuntu26.04-x64"), which fails the job before any suite runs.  Return to
-    # `ubuntu-latest` with a Playwright version that supports the newer image.
+  browser-shards:
+    name: browser-shard-${{ matrix.shard }}
+    # Each shard runs on its own VM: this avoids browser-process contention and
+    # shared-port collisions while cutting the 62-suite wall time substantially.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -158,13 +155,44 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Browser integration tests
-        run: node scripts/run-browser-suites.mjs
+      - name: Browser integration tests (shard ${{ matrix.shard }}/4)
+        run: >-
+          node scripts/run-browser-suites.mjs
+          --shard-index ${{ matrix.shard }}
+          --shard-count 4
+          --json artifacts/browser-suites/shard-${{ matrix.shard }}.json
 
-      - name: Upload browser suite summary
+      - name: Upload browser shard summary
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pr-browser-suite-summary
-          path: artifacts/browser-suites/summary.json
+          name: pr-browser-suite-shard-${{ matrix.shard }}
+          path: artifacts/browser-suites/shard-${{ matrix.shard }}.json
           if-no-files-found: warn
+          retention-days: 14
+
+  browser:
+    # Preserve the required branch-protection check name. This gate fails when
+    # any matrix shard fails, is cancelled or is missing.
+    name: browser
+    if: always()
+    needs: [browser-shards]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every browser shard to pass
+        env:
+          SHARDS_RESULT: ${{ needs.browser-shards.result }}
+        run: |
+          echo "Browser shard matrix result: ${SHARDS_RESULT}"
+          {
+            echo "### Browser validation"
+            echo
+            echo "Four isolated Chromium shards were required."
+            echo "Matrix result: ${SHARDS_RESULT}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${SHARDS_RESULT}" != "success" ]; then
+            echo "::error::At least one browser shard failed or was cancelled."
+            exit 1
+          fi
+          echo "All four browser shards passed."
