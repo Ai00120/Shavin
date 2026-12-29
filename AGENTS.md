@@ -561,6 +561,27 @@ python3 scripts/make_manifest.py --final
   Core `HotkeyGestureTests`/`GlobalHotkeyControllerTests`,
   `tests-js/hotkey.test.js` and `tests-js/browser/quick-capture.mjs`; docs live
   in `docs/HOTKEY_FA.md`.
+- Single-instance shutdown is an ownership rule plus a lifecycle guard (SHV-01):
+  `InstanceSignalPlan.ForExit` in Core decides that only the process owning
+  `Local\ShavinCalendar.Instance.<SID>` may set the shared activate/quit/
+  reminder-tick events, and only for a listener thread that is alive, so a
+  second launch activates the primary while its own `OnExit` never sets the
+  quit event. `ShutdownLifecycle`/`ActivationGuard` in Core keep a close request
+  that only returns to the dock separate from `ShutdownInProgress` and the
+  one-way `ExitCommitted`; `ActivateFromExternalLaunch` asks the guard before
+  any `SetMode`/`Show`/`Activate`, logs
+  `External activation ignored. Reason=...` and catches its own failures so a
+  late message never reaches the dispatcher error dialog. Startup stays one
+  HKCU Run value (`ShavinCalendar`) for both the installer and
+  `StartupRegistration`; a legacy `Startup\Shavin Calendar.lnk` is removed only
+  when `WScript.Shell` resolves its target to this install's
+  `ShavinCalendar.exe` or the installer's own `ShavinCalendar` folder
+  (`StartupShortcutPolicy`), otherwise it is kept. Guarded by the Core
+  `InstanceSignalPlanTests`/`ActivationGuardTests`/`ShutdownLifecycleTests`/
+  `StartupShortcutPolicyTests` and `tests-js/startup-single-instance.test.js`;
+  docs live in `docs/SINGLE_INSTANCE_FA.md` and sections ۱۰/۱۰-ب of
+  `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md`. Real multi-instance, logoff and
+  Run-key behaviour is still NOT RUN on Windows.
 - The Persian natural date/time parser (`js/core/natural-time.js`) is pure and
   rule-based: `parsePersianText(text, { now, timeZone })` returns title, date,
   time and reminder **candidates** plus `extractions`, `issues`, `start` and the

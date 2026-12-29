@@ -75,6 +75,13 @@ public partial class App : Application
                 return;
             }
 
+            // Older preview builds started the application from a Startup-folder
+            // shortcut while the checked installer registers the HKCU Run entry
+            // only. A verified Shavin shortcut belonging to this installation or
+            // the installer's own folder is removed so sign-in never launches
+            // the product twice; anything else is left untouched.
+            LegacyStartupShortcut.RemoveIfOwned();
+
             if (isReminderTick && !ShouldWakeForReminder())
             {
                 Shutdown();
@@ -158,7 +165,17 @@ public partial class App : Application
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
                         if (_stopping || !window.IsLoaded) return;
-                        window.ActivateFromExternalLaunch();
+                        try
+                        {
+                            window.ActivateFromExternalLaunch();
+                        }
+                        catch (Exception error)
+                        {
+                            // A late activation must never reach the global
+                            // dispatcher handler, which would show the error
+                            // dialog and terminate the application.
+                            AppLog.Exception("SingleInstanceActivationDispatch", error);
+                        }
                     }), DispatcherPriority.Normal);
                 }
                 catch (ObjectDisposedException) { break; }
@@ -223,15 +240,25 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _stopping = true;
-        try { _activateSignal?.Set(); } catch { }
-        try { _quitSignal?.Set(); } catch { }
-        try { _reminderTickSignal?.Set(); } catch { }
+        // The activation, quit and reminder-tick events are named and shared by
+        // every Shavin process of this user. Only the process that owns the
+        // instance mutex has listener threads behind them, so a secondary
+        // process finishing its own Shutdown must not signal the primary
+        // process's quit event here.
+        var signals = InstanceSignalPlan.ForExit(
+            _ownsMutex,
+            _activationThread is { IsAlive: true },
+            _quitThread is { IsAlive: true },
+            _reminderTickThread is { IsAlive: true });
+        if (signals.SetActivate) Wake(_activateSignal, "ActivateSignalWake");
+        if (signals.SetQuit) Wake(_quitSignal, "QuitSignalWake");
+        if (signals.SetReminderTick) Wake(_reminderTickSignal, "ReminderTickSignalWake");
         try { _activationThread?.Join(500); } catch { }
         try { _quitThread?.Join(500); } catch { }
         try { _reminderTickThread?.Join(500); } catch { }
         try
         {
-            if (_ownsMutex) _instanceMutex?.ReleaseMutex();
+            if (signals.ReleaseMutex) _instanceMutex?.ReleaseMutex();
         }
         catch (ApplicationException ex) { AppLog.Exception("ReleaseSingleInstanceMutex", ex); }
         finally
@@ -241,7 +268,15 @@ public partial class App : Application
             _quitSignal?.Dispose();
             _reminderTickSignal?.Dispose();
         }
-        AppLog.Info($"Application exit. Code={e.ApplicationExitCode}");
+        AppLog.Info(
+            $"Application exit. Code={e.ApplicationExitCode}; Owner={_ownsMutex}; " +
+            $"WokeActivate={signals.SetActivate}; WokeQuit={signals.SetQuit}; WokeReminderTick={signals.SetReminderTick}");
         base.OnExit(e);
+    }
+
+    private static void Wake(EventWaitHandle? handle, string area)
+    {
+        if (handle is null) return;
+        try { handle.Set(); } catch (Exception ex) { AppLog.Exception(area, ex); }
     }
 }
