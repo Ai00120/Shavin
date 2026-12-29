@@ -492,6 +492,16 @@ export const bridge = {
   async backupNow() {
     return HOST ? request('backup', {}, 60000) : { ok: false, unsupported: true };
   },
+  // Trash attachment maintenance (SHV-05).  The UI sends the store ids it
+  // proved unreferenced; the host re-checks the persisted document and keeps
+  // every file it cannot prove unreferenced.
+  async purgeAttachments(storedIds) {
+    if (!HOST) return { ok: false, unsupported: true, deleted: 0, retained: [] };
+    const list = (Array.isArray(storedIds) ? storedIds : [])
+      .filter((id) => typeof id === 'string')
+      .slice(0, 500);
+    return request('purgeAttachments', { storedIds: list }, 30000);
+  },
   async listBackups() {
     return HOST ? request('listBackups', {}, 30000) : { ok: false, unsupported: true, backups: [] };
   },

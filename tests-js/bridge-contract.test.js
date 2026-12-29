@@ -96,3 +96,20 @@ test('save-before-ready is rejected with the same error code on both sides', () 
   assert.match(mainWindow, /"handshake-not-ready"/);
   assert.match(mainWindow, /if \(!_initialDataDelivered\)/);
 });
+
+test('the attachment purge contract is one request shape on both sides', () => {
+  // UI -> host: a bounded list of store ids, never a path.
+  assert.match(bridgeJs, /request\('purgeAttachments', \{ storedIds: list \}/);
+  assert.match(bridgeJs, /\.slice\(0, 500\)/, 'the UI caps the request at 500 ids');
+  assert.match(validator, /"purgeAttachments"/);
+  assert.match(mainWindow, /case "purgeAttachments":/);
+  // Host -> UI: the same three counters the controller reads.
+  for (const field of ['deleted', 'retained', 'failed']) {
+    assert.match(mainWindow, new RegExp(`\\b${field} = `), `the host answer must carry ${field}`);
+  }
+  assert.match(mainWindow, /AttachmentReferenceIndex\.Scan\(documentJson\)/,
+    'the host re-checks the persisted document before it deletes a file');
+  assert.match(mainWindow, /AttachmentPolicy\.IsValidStoreId\(id\)/,
+    'the host validates every id it was given');
+  assert.match(mainWindow, /_attachments\.PurgeUnreferenced\(candidates, scan\.ReferencedStoredIds\)/);
+});

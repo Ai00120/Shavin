@@ -5,7 +5,8 @@ import {
   isRecordDeleted, activeRecords, markRecordDeleted, restoreRecord, UNDO_WINDOW_MS
 } from './core/model.js';
 import {
-  normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted, inboxCounts
+  normalizeInboxItem, createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted,
+  inboxCounts, restoreInboxItem
 } from './core/inbox.js';
 import {
   buildInboxConversion, applyInboxConversion, buildInboxConversionRevert, applyInboxConversionRevert
@@ -27,6 +28,10 @@ import {
   taskWorkState, validateTaskDependencyGraph, wouldCreateTaskDependencyCycle
 } from './core/task-graph.js';
 import { markTradeDeleted, restoreTradeEntry, tradeEntries } from './core/trade-journal.js';
+import {
+  buildTrashModel, planTrashRestore, planTrashPurge, planTrashRetention,
+  trashRetentionCutoff, trashDeletedAt, TRASH_RETENTION_DAYS
+} from './core/trash.js';
 
 document.body.classList.add(bridge.isHost ? 'host' : 'web');
 const app = new ShavinApp();
@@ -48,7 +53,9 @@ window.ShavinCore = {
   startFocusSession, pauseFocusSession, resumeFocusSession, endFocusSession, touchFocusSession,
   focusElapsedMs, recoverFocusSession, appendFocusSession, focusDayProgress, focusHistory,
   normalizeFocusDocument, shouldMuteNotification, focusClockParts,
-  markTradeDeleted, restoreTradeEntry, tradeEntries
+  markTradeDeleted, restoreTradeEntry, tradeEntries,
+  buildTrashModel, planTrashRestore, planTrashPurge, planTrashRetention,
+  trashRetentionCutoff, trashDeletedAt, restoreInboxItem, TRASH_RETENTION_DAYS
 };
 
 app.init().catch((error) => {

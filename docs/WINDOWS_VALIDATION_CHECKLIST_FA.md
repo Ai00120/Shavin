@@ -24,6 +24,7 @@
 | `WEBVIEW2-RUNTIME` | اجرای WPF/WebView2، Dock/Popup/Full، Tray، Startup، یادآور | اجرای دستی `ShavinCalendar.exe` و چک‌لیست بخش ۲ تا ۱۰ | Windows 10/11 x64 با WebView2 Evergreen | `docs/evidence/windows/` (رکوردهای `runtime`/`reminders`) | NOT RUN |
 | `DPI-MULTI-MONITOR` | DPI 100/125/150/175/200 و چندمانیتور | چک‌لیست بخش ۳ تا ۳-ج با نمایشگر واقعی | Windows 10/11 x64 | `docs/evidence/windows/` (رکوردهای `dpi`/`multi-monitor`) | NOT RUN |
 | `VISUAL-REDESIGN` | بازبینی چشمی بازطراحی در سه سطح Dock/Popup/Full و Settings، شامل کپسول «جزیرهٔ لبه» | بخش ۲ (کپسول و شش تم) + بخش ۳-د (۱۵ سناریو) + رکورد `scenario: runtime` با اسکرین‌شات همان ویندوز | Windows 10/11 x64 با WebView2 Evergreen و DPI ۱۰۰–۲۰۰٪ | `docs/evidence/windows/` (اجرای دستی)؛ همتای Chromium: `tests-js/browser/visual-redesign.mjs` (۱۲۳۲ بررسی) و `docs/screenshots/ui-polish/` | NOT RUN (Chromium PASS؛ شاهد WPF/WebView2 نیست) |
+| `TRASH-MANUAL` | سطل بازیافت: بازگردانی پس از ری‌استارت، حذف همیشگی، خالی کردن سطل، پاک‌سازی ۳۰ روزه، حذف واقعی فایل پیوست | بخش ۱۴ همین چک‌لیست روی `ShavinCalendar.exe` و پوشهٔ واقعی `%LOCALAPPDATA%\ShavinCalendar` | Windows 10/11 x64 با WebView2 Evergreen | `docs/evidence/windows/` (رکورد `scenario: runtime`)؛ همتای خودکار: `tests-js/trash.test.js`، `tests-js/browser/trash.mjs` و `AttachmentPurgeTests` | NOT RUN (Chromium PASS؛ شاهد WPF/WebView2 و حذف واقعی فایل نیست) |
 | `AUTHENTICODE-VERIFIED` | امضا و Timestamp | `signtool verify /pa /all` روی EXE/DLL/Setup | Windows + گواهی Code Signing | `docs/SIGNING_FA.md` و خروجی `signtool` | NOT RUN (بسته unsigned است) |
 
 نکته‌های شاهد:
@@ -62,7 +63,7 @@
 | Workflow / job | Runner | اجرا می‌کند | اجرا نمی‌کند |
 |---|---|---|---|
 | `pr-validation` / `build` | `windows-latest` | restore، build اپ (compile)، تست .NET Core، تست واحد JS، syntax check، ثبت محیط runner | WPF/WebView2، DPI، Tray، نوتیفیکیشن، کامپایل/اجرای نصب‌کننده، امضا |
-| `pr-validation` / `browser` | `ubuntu-24.04` | Playwright Chromium و ۵۸ سوئیت مرورگر | هر چیز ویندوزی |
+| `pr-validation` / `browser` | `ubuntu-24.04` | Playwright Chromium و همهٔ سوئیت‌های `tests-js/browser/*.mjs` | هر چیز ویندوزی |
 | `nightly-validation` / `full-validation` | `windows-latest` | همه‌ی موارد PR + `npm ci` + Chromium + کامپایل NSIS با `makensis` + آپلود شاهد تست | اجرای Setup/Uninstall، WPF/WebView2، DPI، امضا |
 | `release-windows` / `validate` | `windows-latest` | همان nightly | همان محدودیت‌های nightly |
 | `release-windows` / `package` | `windows-latest` | publish self-contained، کامپایل NSIS، Portable ZIP، manifest، `release-gate --strict` | اجرای نصب‌کننده، اجرای اپ، امضا |
@@ -496,6 +497,28 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 - [ ] داده به‌طور پیش‌فرض حفظ می‌شود.
 - [ ] حذف صریح داده کار می‌کند.
 - [ ] پوشه نصب پس از حذف باقی نمی‌ماند (مگر فایل قفل باشد).
+
+### ۱۴-ب. سطل بازیافت (SHV-05) — دستی روی ویندوز
+
+این موارد با Chromium یا Linux سنجیده نمی‌شوند و تا وقتی رکورد ویندوزی وجود ندارد
+`NOT RUN` می‌مانند.
+
+- [ ] یک رویداد، یک وظیفه، یک طرح معامله و یک یادداشت صندوق را حذف کنید؛ هر چهار
+      مورد در «تاریخچه → سطل بازیافت» با نوع، عنوان کوتاه و تاریخ حذف دیده شوند.
+- [ ] برنامه را کامل ببندید و دوباره باز کنید؛ هر چهار مورد هنوز در سطل باشند.
+- [ ] «بازگردانی» را با صفحه‌کلید (Tab + Enter) اجرا کنید؛ رکورد با همان تکرار،
+      استثناها، وابستگی‌ها و پیوست‌ها برگردد و فوکوس روی ردیف بعدی بماند.
+- [ ] «حذف همیشگی» را لغو کنید؛ رکورد بماند. سپس تأیید کنید؛ رکورد برود.
+- [ ] «خالی کردن سطل بازیافت» دو تأیید بخواهد؛ لغو دومی هیچ چیزی را حذف نکند.
+- [ ] یک فایل پیوست را به دو رکورد بدهید، یکی را حذف و برای همیشه پاک کنید؛ فایل
+      در `%LOCALAPPDATA%\ShavinCalendar\attachments` باقی بماند.
+- [ ] آخرین رکورد ارجاع‌دهنده را هم برای همیشه پاک کنید؛ فایل واقعی از پوشهٔ
+      پیوست‌ها حذف شود و هیچ فایل دیگری آسیب نبیند.
+- [ ] پوشهٔ داده را فقط‌خواندنی کنید و حذف همیشگی را اجرا کنید؛ سند نوشته نشود،
+      فایل‌ها حذف نشوند و پیام خطای ذخیره (SHV-03) ظاهر شود.
+- [ ] پاک‌سازی ۳۰ روزه را خاموش کنید؛ رکورد قدیمی (با تغییر دستی `deletedAt` در
+      فایل داده) پس از ری‌استارت بماند. روشن کنید؛ همان رکورد پاک شود و در لاگ
+      فقط شمار و نوع دیده شود، نه عنوان یا محتوا.
 
 ## ۱۵. امضا و انتشار — قبل از Stable
 

@@ -1575,6 +1575,9 @@ public partial class MainWindow : Window
                 case "attachmentStatus":
                     await HandleAttachmentStatusAsync(message, requestId);
                     break;
+                case "purgeAttachments":
+                    await HandlePurgeAttachmentsAsync(message, requestId);
+                    break;
                 case "openAttachment":
                     await HandleOpenAttachmentAsync(message, requestId);
                     break;
@@ -2052,6 +2055,76 @@ public partial class MainWindow : Window
             AppLog.Exception("AttachmentStatus", error);
             await RespondAsync(requestId, new { ok = false, statuses = Array.Empty<object>() });
         }
+    }
+
+    /// <summary>
+    /// Permanent attachment removal for the Trash (SHV-05).  The UI sends the
+    /// store ids it proved unreferenced, but the host does not take that proof
+    /// on trust: it re-scans the persisted document and keeps every id that
+    /// still appears there, and it keeps every candidate when the document
+    /// cannot be read or parsed.  Only counts and codes reach the log.
+    /// </summary>
+    private async Task HandlePurgeAttachmentsAsync(BridgeMessage message, string? requestId)
+    {
+        var candidates = new List<string>();
+        if (message.Root.TryGetProperty("storedIds", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in list.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String) continue;
+                var id = item.GetString();
+                if (AttachmentPolicy.IsValidStoreId(id)) candidates.Add(id!);
+                if (candidates.Count >= 500) break;
+            }
+        }
+        if (candidates.Count == 0)
+        {
+            await RespondAsync(requestId, new
+            {
+                ok = true, deleted = 0, retained = Array.Empty<string>(), failed = Array.Empty<string>()
+            });
+            return;
+        }
+
+        string documentJson;
+        try
+        {
+            documentJson = File.Exists(AppPaths.DataPath) ? await File.ReadAllTextAsync(AppPaths.DataPath) : string.Empty;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warning($"Attachment purge skipped. Reason=document-unreadable; Candidates={candidates.Count}");
+            await RespondAsync(requestId, new
+            {
+                ok = false, error = "document-unreadable", deleted = 0, retained = candidates,
+                failed = Array.Empty<string>()
+            });
+            return;
+        }
+
+        var scan = AttachmentReferenceIndex.Scan(documentJson);
+        if (!scan.Ok)
+        {
+            // Without a complete reference scan no file may be deleted; the
+            // caller is told these are retained, not orphans to retry blindly.
+            AppLog.Warning($"Attachment purge skipped. Reason={scan.Error}; Candidates={candidates.Count}");
+            await RespondAsync(requestId, new
+            {
+                ok = false, error = scan.Error, deleted = 0, retained = candidates,
+                failed = Array.Empty<string>()
+            });
+            return;
+        }
+
+        var result = _attachments.PurgeUnreferenced(candidates, scan.ReferencedStoredIds);
+        AppLog.Info($"Attachment purge. Deleted={result.Deleted}; Retained={result.Retained}; Failed={result.Failed.Count}; Candidates={candidates.Count}");
+        await RespondAsync(requestId, new
+        {
+            ok = true,
+            deleted = result.Deleted,
+            retained = candidates.Where((id) => scan.ReferencedStoredIds.Contains(id)).ToArray(),
+            failed = result.Failed
+        });
     }
 
     // Opens the managed copy, never a path supplied by the UI: the id must be a

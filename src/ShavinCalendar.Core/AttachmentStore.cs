@@ -191,4 +191,60 @@ public sealed class AttachmentStore
         var hash = await SHA256.HashDataAsync(stream, cancellationToken);
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
+
+    /// <summary>
+    /// Removes the stored copies that are both a caller candidate and proven
+    /// unreferenced (SHV-05).  Nothing is guessed: an id outside the fixed store
+    /// alphabet is ignored, a candidate that still appears in the referenced set
+    /// is kept and counted, a staging <c>*.tmp</c> file is never treated as a
+    /// committed attachment, and a file the file system refuses to delete is
+    /// reported in <see cref="AttachmentPurgeResult.Failed"/> instead of being
+    /// silently dropped.  The store has no other delete path.
+    /// </summary>
+    public AttachmentPurgeResult PurgeUnreferenced(
+        IEnumerable<string>? candidateIds,
+        IReadOnlySet<string>? referencedIds)
+    {
+        var candidates = new HashSet<string>(StringComparer.Ordinal);
+        if (candidateIds is not null)
+        {
+            foreach (var id in candidateIds)
+            {
+                if (AttachmentPolicy.IsValidStoreId(id)) candidates.Add(id);
+            }
+        }
+        if (candidates.Count == 0 || !Directory.Exists(Root))
+            return new AttachmentPurgeResult(0, 0, Array.Empty<string>());
+
+        var referenced = referencedIds ?? new HashSet<string>(StringComparer.Ordinal);
+        var deleted = 0;
+        var retained = 0;
+        var failed = new List<string>();
+        foreach (var path in Directory.EnumerateFiles(Root))
+        {
+            var name = Path.GetFileName(path);
+            if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) continue;
+            var dot = name.IndexOf('.');
+            var id = dot < 0 ? name : name[..dot];
+            if (!candidates.Contains(id)) continue;
+            if (referenced.Contains(id))
+            {
+                retained += 1;
+                continue;
+            }
+            try
+            {
+                File.Delete(path);
+                deleted += 1;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                failed.Add(id);
+            }
+        }
+        return new AttachmentPurgeResult(deleted, retained, failed);
+    }
 }
+
+/// <summary>Outcome of one unreferenced-file purge.  Ids only, never content.</summary>
+public sealed record AttachmentPurgeResult(int Deleted, int Retained, IReadOnlyList<string> Failed);
