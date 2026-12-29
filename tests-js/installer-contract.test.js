@@ -307,8 +307,16 @@ test(
       assert.equal(result.status, 0, `makensis failed:\n${log}`);
       assert.doesNotMatch(log, /\d+ warnings?:/, `makensis reported warnings:\n${log}`);
       assert.ok(existsSync(outfile), 'the installer was produced');
-      // The default output stays the release path used by build-windows.sh.
-      assert.match(raw, /ShavinCalendar-4\.0\.0-preview\.1-Setup\.exe/);
+      // The default artifact name must track the product version, rather than a
+      // stale version literal that breaks every future release bump.
+      const packageVersion = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+      const defaultOutput = source.match(/^ *!define SETUP_OUTFILE "([^"]+)"$/m);
+      assert.ok(defaultOutput, 'the installer must declare a default SETUP_OUTFILE');
+      assert.equal(
+        path.basename(defaultOutput[1]),
+        `ShavinCalendar-${packageVersion}-Setup.exe`,
+        'the default output name must match package.json',
+      );
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
