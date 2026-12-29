@@ -24,6 +24,7 @@ import {
   TRADE_ADHERENCE_LEVELS, TRADE_OUTCOMES, TRADE_PNL_UNITS, evaluateTradeRules
 } from './trade-journal.js';
 import { sessionLabel } from './trading-sessions.js';
+import { isRecordDeleted } from './record-lifecycle.js';
 
 /** Report periods are session view state, never a preference. */
 export const TRADE_REPORT_PERIODS = Object.freeze(['all', '30d', '90d', '365d']);
@@ -197,7 +198,9 @@ export function buildTradeReport({
   const todayISO = wallParts(instant, timeZoneId).date;
   const range = periodRange(period, todayISO);
   const weekStart = normalizeWeekStart(weekStartsOn);
-  const list = (Array.isArray(trades) ? trades : []).filter(isObject);
+  // A soft-deleted plan is not part of any measured behaviour; it stays in the
+  // document so Undo and the export still see it.
+  const list = (Array.isArray(trades) ? trades : []).filter(isObject).filter((entry) => !isRecordDeleted(entry));
   const inRange = [];
   let invalidDate = 0;
   for (const entry of list) {

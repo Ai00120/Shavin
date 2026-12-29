@@ -1,7 +1,7 @@
 // Small safe DOM helpers.  User content is only ever assigned through
 // textContent / setAttribute; innerHTML is not used anywhere in the UI.
 import { bridge } from './bridge.js';
-import { canHostOverlay, nextPendingOverlay, pushPendingOverlay } from './overlay-fit.js';
+import { canHostOverlay, nextPendingOverlay, pruneExpiredOverlays, pushPendingOverlay } from './overlay-fit.js';
 
 export function h(tag, attrs = {}, children = []) {
   const el = document.createElement(tag);
@@ -90,34 +90,105 @@ export function fitTextarea(textarea) {
 // be clipped to the orb. The message is queued instead and `flushPendingToasts`
 // shows it as soon as a surface with room is active (UI-01).
 let pendingToasts = [];
+// The toast on screen with its own Undo action (SHV-04).  An ordinary message
+// waits in the queue instead of replacing it, so the undo window is never cut
+// short by an unrelated save notice.
+let activeToast = null;
+const TOAST_TIMEOUT_MS = 2600;
+const TOAST_ACTION_TIMEOUT_MS = 15000;
 
-function paintToast(toast, message, kind) {
-  toast.textContent = message;
-  toast.className = `toast ${kind}`.trim();
-  clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => toast.classList.add('hidden'), 2600);
+function toastTimeout(action) {
+  if (!action) return TOAST_TIMEOUT_MS;
+  const value = Number(action.timeout);
+  return Number.isFinite(value) && value > 0 ? value : TOAST_ACTION_TIMEOUT_MS;
 }
 
-export function showToast(message, kind = '') {
+function dismissToast() {
+  clearTimeout(showToast._timer);
+  showToast._timer = null;
+  activeToast = null;
+  const toast = byId('toast');
+  if (toast) {
+    toast.replaceChildren();
+    toast.className = 'toast hidden';
+  }
+  flushPendingToasts();
+}
+
+function paintToast(toast, message, kind, action = null) {
+  clearTimeout(showToast._timer);
+  const children = [h('span', { class: 'toast-text' }, message)];
+  if (action) {
+    // A real button, so Tab reaches it and Enter/Space run it; the toast itself
+    // keeps `pointer-events:none` and only this control is hittable, so a toast
+    // can never swallow a click meant for the dialog under it.
+    children.push(h('button', {
+      type: 'button',
+      class: 'toast-action',
+      title: action.label,
+      'aria-label': action.label,
+      onclick: () => runToastAction(action)
+    }, action.label));
+  }
+  toast.replaceChildren(...children);
+  toast.className = `toast ${kind}${action ? ' has-action' : ''}`.trim();
+  activeToast = action ? { ...action } : null;
+  showToast._timer = setTimeout(dismissToast, toastTimeout(action));
+}
+
+function runToastAction(action) {
+  if (!action || typeof action.onSelect !== 'function') {
+    dismissToast();
+    return;
+  }
+  dismissToast();
+  try {
+    action.onSelect();
+  } catch (error) {
+    showToast(String(error?.message || error), 'error');
+  }
+}
+
+/**
+ * Shows one short message.  An optional `action` (`{ label, onSelect, timeout }`)
+ * renders an accessible button on the toast; a delete uses it for Undo with a
+ * 15 s window.  The current queue/priority rules are unchanged for plain
+ * messages, and a plain message never displaces an open action.
+ */
+export function showToast(message, kind = '', action = null) {
   const toast = byId('toast');
   if (!toast) return;
+  const usable = action && typeof action.label === 'string' && action.label.trim()
+    ? { label: action.label, onSelect: action.onSelect, timeout: toastTimeout(action) }
+    : null;
   if (!canHostOverlay({ width: window.innerWidth, height: window.innerHeight })) {
+    pendingToasts = pushPendingOverlay(pendingToasts, {
+      message,
+      kind,
+      ...(usable ? { action: usable, expiresAt: Date.now() + usable.timeout } : {})
+    });
+    return;
+  }
+  if (!usable && activeToast) {
+    // Keep the undo window: the plain message waits for the toast to finish.
     pendingToasts = pushPendingOverlay(pendingToasts, { message, kind });
     return;
   }
-  paintToast(toast, message, kind);
+  paintToast(toast, message, kind, usable);
 }
 
 // The queued message with the highest priority is shown first; the rest are
 // dropped because a single toast element shows one state at a time.
 export function flushPendingToasts() {
+  pendingToasts = pruneExpiredOverlays(pendingToasts);
   const toast = byId('toast');
   if (!toast || pendingToasts.length === 0) return false;
   if (!canHostOverlay({ width: window.innerWidth, height: window.innerHeight })) return false;
+  if (activeToast) return false;
   const next = nextPendingOverlay(pendingToasts);
   pendingToasts = [];
   if (!next) return false;
-  paintToast(toast, next.message, next.kind);
+  paintToast(toast, next.message, next.kind, next.action || null);
   return true;
 }
 

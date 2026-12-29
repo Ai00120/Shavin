@@ -3,8 +3,8 @@
 // The user-visible contract: a row offers the three targets, an event or task is
 // created only through the confirmation dialog, a note is appended to that day,
 // the source keeps its raw text and a reference to the target, a second
-// conversion creates nothing, the undo removes the created record, and every
-// step survives a reload.  Windows/WebView2 behaviour is NOT exercised here.
+// conversion creates nothing, the undo soft-deletes the created record (SHV-04:
+// no user record is destroyed by any path), and every step survives a reload.  Windows/WebView2 behaviour is NOT exercised here.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
@@ -209,16 +209,27 @@ assert.equal(await page.evaluate(() => window.ShavinApp.data.tasks.length), 1, '
 await page.locator(`.inbox-item[data-inbox-id="${taskId}"] .inbox-item-actions .text-btn[data-undo="task"]`).click();
 await page.waitForTimeout(300);
 assert.equal(await page.locator('#modalRoot .modal-card h3').textContent(), 'لغو تبدیل؟');
-assert.match(await page.locator('#modalRoot .modal-card p').textContent(), /رکورد ساخته‌شده حذف می‌شود/);
+assert.match(await page.locator('#modalRoot .modal-card p').textContent(), /در داده می‌ماند/,
+  'the dialog says the record is hidden, not destroyed');
 await page.locator('#modalRoot .modal-card .danger-btn').click();
 await page.waitForTimeout(350);
 
 const afterUndo = await page.evaluate((id) => {
   const app = window.ShavinApp;
   const item = app.data.inbox.find((entry) => entry.id === id);
-  return { tasks: app.data.tasks.length, state: item.state, convertedTo: item.convertedTo, rawText: item.rawText };
+  const task = app.data.tasks[0];
+  return {
+    tasks: app.data.tasks.length,
+    deleted: window.ShavinCore.isRecordDeleted(task),
+    active: app.data.tasks.filter((entry) => !window.ShavinCore.isRecordDeleted(entry)).length,
+    state: item.state,
+    convertedTo: item.convertedTo,
+    rawText: item.rawText
+  };
 }, taskId);
-assert.equal(afterUndo.tasks, 0, 'the created task is removed');
+assert.equal(afterUndo.tasks, 1, 'the created task stays in the document');
+assert.equal(afterUndo.deleted, true, 'undoing a conversion soft-deletes the created task');
+assert.equal(afterUndo.active, 0, 'the trashed task is not active work');
 assert.equal(afterUndo.state, 'open', 'the item returns as an open item');
 assert.equal(afterUndo.convertedTo, null, 'the trace is cleared');
 assert.equal(afterUndo.rawText, taskText, 'the raw text is untouched');
@@ -276,6 +287,7 @@ const final = await page.evaluate(() => {
   return {
     events: app.data.events.length,
     tasks: app.data.tasks.length,
+    activeTasks: app.data.tasks.filter((task) => !window.ShavinCore.isRecordDeleted(task)).length,
     notes: Object.keys(app.data.notes).length,
     counts,
     uniqueIds: new Set(ids).size === ids.length,
@@ -283,7 +295,8 @@ const final = await page.evaluate(() => {
   };
 });
 assert.equal(final.events, 1, 'one event in total, no duplicate');
-assert.equal(final.tasks, 0, 'the undone task is gone');
+assert.equal(final.tasks, 1, 'the undone task is kept in the document');
+assert.equal(final.activeTasks, 0, 'the undone task is not active work');
 assert.equal(final.notes, 0, 'the undone note is gone');
 assert.equal(final.counts.converted, 1, 'only the event item stays converted');
 assert.equal(final.uniqueIds, true);
@@ -298,7 +311,8 @@ assert.ok(overflow.scrollWidth <= overflow.clientWidth + 1, `the inbox does not 
 await page.reload({ waitUntil: 'networkidle' });
 await openInbox();
 assert.equal(await page.evaluate(() => window.ShavinApp.data.events.length), 1, 'the final state is persisted');
-assert.equal(await page.evaluate(() => window.ShavinApp.data.tasks.length), 0);
+assert.equal(await page.evaluate(() => window.ShavinApp.data.tasks.length), 1, 'the soft-deleted task survives the reload');
+assert.equal(await page.evaluate(() => window.ShavinApp.data.tasks.filter((task) => !window.ShavinCore.isRecordDeleted(task)).length), 0);
 
 assert.deepEqual(errors, [], `no console or page errors: ${errors.join(' | ')}`);
 await browser.close();

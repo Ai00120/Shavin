@@ -17,6 +17,7 @@
 import { addDaysToISO, compareISO, daysBetweenISO, isValidISO } from './civil.js';
 import { isValidTimeZone, wallParts } from './timezone.js';
 import { expandOccurrences } from './recurrence.js';
+import { isRecordDeleted } from './record-lifecycle.js';
 import { jalaliToISO, parseJalaliDateKey } from './jalali.js';
 
 export const ACTIVITY_KINDS = Object.freeze(['event', 'task', 'note', 'inbox']);
@@ -123,6 +124,7 @@ function coverageDays(occurrence, from, to) {
 
 function eventCandidates(event, range, needle) {
   if (!isObject(event) || !event.id || !event.start?.date) return [];
+  if (isRecordDeleted(event)) return [];
   if (!matches(needle, event.title, event.description, event.location, event.category)) return [];
   const occurrences = expandOccurrences(event, range.from, range.to, { maxOccurrences: 2000 });
   const candidates = [];
@@ -181,6 +183,7 @@ function eventCandidates(event, range, needle) {
 
 function taskCandidates(task, range, timeZoneId, needle) {
   if (!isObject(task) || !task.id) return [];
+  if (isRecordDeleted(task)) return [];
   if (!matches(needle, task.title, task.notes, task.category)) return [];
   const day = task.dueDate && isValidISO(task.dueDate) ? task.dueDate : activityDayFor(task.createdAt, timeZoneId);
   if (!day || compareISO(day, range.from) < 0 || compareISO(day, range.to) > 0) return [];

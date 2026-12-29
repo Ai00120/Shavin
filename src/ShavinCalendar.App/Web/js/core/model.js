@@ -8,6 +8,14 @@ import { normalizeAttachments } from './attachments.js';
 // The reminder list shape and its bounds live in the reminder policy module, so
 // the editor, the schedule and the record normaliser cannot drift apart.
 import { reminderOffsets } from './reminders.js';
+// Reversible deletion metadata (SHV-04) is one predicate for every consumer;
+// `deletedAt` is additive and optional, so a record without it is active and
+// schema v4 is unchanged.
+import {
+  UNDO_WINDOW_MS, normalizeDeletedAt, isRecordDeleted, activeRecords, markRecordDeleted, restoreRecord
+} from './record-lifecycle.js';
+
+export { UNDO_WINDOW_MS, normalizeDeletedAt, isRecordDeleted, activeRecords, markRecordDeleted, restoreRecord };
 
 export const PRIORITIES = Object.freeze(['none', 'low', 'normal', 'high', 'urgent']);
 export const STATUSES = Object.freeze(['confirmed', 'tentative', 'cancelled']);
@@ -117,6 +125,9 @@ export function normalizeEvent(input = {}, context = {}) {
     status: STATUSES.includes(input.status) ? input.status : 'confirmed',
     attendees: Array.isArray(input.attendees) ? input.attendees.slice(0, 50).map(String) : [],
     attachments: normalizeAttachments(input.attachments),
+    // A soft-deleted event keeps its whole record (recurrence details,
+    // overrides, exdates, attachments) and only carries a deletion timestamp.
+    ...(normalizeDeletedAt(input.deletedAt) ? { deletedAt: normalizeDeletedAt(input.deletedAt) } : {}),
     createdAt: input.createdAt || now,
     updatedAt: now,
     ...(unsupportedProperties.length ? { unsupportedProperties } : {})
@@ -153,6 +164,7 @@ export function validateEvent(event) {
   if (!isValidTimeZone(event.start?.tz || 'UTC')) errors.push('start.tz');
   if (!Number.isFinite(event.durationMinutes) || event.durationMinutes < 0) errors.push('durationMinutes');
   if (event.recurrence && !event.recurrence.freq) errors.push('recurrence');
+  if (event.deletedAt != null && !isRecordDeleted(event)) errors.push('deletedAt');
   return { ok: errors.length === 0, errors };
 }
 
@@ -341,6 +353,7 @@ export function normalizeTask(input = {}, context = {}) {
     // readers, so a document written before the list existed loads unchanged.
     reminders: taskReminders(input.reminders, input.reminderMinutes),
     reminderMinutes: taskReminderMirror(input.reminders, input.reminderMinutes),
+    ...(normalizeDeletedAt(input.deletedAt) ? { deletedAt: normalizeDeletedAt(input.deletedAt) } : {}),
     createdAt: input.createdAt || now,
     updatedAt: now
   };
@@ -366,6 +379,9 @@ export function taskStatus(task) {
 }
 
 export function isTaskOpen(task) {
+  // A soft-deleted task is not open work: reminders, Now & Next, the review and
+  // every other derived query go through this one check.
+  if (isRecordDeleted(task)) return false;
   const status = taskStatus(task);
   return status === 'todo' || status === 'in_progress';
 }
@@ -482,6 +498,7 @@ export function validateTask(task) {
   }
   if (task?.waitingReason != null && typeof task.waitingReason !== 'string') errors.push('waitingReason');
   if (task?.dueHistory != null && !Array.isArray(task.dueHistory)) errors.push('dueHistory');
+  if (task?.deletedAt != null && !isRecordDeleted(task)) errors.push('deletedAt');
   return { ok: errors.length === 0, errors };
 }
 
@@ -491,6 +508,8 @@ export function duplicateEvent(event, { date, time } = {}) {
   copy.id = generateId('evt');
   copy.uid = `${copy.id}@shavin.calendar`;
   copy.recurrenceId = null;
+  // A copy of a deleted record is a new, active record.
+  delete copy.deletedAt;
   if (date) copy.start.date = date;
   if (time !== undefined) copy.start.time = time;
   copy.createdAt = new Date().toISOString();
@@ -501,6 +520,7 @@ export function duplicateEvent(event, { date, time } = {}) {
 export function searchEvents(events, query, filters = {}) {
   const q = String(query || '').trim().toLocaleLowerCase();
   return events.filter((event) => {
+    if (isRecordDeleted(event)) return false;
     if (filters.calendarId && event.calendarId !== filters.calendarId) return false;
     if (filters.category && event.category !== filters.category) return false;
     if (filters.priority && event.priority !== filters.priority) return false;

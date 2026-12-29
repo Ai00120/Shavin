@@ -21,6 +21,7 @@
 import { isValidISO } from './civil.js';
 import { generateId } from './model.js';
 import { attachmentListErrors, normalizeAttachments } from './attachments.js';
+import { isRecordDeleted, markRecordDeleted, normalizeDeletedAt, restoreRecord } from './record-lifecycle.js';
 
 export const TRADE_ENTRIES_MAX = 200;
 export const TRADE_SETUP_MAX = 120;
@@ -473,10 +474,23 @@ export function normalizeTradeEntry(input, context = {}) {
     ...(templateVersion ? { templateVersion } : {}),
     ...(rules ? { rules } : {}),
     planDecidedAt: decided ? input.planDecidedAt : null,
+    // A soft-deleted plan keeps its whole record (checklist ticks, rule review,
+    // outcome and attachment references); only the marker is added.
+    ...(normalizeDeletedAt(input.deletedAt) ? { deletedAt: normalizeDeletedAt(input.deletedAt) } : {}),
     createdAt,
     updatedAt: isTimestamp(input.updatedAt) ? input.updatedAt : createdAt,
     ...(postTrade ? { postTrade } : {})
   };
+}
+
+/** Marks one plan deleted; Undo clears the marker and nothing else changed. */
+export function markTradeDeleted(entry, context = {}) {
+  return normalizeTradeEntry(markRecordDeleted(entry, context), context);
+}
+
+/** Restores a deleted plan by dropping the marker. */
+export function restoreTradeEntry(entry, context = {}) {
+  return normalizeTradeEntry(restoreRecord(entry), context);
 }
 
 /** A new draft: the template is snapshotted, every check starts unchecked. */
@@ -773,9 +787,13 @@ export function tradeAdherenceLabelKey(level) {
   return TRADE_ADHERENCE_LABEL_KEYS[level] || null;
 }
 
-export function tradeEntries(items, { includeDecided = true } = {}) {
+// A deleted plan is not a view row.  The full document still holds it, so
+// Undo and an export see the same record; only a caller that explicitly asks
+// for deleted entries (a future trash view) receives them.
+export function tradeEntries(items, { includeDecided = true, includeDeleted = false } = {}) {
   const list = (Array.isArray(items) ? items : []).filter(isObject);
-  return includeDecided ? list : list.filter((entry) => !isTradeDecided(entry));
+  const active = includeDeleted ? list : list.filter((entry) => !isRecordDeleted(entry));
+  return includeDecided ? active : active.filter((entry) => !isTradeDecided(entry));
 }
 
 /** Newest first; the id breaks ties so the order is stable across reloads. */
@@ -787,7 +805,7 @@ export function sortedTradeEntries(items, options = {}) {
 export function tradeEntryCounts(items = []) {
   const counts = { total: 0, draft: 0, approved: 0, skipped: 0 };
   for (const entry of Array.isArray(items) ? items : []) {
-    if (!isObject(entry)) continue;
+    if (!isObject(entry) || isRecordDeleted(entry)) continue;
     counts.total += 1;
     if (TRADE_STATES.includes(entry.state)) counts[entry.state] += 1;
   }

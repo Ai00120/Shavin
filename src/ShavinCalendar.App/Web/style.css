@@ -1102,6 +1102,7 @@ body[data-fullscreen="true"] .drag-zone{cursor:default}
 .task-state,.task-postpone{padding:0 4px;border-radius:4px;background:var(--accent-soft);color:var(--muted)}
 .task-state.blocked{color:var(--red)}
 .task-state.missing{color:var(--red)}
+.task-state.trashed{color:var(--gold)}
 .task-postpone.repeated{color:var(--red);font-weight:600}
 .task-postpone-note{font-size:var(--fs-10);color:var(--muted);margin:6px 0 0}
 .task-dependencies{display:flex;flex-direction:column;gap:4px}
@@ -1634,9 +1635,19 @@ input[type="radio"]:disabled:hover{border-color:var(--line-strong);background-co
 input[type="radio"]:checked:disabled:hover{border-color:var(--check);background-color:var(--accent)}
 /* A toast is informational and never a control, so it must not swallow a click
    on the dialog under it; it stays above a dialog so a failed action is read. */
-.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);padding:9px 16px;border-radius:14px;background:var(--glass-strong);backdrop-filter:var(--blur);border:1px solid var(--line-strong);box-shadow:var(--shadow);font-size:var(--fs-12);z-index:130;max-width:90vw;pointer-events:none}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);padding:9px 16px;border-radius:14px;background:var(--glass-strong);backdrop-filter:var(--blur);border:1px solid var(--line-strong);box-shadow:var(--shadow);font-size:var(--fs-12);z-index:130;max-width:90vw;pointer-events:none;display:flex;align-items:center;gap:10px}
 .toast.error{border-color:var(--red-line);color:var(--red)}
 .toast.success{border-color:var(--green-line);color:var(--green)}
+.toast.hidden{display:none}
+.toast-text{min-width:0;overflow-wrap:anywhere}
+/* The Undo control is the only hittable part of a toast, so the notice keeps
+   `pointer-events:none` for everything under it and a dialog is never covered
+   by an invisible layer (RESPONSIVE_LAYOUT overlay stack). */
+.toast-action{pointer-events:auto;display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:var(--control-radius-sm);border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--text);font:inherit;font-weight:var(--label-weight);cursor:pointer}
+.toast-action:hover{background:var(--surface-hover)}
+.toast-action:active{transform:scale(.98)}
+.toast-action:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+body.reduced-motion .toast-action:active{transform:none}
 
 /* Storage safety (SHV-03).  The two banners are persistent body-level notices:
    they sit under a dialog (120) and the toast (130) so neither is covered by a
@@ -1967,6 +1978,9 @@ body[data-focus="paused"] .dock-orb{box-shadow:0 0 0 3px var(--orange),var(--isl
 .trade-badge-approved{color:var(--accent);border-color:var(--accent)}
 .trade-badge-skipped{color:var(--orange);border-color:var(--orange)}
 .trade-row-edit{flex:none}
+.trade-row-actions{display:flex;align-items:center;gap:2px;flex:none}
+.trade-row-delete{color:var(--muted)}
+.trade-row-delete:hover,.trade-row-delete:focus-visible{color:var(--red)}
 /* journal links and interchange (P6-06 / TRD-06) */
 .trade-transfer{display:flex;flex-direction:column;gap:7px;border:1px solid var(--line);border-radius:16px;background:var(--card);padding:12px}
 .trade-transfer h3{margin:0;font-size:var(--fs-12-5);font-weight:var(--heading-weight);line-height:var(--leading-tight)}

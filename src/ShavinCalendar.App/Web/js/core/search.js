@@ -19,6 +19,7 @@
 import { compareISO, isValidISO } from './civil.js';
 import { isValidTimeZone, wallParts } from './timezone.js';
 import { jalaliToISO, parseJalaliDateKey } from './jalali.js';
+import { isRecordDeleted } from './record-lifecycle.js';
 
 /** Every record kind the index covers. */
 export const SEARCH_KINDS = Object.freeze(['event', 'task', 'note', 'inbox', 'trade']);
@@ -220,7 +221,7 @@ function fieldsOf(list) {
 /** The searchable text of one record, per kind.  Nothing is derived or added. */
 function entrySource(kind, record, timeZoneId) {
   if (kind === 'event') {
-    if (!record.id) return null;
+    if (!record.id || isRecordDeleted(record)) return null;
     return {
       id: record.id,
       title: clip(record.title, SEARCH_TITLE_MAX),
@@ -233,7 +234,7 @@ function entrySource(kind, record, timeZoneId) {
     };
   }
   if (kind === 'task') {
-    if (!record.id) return null;
+    if (!record.id || isRecordDeleted(record)) return null;
     const body = [record.notes, record.nextAction, record.waitingReason].filter((part) => text(part).trim()).join('\n');
     return {
       id: record.id,
@@ -264,7 +265,7 @@ function entrySource(kind, record, timeZoneId) {
     };
   }
   if (kind === 'trade') {
-    if (!record.id) return null;
+    if (!record.id || isRecordDeleted(record)) return null;
     const post = isObject(record.postTrade) ? record.postTrade : {};
     const checklist = Array.isArray(record.checklist)
       ? record.checklist.map((item) => text(item?.label)).filter((label) => label.trim())

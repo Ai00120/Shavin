@@ -3,7 +3,7 @@
 import { h } from './dom.js';
 import { createIcon } from './icons.js';
 import { TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
-import { taskStatus } from '../core/model.js';
+import { isRecordDeleted, taskStatus } from '../core/model.js';
 import { taskPostponeStats, taskWorkState } from '../core/task-graph.js';
 import { monthGrid, weekdayOrder, weekdayName } from '../core/calendar-system.js';
 import { addDaysToISO, compareISO } from '../core/civil.js';
@@ -429,7 +429,7 @@ export function renderAgenda(state) {
   const to = addDaysToISO(state.todayISO, 400);
   const items = state.occurrencesInRange(from, to, { query: state.searchQuery, filters: state.searchFilters });
   const tasks = state.data.tasks
-    .filter((task) => task.dueDate && compareISO(task.dueDate, from) >= 0 && compareISO(task.dueDate, to) <= 0)
+    .filter((task) => !isRecordDeleted(task) && task.dueDate && compareISO(task.dueDate, from) >= 0 && compareISO(task.dueDate, to) <= 0)
     .filter((task) => !state.searchQuery || task.title.toLocaleLowerCase().includes(state.searchQuery.toLocaleLowerCase()));
   const groups = new Map();
   for (const item of items) {
@@ -2082,7 +2082,18 @@ function tradeRow(state, entry) {
       tradeRulesMeta(state, entry),
       tradeLinksBlock(state, entry)
     ]),
-    action
+    h('div', { class: 'trade-row-actions' }, [
+      action,
+      // Deleting a plan is reversible (SHV-04): the row leaves the page and
+      // the record keeps a deletion timestamp until the Undo window closes.
+      h('button', {
+        type: 'button',
+        class: 'text-btn trade-row-delete',
+        title: state.t('tradeDeleteAction'),
+        'aria-label': `${state.t('tradeDeleteAction')}: ${setup}`,
+        onclick: () => state.confirmDeleteTrade(entry.id)
+      }, [createIcon('trash')])
+    ])
   ]);
 }
 
@@ -2345,7 +2356,7 @@ function tradeReportSection(state) {
 // CSV file is a readable copy.  Both are written by the user to a file they
 // choose; nothing leaves the machine and there is no scheduled backup here.
 function tradeTransferSection(state) {
-  const hasEntries = Array.isArray(state.data.trades) && state.data.trades.length > 0;
+  const hasEntries = sortedTradeEntries(state.data.trades).length > 0;
   const readOnly = Boolean(state.tradeReadOnly);
   return h('section', { class: 'trade-transfer', 'aria-labelledby': 'tradeTransferTitle' }, [
     h('h3', { id: 'tradeTransferTitle' }, state.t('tradeTransferTitle')),

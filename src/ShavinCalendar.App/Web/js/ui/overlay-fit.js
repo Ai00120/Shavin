@@ -26,7 +26,28 @@ export function pushPendingOverlay(queue, item) {
   const message = typeof item?.message === 'string' ? item.message : '';
   if (!message.trim()) return [...list];
   const kind = typeof item?.kind === 'string' ? item.kind : '';
-  return [...list, { message, kind }].slice(-OVERLAY_QUEUE_MAX);
+  const entry = { message, kind };
+  // An Undo action travels with its own message: a notice deferred because the
+  // dock is too small still shows a working Undo button when it is painted.
+  if (item?.action && typeof item.action.label === 'string' && item.action.label.trim()) {
+    entry.action = item.action;
+  }
+  if (Number.isFinite(item?.expiresAt)) entry.expiresAt = item.expiresAt;
+  const next = [...list, entry];
+  // The queue is bounded, but an entry that carries an action is never the one
+  // evicted: a plain save notice must not take the Undo away (SHV-04).
+  while (next.length > OVERLAY_QUEUE_MAX) {
+    const index = next.findIndex((candidate) => !candidate.action);
+    if (index < 0) break;
+    next.splice(index, 1);
+  }
+  return next;
+}
+
+/** Drops a queued action whose Undo window closed while it waited. */
+export function pruneExpiredOverlays(queue, now = Date.now()) {
+  if (!Array.isArray(queue)) return [];
+  return queue.filter((item) => !Number.isFinite(item?.expiresAt) || item.expiresAt > now);
 }
 
 export function nextPendingOverlay(queue) {
