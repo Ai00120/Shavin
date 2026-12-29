@@ -1,0 +1,21 @@
+{
+  "protocol": 1,
+  "action": "reminderPlan",
+  "requestId": "req_4_1765871400000",
+  "plan": {
+    "version": 1,
+    "generatedAt": "2026-12-16T09:50:00.000Z",
+    "enabled": true,
+    "items": [
+      {
+        "key": "evt_1|2026-12-16|10:00|15",
+        "fireAt": "2026-12-16T09:45:00.000Z",
+        "kind": "event",
+        "recordId": "evt_1",
+        "date": "2026-12-16",
+        "time": "10:00",
+        "title": "Design review"
+      }
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "protocol": 1,
+  "action": "reminderPlan",
+  "requestId": "req_2_1765871400000",
+  "data": {
+    "version": 1,
+    "generatedAt": "2026-12-16T09:50:00.000Z",
+    "enabled": false,
+    "items": []
+  }
+}

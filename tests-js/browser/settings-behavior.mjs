@@ -338,7 +338,7 @@ const actions = (messages, action) => messages.filter((message) => message.actio
   // The durable plan must stay enabled so the scheduler can wake the app.
   await page.evaluate(() => window.__realRunReminderCheck());
   await page.waitForTimeout(250);
-  const plan = lastAction(await page.evaluate(() => window.__hostMessages.slice()), 'reminderPlan')?.plan;
+  const plan = lastAction(await page.evaluate(() => window.__hostMessages.slice()), 'reminderPlan')?.data;
   if (plan?.enabled === true) pass('the durable reminder plan stays enabled'); else fail(`plan.enabled was ${plan?.enabled}`);
 
   // A due reminder is still delivered in-app and no OS notification is sent.

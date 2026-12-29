@@ -80,6 +80,14 @@ await page.addInitScript(() => {
             });
             break;
           case 'reminderPlan':
+            // Mirror the real host: the validator extracts the root `data`
+            // property, so a plan posted at the root is rejected (SHV-02).
+            if (!message.data || message.plan) {
+              host.hostEvent({ requestId: message.requestId, ok: false, error: 'invalid-plan' });
+            } else {
+              host.hostEvent({ requestId: message.requestId, ...window.__schedulerAnswer });
+            }
+            break;
           case 'reminderSchedulerState':
             host.hostEvent({ requestId: message.requestId, ...window.__schedulerAnswer });
             break;
@@ -146,7 +154,10 @@ assert.equal(notifications.find((message) => message.kind === 'event').eventId, 
 // ---------- the persisted plan the Windows tick reads ----------
 const plans = await page.evaluate(() => window.__hostMessages.filter((message) => message.action === 'reminderPlan'));
 assert.ok(plans.length >= 1, 'the UI published a plan for the host');
-const payload = plans.at(-1).plan;
+const lastPlanMessage = plans.at(-1);
+assert.ok(lastPlanMessage.data, 'the plan rides under the root data property');
+assert.ok(!('plan' in lastPlanMessage), 'the old root plan property is not used');
+const payload = lastPlanMessage.data;
 assert.equal(payload.version, 1);
 assert.equal(payload.enabled, true);
 assert.ok(payload.generatedAt.endsWith('Z'), 'the plan carries an absolute generation instant');
@@ -181,7 +192,7 @@ const upcoming = await page.evaluate(async (date) => {
   }));
   app.invalidate();
   await app.runReminderCheck();
-  const plan = window.__hostMessages.filter((message) => message.action === 'reminderPlan').at(-1).plan;
+  const plan = window.__hostMessages.filter((message) => message.action === 'reminderPlan').at(-1).data;
   return plan.items;
 }, setup.date);
 assert.equal(upcoming.length, 1, 'the reminder that is still ahead is planned');
