@@ -13,6 +13,18 @@
 
 ### افزوده
 
+- تیره‌شدن Dock در حالت بی‌استفاده (SHV-11): سه کلید مستقل و additive
+  (`dockIdleDimEnabled`، `dockIdleDelayMs` ۳ تا ۱۲۰ ثانیه، `dockIdleOpacity` ۳۰
+  تا ۹۵ درصد) با پیش‌فرض خاموش. `windowOpacity` هرگز بازنویسی نمی‌شود؛ مقدار
+  مؤثر نسبت به آن کم می‌شود و به کف خوانایی `0.35` نمی‌رسد پایین‌تر. Host فقط
+  در حالت Dock، بدون نشانگر، بدون فوکوس/مودال/درگ و بدون کنتراست بالا تیره
+  می‌کند، با یک `DispatcherTimer` و نمونه‌ی واقعی مکان‌نما برای مرز
+  Native/WebView؛ هر ورود نشانگر، فوکوس، کلیک، تغییر سطح، تغییر تم/نمایشگر و
+  بازگشت از Sleep شفافیت را فوری برمی‌گرداند. جعبه و Hit-test دست‌نخورده
+  می‌ماند، `reducedMotion` فقط محو‌شدن را حذف می‌کند و `schemaVersion` همان ۵
+  است. تنظیمات یک چک‌باکس، دو انتخاب و پیش‌نمایش زنده دارد
+  (`docs/DOCK_IDLE_DIMMING_FA.md`). تأیید Windows/WPF/WebView2 همچنان NOT RUN
+  است.
 - ذخیره‌سازی سالانه‌ی تراکنشی (SHV-07، ADR-016): `ShardedDocumentStore` در Core
   سند منطقی واحد را برای UI می‌خواند و می‌نویسد، اما `events` و `trades` را در
   shardهای سال جلالی (`shards/g<NNNNNN>/<collection>-<JYYYY>.json`) نگه می‌دارد و

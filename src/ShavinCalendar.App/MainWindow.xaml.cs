@@ -197,6 +197,17 @@ public partial class MainWindow : Window
     // Window transparency (P7-01).  The UI owns the persisted percent and the
     // high-contrast rule; the host only clamps it to the readability floor.
     private double _windowOpacity = 1;
+    // Dock idle dimming (SHV-11).  A second, independent visibility control for
+    // the island: it never rewrites `_windowOpacity`, and it only paints while
+    // the native window is the dock and the user is looking elsewhere.  Core
+    // owns the bounds and the pure state machine; the host owns the clock, the
+    // real cursor sample and the native opacity.
+    private const double DockIdleFadeMs = 180;
+    private readonly DockIdleSession _dockIdle = new();
+    private DispatcherTimer? _dockIdleTimer;
+    private bool _dockIdleEnabled;
+    private int _dockIdleDelayMs = DockIdleDimming.DefaultDelayMs;
+    private int _dockIdleOpacityPercent = DockIdleDimming.DefaultOpacityPercent;
     // Persisted by the UI (preferences.dockSnapDistance) and sent on load and on
     // every settings change; 0 disables edge snapping.
     private int _dockSnapDistance = DockSnap.DefaultDistance;
@@ -248,12 +259,21 @@ public partial class MainWindow : Window
         _fullSaveTimer.Tick += (_, _) => { _fullSaveTimer!.Stop(); SaveFullPlacement(); };
         LocationChanged += OnLocationChanged;
         Loaded += OnLoaded;
+        Activated += OnActivated;
         Deactivated += OnDeactivated;
         Closing += OnClosing;
         Closed += OnClosed;
         SourceInitialized += OnSourceInitialized;
         SizeChanged += OnSizeChanged;
         StateChanged += OnWindowStateChanged;
+        // Dock idle dimming (SHV-11): the page reports the pointer boundary over
+        // the island, and WPF reports the same boundary when the WebView does not
+        // (a reload, or a composition surface that swallows the event). Both end
+        // in one state machine, so a click or an arrival always restores the
+        // island before the click is handled.
+        MouseEnter += (_, _) => SetDockPointerInside(true);
+        MouseLeave += (_, _) => SetDockPointerInside(false);
+        PreviewMouseDown += (_, _) => SetDockPointerInside(true);
         DpiChanged += (_, _) => OnDpiChanged();
     }
 
@@ -604,6 +624,9 @@ public partial class MainWindow : Window
         // one the dock was placed on.
         if (e.Mode != PowerModes.Resume) return;
         OnDisplayEnvironmentChanged();
+        // A resume can restore a window that was dimmed before sleep; the delay
+        // starts again so the user is never handed a dimmed island.
+        RestartDockIdleDimming();
         // A reminder that came due while the machine slept is delivered now
         // (P5-04 / AC-1) instead of waiting for the next in-process poll.
         RunReminderTick();
@@ -662,6 +685,10 @@ public partial class MainWindow : Window
             }
             ClampDockPosition();
             SetMode(_mode, force: true, activate: false, animate: false);
+            // The window may have moved under a stationary pointer, so the dim
+            // state is re-evaluated from the real cursor instead of the position
+            // it had on the monitor that is now gone.
+            RestartDockIdleDimming();
             var dock = _hasDockPosition ? DockPosition.FormatCanonical(_dockLeftPx, _dockTopPx) : "default";
             AppLog.Info($"Display environment changed. Mode={_mode}; Dock={dock}");
         }), DispatcherPriority.Normal);
@@ -1438,6 +1465,9 @@ public partial class MainWindow : Window
         // geometry must not stay a native drag handle.
         _windowChrome = WindowChrome.None;
         ApplyEffectiveOpacity();
+        // The new document reports its own pointer boundary, so the previous
+        // session's dim state must not survive a reload.
+        RestartDockIdleDimming();
     }
 
     // Only the local app host may serve a resource.  `data:`, `blob:` and the
@@ -1522,7 +1552,14 @@ public partial class MainWindow : Window
                         _popupPinned = popupPinned.ValueKind == JsonValueKind.True;
                     // Opening or closing a modal changes readability, not the
                     // stored setting, so only the effective opacity is refreshed.
-                    if (_overlayOpen != overlayBefore) ApplyEffectiveOpacity();
+                    if (_overlayOpen != overlayBefore)
+                    {
+                        ApplyEffectiveOpacity();
+                        // A dialog owns the screen while it is open; the dock is
+                        // never dimmed behind it (SHV-11).
+                        if (_overlayOpen) CancelDockIdleDimming();
+                        else RestartDockIdleDimming();
+                    }
                     break;
                 case "drag":
                 {
@@ -1659,6 +1696,10 @@ public partial class MainWindow : Window
                     _highContrast = string.Equals(theme, "high-contrast", StringComparison.OrdinalIgnoreCase);
                     WindowEffects.Apply(this, _themeDark, OpaqueSurface);
                     WindowEffects.SetSquareCorners(this, _mode == "full");
+                    // High contrast (the theme or Windows forced colours) keeps
+                    // the dock fully opaque, so the dim state is re-evaluated
+                    // instead of being left painted from the previous theme.
+                    RestartDockIdleDimming();
                     break;
                 case "motion":
                     // Reduced motion and high contrast skip the native entrance
@@ -1676,6 +1717,21 @@ public partial class MainWindow : Window
                     break;
                 case "dockSnap":
                     ApplyDockSnapDistance(GetInt(message.Root, "distance"));
+                    break;
+                // Dock idle dimming (SHV-11).  The three values are clamped here
+                // again because a bridge payload is untrusted input.
+                case "dockIdle":
+                    ApplyDockIdleDimming(
+                        GetBool(message.Root, "enabled"),
+                        GetInt(message.Root, "delayMs"),
+                        GetInt(message.Root, "opacity"));
+                    break;
+                // A pointer boundary over the island.  It restores at once and
+                // only starts the delay; the host still samples the real cursor
+                // before it dims, so a stale boundary cannot dim the dock under
+                // a pointer the page no longer sees.
+                case "dockPointer":
+                    SetDockPointerInside(GetBool(message.Root, "inside"));
                     break;
                 case "quickCapture":
                     OpenQuickCapture();
@@ -2955,6 +3011,11 @@ public partial class MainWindow : Window
         // Windows 11 Snap Layouts flyout available without a drawn frame.
         ApplyCaptionStyles(next == "full");
 
+        // Dock idle dimming (SHV-11) only exists on the island, so leaving the
+        // dock releases it before the target opacity is painted: a dimmed island
+        // must never fade a popup in. The delay is armed after the mode is set,
+        // because the gate reads the mode.
+        if (next != "dock") CancelDockIdleDimming();
         if (animate && previousMode != next)
         {
             AnimateIn(next);
@@ -2966,6 +3027,7 @@ public partial class MainWindow : Window
             BeginAnimation(OpacityProperty, null);
             Opacity = EffectiveOpacity;
         }
+        if (next == "dock") RestartDockIdleDimming();
         _ = ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.hostModeChanged('{next}');");
         NotifyWindowState();
         AppLog.Info($"Mode changed. Mode={next}; Size={Width}x{Height}; Activated={activate}");
@@ -3515,14 +3577,176 @@ public partial class MainWindow : Window
 
     // The stored transparency applies to the app surfaces. An open modal (or a
     // genuine fullscreen surface) must stay readable, so the effective opacity
-    // is 1 there and the stored value returns when the overlay closes.
-    private double EffectiveOpacity => _overlayOpen ? 1 : _windowOpacity;
+    // is 1 there and the stored value returns when the overlay closes.  The dock
+    // idle dim (SHV-11) is applied on top of the stored value as a relative
+    // reduction; the stored `_windowOpacity` itself is never rewritten, so
+    // leaving the dock restores exactly what the user configured.
+    private double EffectiveOpacity => _overlayOpen
+        ? 1
+        : (_dockIdle.Dimmed ? DockIdleDimming.TargetOpacity(_windowOpacity, _dockIdleOpacityPercent) : _windowOpacity);
 
-    private void ApplyEffectiveOpacity()
+    private void ApplyEffectiveOpacity(bool animate = false)
     {
         if (_fullscreen) return;
+        // The current value can be an in-flight animation, so it is read before
+        // the animation is cleared; otherwise the fade would start from the base
+        // value instead of what is on screen.
+        var from = Opacity;
+        var target = EffectiveOpacity;
         BeginAnimation(OpacityProperty, null);
-        Opacity = EffectiveOpacity;
+        if (!animate || AnimationsReduced || !double.IsFinite(from) || Math.Abs(from - target) < 0.001)
+        {
+            Opacity = target;
+            return;
+        }
+        BeginAnimation(OpacityProperty, new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(DockIdleFadeMs))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        });
+        Opacity = target;
+    }
+
+    // ---------- dock idle dimming (SHV-11) ----------
+    // One state machine, one dispatcher timer and one session token.  A dimmed
+    // dock is still the same native window at the same box, so hit-testing and
+    // clickability are untouched: only the painted opacity changes, and the
+    // target never reaches zero.
+    private DockIdleConditions DockIdleState(bool pointerInside) => new()
+    {
+        Enabled = _dockIdleEnabled,
+        InDockMode = _mode == "dock",
+        PointerInside = pointerInside,
+        OverlayOpen = _overlayOpen || _dialogOpen,
+        WindowActive = IsActive,
+        HighContrast = OpaqueSurface,
+        Dragging = _nativeDragActive,
+        Dormant = !IsLoaded || !IsVisible || WindowState == WindowState.Minimized ||
+                  _lifecycle.ExitCommitted || _lifecycle.ShutdownInProgress
+    };
+
+    // The capsule and the desktop are one window, so the real cursor is the only
+    // source of truth across the native/WebView boundary.  An unreadable cursor
+    // or window rect counts as "over the dock": a dim is never applied on a
+    // guess.
+    private bool PointerOverDockOrUnknown()
+    {
+        if (!NativeMethods.TryGetCursorPosition(out var x, out var y)) return true;
+        if (!TryReadWindowPixels(out var rect)) return true;
+        return x >= rect.Left && x < rect.Right && y >= rect.Top && y < rect.Bottom;
+    }
+
+    /// <summary>
+    /// Applies the persisted preference.  The UI owns the values; the host
+    /// clamps them again and re-evaluates the current moment.
+    /// </summary>
+    private void ApplyDockIdleDimming(bool enabled, int? delayMs, int? opacityPercent)
+    {
+        _dockIdleEnabled = enabled;
+        if (delayMs is not null) _dockIdleDelayMs = DockIdleDimming.ClampDelayMs(delayMs.Value);
+        if (opacityPercent is not null) _dockIdleOpacityPercent = DockIdleDimming.ClampOpacityPercent(opacityPercent.Value);
+        RestartDockIdleDimming();
+        AppLog.Info(
+            $"Dock idle dimming. Enabled={_dockIdleEnabled}; DelayMs={_dockIdleDelayMs}; " +
+            $"Opacity={_dockIdleOpacityPercent}; HighContrast={OpaqueSurface}");
+    }
+
+    /// <summary>
+    /// A pointer boundary over the island, reported by the page or seen by WPF.
+    /// Arriving restores immediately (a click must land on a fully painted
+    /// island); leaving starts the delay.
+    /// </summary>
+    private void SetDockPointerInside(bool inside)
+    {
+        if (inside)
+        {
+            CancelDockIdleDimming();
+            return;
+        }
+        RestartDockIdleDimming();
+    }
+
+    /// <summary>Restores full opacity and starts a fresh idle delay.</summary>
+    private void RestartDockIdleDimming()
+    {
+        StopDockIdleTimer();
+        if (_dockIdle.Reset()) ApplyEffectiveOpacity(animate: true);
+        ArmDockIdleDimming();
+    }
+
+    /// <summary>Restores full opacity and cancels the pending delay.</summary>
+    private void CancelDockIdleDimming()
+    {
+        StopDockIdleTimer();
+        if (_dockIdle.Reset()) ApplyEffectiveOpacity(animate: true);
+    }
+
+    private void ArmDockIdleDimming()
+    {
+        StopDockIdleTimer();
+        if (!_dockIdleEnabled || _dockIdle.Dimmed) return;
+        var conditions = DockIdleState(pointerInside: PointerOverDockOrUnknown());
+        if (!DockIdleDimming.CanDim(conditions))
+        {
+            _dockIdle.Reset();
+            return;
+        }
+        var token = _dockIdle.Arm();
+        StartDockIdleTimer(DockIdleDimming.ClampDelayMs(_dockIdleDelayMs), token);
+    }
+
+    private void StartDockIdleTimer(int intervalMs, int token)
+    {
+        StopDockIdleTimer();
+        var timer = new DispatcherTimer(DispatcherPriority.Normal)
+        {
+            Interval = TimeSpan.FromMilliseconds(Math.Max(250, intervalMs))
+        };
+        timer.Tick += (sender, _) =>
+        {
+            // A timer from an earlier session can still be queued; only the
+            // current one is allowed to change the window.
+            if (!ReferenceEquals(sender, _dockIdleTimer)) return;
+            OnDockIdleTick(token);
+        };
+        _dockIdleTimer = timer;
+        timer.Start();
+    }
+
+    private void StopDockIdleTimer()
+    {
+        _dockIdleTimer?.Stop();
+        _dockIdleTimer = null;
+    }
+
+    private void OnDockIdleTick(int token)
+    {
+        // A superseded session (a mode change, a pointer arrival, a new
+        // preference) invalidates this callback instead of dimming the dock.
+        if (token != _dockIdle.Token)
+        {
+            StopDockIdleTimer();
+            return;
+        }
+        var conditions = DockIdleState(pointerInside: PointerOverDockOrUnknown());
+        if (!DockIdleDimming.CanDim(conditions))
+        {
+            CancelDockIdleDimming();
+            return;
+        }
+        if (_dockIdle.Dimmed)
+        {
+            // The island rests dimmed: keep the one bounded sample alive so a
+            // boundary event the page never delivered (a reload, a monitor that
+            // moved the window under a stationary pointer) cannot leave the dock
+            // dimmed.  This is the only repeating timer, and it runs only while
+            // the dock is already dimmed.
+            StartDockIdleTimer(DockIdleDimming.SafetyPollMs, token);
+            return;
+        }
+        if (!_dockIdle.Expire(token)) return;
+        ApplyEffectiveOpacity(animate: true);
+        AppLog.Info($"Dock idle dimming applied. DelayMs={_dockIdleDelayMs}; Opacity={EffectiveOpacity:0.00}");
+        StartDockIdleTimer(DockIdleDimming.SafetyPollMs, token);
     }
 
     // The UI owns the persisted dock scale; the host only applies the matching
@@ -3818,14 +4042,24 @@ public partial class MainWindow : Window
             ApplyWindowRegion();
             SaveDockPosition();
             _pendingPlacement = WindowState == WindowState.Minimized;
+            // The capsule box changed scale, so the pointer may no longer be
+            // over it: re-evaluate from the real cursor.
+            RestartDockIdleDimming();
         }), DispatcherPriority.Loaded);
     }
+
+    // Keyboard focus on the dock is a request to read it: the island is never
+    // dimmed while it is active, and losing focus starts a fresh delay.
+    private void OnActivated(object? sender, EventArgs e) => CancelDockIdleDimming();
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
         // A native move can deactivate the window for a moment; closing the
         // popup then would yank it back to the dock in the middle of the drag.
         if (_nativeDragActive) return;
+        // The user moved to another application: the dock may rest dimmed, but
+        // only after the configured delay and only if the cursor is away.
+        RestartDockIdleDimming();
         // A pinned popup survives losing focus. Hover-opened popups are never
         // activated, so their dismissal is the UI's own hover-close timer.
         if (_mode == "popup" && !_overlayOpen && !_dialogOpen && !_popupPinned)
@@ -3864,6 +4098,10 @@ public partial class MainWindow : Window
         _dockSaveTimer?.Stop();
         _fullSaveTimer?.Stop();
         StopHoverPointerTracking();
+        // No timer outlives the window that owns it, so a queued idle tick can
+        // never touch a disposed surface.
+        StopDockIdleTimer();
+        _dockIdle.Reset();
         // No new scheduled backup starts after the window closes; a backup that
         // is already writing finishes or leaves a .partial that the next start
         // removes (RecoverIncomplete).

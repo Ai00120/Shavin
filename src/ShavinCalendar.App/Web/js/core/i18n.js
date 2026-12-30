@@ -1020,6 +1020,18 @@ export const STRINGS = Object.freeze({
     windowOpacity: 'شفافیت پنجره',
     opacityPercent: '{n}٪',
     opacityHint: 'کمترین مقدار ۶۰٪ است؛ ۱۰۰٪ پنجره‌ی کاملاً مات است.',
+    // Dock idle dimming (SHV-11): an independent control for the dock only.  It
+    // never changes the window opacity above.
+    dockIdleDim: 'تیره‌شدن Dock در حالت بی‌استفاده',
+    dockIdleDimHint: 'وقتی نشانگر روی Dock نیست، جزیره پس از مدتی کم‌رنگ می‌شود. با نزدیک شدن نشانگر یا کلیک، بلافاصله به شفافیت کامل برمی‌گردد و کلیک‌پذیری تغییر نمی‌کند.',
+    dockIdleDelay: 'مدت بی‌استفادگی',
+    dockIdleDelaySeconds: '{n} ثانیه',
+    dockIdleDelayHint: 'کمترین ۳ ثانیه و بیشترین ۱۲۰ ثانیه است.',
+    dockIdleOpacity: 'شفافیت حالت بی‌استفاده',
+    dockIdleOpacityPercent: '{n}٪',
+    dockIdleOpacityHint: 'نسبت به شفافیت پنجره کم می‌شود و هرگز صفر یا غیرقابل‌خواندن نیست؛ کمترین مقدار ۳۰٪ است.',
+    dockIdlePreview: 'پیش‌نمایش',
+    dockIdlePreviewHint: 'ظاهر Dock در حالت بی‌استفاده با مقدارهای فعلی. در تم کنتراست بالا و رنگ‌های اجباری ویندوز، Dock همیشه مات می‌ماند و حالت کاهش حرکت فقط محو‌شدن را حذف می‌کند.',
     resetSetting: 'بازگردانی این تنظیم',
     // Settings preview and scoped reset (P7-03).
     settingsPreview: 'پیش‌نمایش',
@@ -2313,6 +2325,17 @@ export const STRINGS = Object.freeze({
     windowOpacity: 'Window opacity',
     opacityPercent: '{n}%',
     opacityHint: 'The minimum is 60%; 100% is a fully opaque window.',
+    // Dock idle dimming (SHV-11).
+    dockIdleDim: 'Dim the dock when idle',
+    dockIdleDimHint: 'When the pointer is away, the island quiets down after a delay. Approach, focus or a click restores full opacity at once and clickability never changes.',
+    dockIdleDelay: 'Idle delay',
+    dockIdleDelaySeconds: '{n} s',
+    dockIdleDelayHint: 'The minimum is 3 seconds and the maximum is 120 seconds.',
+    dockIdleOpacity: 'Idle opacity',
+    dockIdleOpacityPercent: '{n}%',
+    dockIdleOpacityHint: 'A reduction of the window opacity; it is never zero or unreadable, and the minimum is 30%.',
+    dockIdlePreview: 'Preview',
+    dockIdlePreviewHint: 'How the dock looks while idle with the current values. High contrast and Windows forced colours keep the dock fully opaque; reduced motion only removes the fade.',
     resetSetting: 'Reset this setting',
     // Settings preview and scoped reset (P7-03).
     settingsPreview: 'Preview',

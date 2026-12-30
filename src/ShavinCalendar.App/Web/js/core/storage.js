@@ -35,11 +35,15 @@ import { HOLIDAY_CATEGORIES } from './holidays.js';
 // Appearance tokens (P7-01): accent, font, text size, density, popup size and
 // window opacity are additive preference keys with one shared validator set,
 // so the document stays schema v3 and a damaged value defaults per key.
+// Dock idle dimming (SHV-11) is the same kind of additive key: one switch plus
+// its delay and target opacity, each validated on its own.
 import {
   ACCENT_THEME, FONT_FAMILY_DEFAULT, TEXT_SIZE_DEFAULT, DENSITY_DEFAULT,
   POPUP_SIZE_DEFAULT, WINDOW_OPACITY_DEFAULT_PERCENT, THEME_IDS,
+  DOCK_IDLE_ENABLED_DEFAULT, DOCK_IDLE_DELAY_DEFAULT_MS, DOCK_IDLE_OPACITY_DEFAULT_PERCENT,
   normalizeAccentPreference, normalizeFontFamily, normalizeTextSize,
-  normalizeDensity, normalizePopupSize, normalizeWindowOpacity
+  normalizeDensity, normalizePopupSize, normalizeWindowOpacity,
+  normalizeDockIdleEnabled, normalizeDockIdleDelay, normalizeDockIdleOpacity
 } from './appearance.js';
 // Profiles (P7-02) are additive preference keys: a saved look plus the id of
 // the last applied one.  They carry appearance keys only, so the document
@@ -206,6 +210,12 @@ export function defaultPreferences(overrides = {}) {
     textSize: TEXT_SIZE_DEFAULT,
     popupSize: POPUP_SIZE_DEFAULT,
     windowOpacity: WINDOW_OPACITY_DEFAULT_PERCENT,
+    // Dock idle dimming (SHV-11).  Independent of `windowOpacity`: the host
+    // dims the dock only while it is the visible surface and idle, and the
+    // stored transparency is never rewritten.  Off by default.
+    dockIdleDimEnabled: DOCK_IDLE_ENABLED_DEFAULT,
+    dockIdleDelayMs: DOCK_IDLE_DELAY_DEFAULT_MS,
+    dockIdleOpacity: DOCK_IDLE_OPACITY_DEFAULT_PERCENT,
     // Profiles (P7-02).  `profiles` is the user's own list; the default id is
     // the personal preset, whose snapshot is exactly the shipped appearance.
     profiles: [],
@@ -354,6 +364,9 @@ const PREFERENCE_RULES = Object.freeze({
   textSize: normalizeTextSize,
   popupSize: normalizePopupSize,
   windowOpacity: normalizeWindowOpacity,
+  dockIdleDimEnabled: normalizeDockIdleEnabled,
+  dockIdleDelayMs: normalizeDockIdleDelay,
+  dockIdleOpacity: normalizeDockIdleOpacity,
   // A damaged profile is dropped by `normalizeProfileList` (never applied
   // half-way) and an unknown active id is kept so the UI can report the
   // fallback instead of silently rewriting the user's choice.

@@ -272,7 +272,9 @@ test('the native popup sizes are declared identically in the host', () => {
   assert.match(mainWindow, /case "opacity":/);
   // The window animation must fade to the persisted opacity, not always to 1;
   // an open modal holds the window at 1 so the dialog stays readable.
-  assert.match(mainWindow, /private double EffectiveOpacity => _overlayOpen \? 1 : _windowOpacity;/);
+  // The effective opacity is the modal hold, the stored transparency and the
+  // independent dock idle dim; the stored value itself is never rewritten.
+  assert.match(mainWindow, /private double EffectiveOpacity => _overlayOpen\s*\? 1\s*:\s*\(_dockIdle\.Dimmed \? DockIdleDimming\.TargetOpacity\(_windowOpacity, _dockIdleOpacityPercent\) : _windowOpacity\);/);
   assert.match(mainWindow, /Opacity = EffectiveOpacity;/);
   assert.match(mainWindow, /new DoubleAnimation\(0, EffectiveOpacity,/);
 });

@@ -36,6 +36,9 @@ const basePreferences = () => normalizePreferences({
   popupSize: 'large',
   windowOpacity: 70,
   dockSize: 'small',
+  dockIdleDimEnabled: true,
+  dockIdleDelayMs: 30000,
+  dockIdleOpacity: 40,
   theme: 'light',
   weekNumbers: true,
   dockSnapDistance: 0,
@@ -146,7 +149,10 @@ test('previewChanges compares nested values regardless of key order', () => {
 test('the scoped appearance reset touches exactly the appearance keys', () => {
   const defaults = defaultPreferences();
   const session = previewReset(createPreview(basePreferences()), APPEARANCE_RESET_KEYS, defaults);
-  for (const key of ['accent', 'fontFamily', 'textSize', 'density', 'dockSize', 'popupSize', 'windowOpacity']) {
+  for (const key of [
+    'accent', 'fontFamily', 'textSize', 'density', 'dockSize', 'popupSize', 'windowOpacity',
+    'dockIdleDimEnabled', 'dockIdleDelayMs', 'dockIdleOpacity'
+  ]) {
     assert.ok(APPEARANCE_RESET_KEYS.includes(key), `${key} is in the appearance reset scope`);
     assert.deepEqual(session.draft[key], defaults[key], `${key} returns to its documented default`);
   }

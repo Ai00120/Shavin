@@ -13,7 +13,10 @@ import { HOTKEY_DEFAULT_GESTURE, HOTKEY_MAX_LENGTH, normalizeHotkeyGesture } fro
 import { formatBytes, storageUsageRows } from '../core/storage-health.js';
 import {
   resolveAccent, THEME_IDS, THEME_LABEL_KEYS, TEXT_SIZES, DENSITIES, POPUP_SIZES,
-  WINDOW_OPACITY_MIN_PERCENT, WINDOW_OPACITY_MAX_PERCENT
+  WINDOW_OPACITY_MIN_PERCENT, WINDOW_OPACITY_MAX_PERCENT,
+  DOCK_IDLE_DELAY_MIN_MS, DOCK_IDLE_DELAY_MAX_MS,
+  DOCK_IDLE_OPACITY_MIN_PERCENT, DOCK_IDLE_OPACITY_MAX_PERCENT,
+  dockIdlePreviewOpacity
 } from '../core/appearance.js';
 import {
   BUILTIN_PROFILES, PROFILE_KINDS, PROFILE_NAME_MAX, isBuiltinProfile
@@ -261,6 +264,80 @@ export function openSettings(state) {
     'aria-label': t('windowOpacity'),
     onchange: (event) => state.updatePrefs({ windowOpacity: Number(event.target.value) })
   });
+
+  // Dock idle dimming (SHV-11).  The switch is one appearance key; the delay
+  // and the target opacity are two more.  Nothing here touches `windowOpacity`,
+  // and the miniature dock shows the dimmed look live, so a safe default can be
+  // judged before it is enabled.
+  const dockIdleSample = h('span', { class: 'dock', 'aria-hidden': 'true' }, [
+    h('span', { class: 'dock-orb dock-idle-sample' }, [
+      h('span', { class: 'dock-mark' }, [createIcon('dock-mark', { className: 'icon dock-mark-icon' })]),
+      h('span', { class: 'dock-body' }, [
+        h('span', { class: 'dock-clock' }, state.localize('11:59')),
+        h('span', { class: 'dock-date' }, [
+          h('span', { class: 'dock-day' }, state.localize(1)),
+          h('span', { class: 'dock-month' }, t('month'))
+        ])
+      ])
+    ])
+  ]);
+  const dockIdlePreview = h('span', {
+    class: 'dock-idle-preview',
+    id: 'dockIdlePreview'
+  }, [dockIdleSample]);
+  // The preview reads the live stored values, not the snapshot of this dialog,
+  // so two changes in one session never leave it showing the old pair.
+  const syncDockIdlePreview = () => {
+    const live = state.prefs;
+    dockIdlePreview.style.opacity = String(dockIdlePreviewOpacity({
+      enabled: live.dockIdleDimEnabled === true,
+      opacityPercent: live.dockIdleOpacity,
+      windowOpacityPercent: live.windowOpacity
+    }));
+  };
+  syncDockIdlePreview();
+
+  const dockIdleEnabled = h('input', {
+    type: 'checkbox',
+    id: 'dockIdleDimSetting',
+    checked: prefs.dockIdleDimEnabled === true,
+    onchange: (event) => {
+      const enabled = Boolean(event.target.checked);
+      dockIdleDelaySelect.disabled = !enabled;
+      dockIdleOpacitySelect.disabled = !enabled;
+      apply({ dockIdleDimEnabled: enabled });
+      syncDockIdlePreview();
+    }
+  });
+
+  // A hand-edited but valid delay outside the presets must still be shown, so
+  // the select always renders the value the host will actually use.
+  const dockIdleDelays = [...new Set([5000, 10000, 15000, 30000, 60000, prefs.dockIdleDelayMs])]
+    .filter((ms) => ms >= DOCK_IDLE_DELAY_MIN_MS && ms <= DOCK_IDLE_DELAY_MAX_MS)
+    .sort((a, b) => a - b);
+  const dockIdleDelaySelect = select(dockIdleDelays.map((ms) => ({
+    value: String(ms), label: t('dockIdleDelaySeconds', { n: state.localize(Math.round(ms / 1000)) })
+  })), String(prefs.dockIdleDelayMs), {
+    id: 'dockIdleDelaySelect',
+    'aria-label': t('dockIdleDelay'),
+    onchange: (event) => apply({ dockIdleDelayMs: Number(event.target.value) })
+  });
+
+  const dockIdleOpacities = [...new Set([30, 40, 50, 60, 70, prefs.dockIdleOpacity])]
+    .filter((percent) => percent >= DOCK_IDLE_OPACITY_MIN_PERCENT && percent <= DOCK_IDLE_OPACITY_MAX_PERCENT)
+    .sort((a, b) => a - b);
+  const dockIdleOpacitySelect = select(dockIdleOpacities.map((percent) => ({
+    value: String(percent), label: t('dockIdleOpacityPercent', { n: state.localize(percent) })
+  })), String(prefs.dockIdleOpacity), {
+    id: 'dockIdleOpacitySelect',
+    'aria-label': t('dockIdleOpacity'),
+    onchange: (event) => {
+      apply({ dockIdleOpacity: Number(event.target.value) });
+      syncDockIdlePreview();
+    }
+  });
+  dockIdleDelaySelect.disabled = prefs.dockIdleDimEnabled !== true;
+  dockIdleOpacitySelect.disabled = prefs.dockIdleDimEnabled !== true;
 
   // 0 disables snapping; the host still keeps the dock inside the work area.
   // A hand-edited value outside the presets must stay visible.
@@ -1126,7 +1203,17 @@ export function openSettings(state) {
         ]), { hint: t('popupSizeHint') }),
         formRow(t('windowOpacity'), h('div', { class: 'appearance-control' }, [
           opacitySelect, resetButton('windowOpacity', 'windowOpacity')
-        ]), { hint: t('opacityHint') })
+        ]), { hint: t('opacityHint') }),
+        checkRow('dockIdleDim', dockIdleEnabled, 'dockIdleDimHint'),
+        formRow(t('dockIdleDelay'), h('div', { class: 'appearance-control' }, [
+          dockIdleDelaySelect, resetButton('dockIdleDelayMs', 'dockIdleDelay')
+        ]), { hint: t('dockIdleDelayHint') }),
+        formRow(t('dockIdleOpacity'), h('div', { class: 'appearance-control' }, [
+          dockIdleOpacitySelect, resetButton('dockIdleOpacity', 'dockIdleOpacity')
+        ]), { hint: t('dockIdleOpacityHint') }),
+        formRow(t('dockIdlePreview'), h('div', { class: 'appearance-control' }, [
+          dockIdlePreview
+        ]), { hint: t('dockIdlePreviewHint') })
       ]),
       // Scoped reset (P7-03): the appearance group only.  It is destructive, so
       // it asks first, and it is visibly separate from "reset all settings".
