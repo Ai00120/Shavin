@@ -27,6 +27,22 @@ export const RELEASE_MANIFEST = 'docs/RELEASE_MANIFEST.json';
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/;
 const BRAND_PATTERN = /(<span id="brandVersion">)([^<]*)(<\/span>)/;
 
+// A Windows checkout can hand us CRLF while the generator emits LF.  Compare
+// normalized text so an unchanged file is never rewritten just for line
+// endings, and preserve the file's own EOL when a real change is written.
+function normalizeEol(text) {
+  return String(text).replaceAll('\r\n', '\n');
+}
+
+function detectEol(text) {
+  return String(text).includes('\r\n') ? '\r\n' : '\n';
+}
+
+function toEol(text, eol) {
+  const normalized = normalizeEol(text);
+  return eol === '\n' ? normalized : normalized.replaceAll('\n', '\r\n');
+}
+
 export function parseProductVersion(text) {
   const match = String(text).match(/^Version:\s*(\S+)\s*$/m);
   if (!match) throw new Error('VERSION.txt must declare "Version: <semver>"');
@@ -67,8 +83,10 @@ function inspectJson(root, relative, select, mutate, version, write, changes) {
     return;
   }
   let parsed;
+  let raw;
   try {
-    parsed = JSON.parse(fs.readFileSync(absolute, 'utf8'));
+    raw = fs.readFileSync(absolute, 'utf8');
+    parsed = JSON.parse(raw);
   } catch (error) {
     changes.push({ file: relative, ok: false, detail: `invalid JSON: ${error.message}` });
     return;
@@ -82,7 +100,7 @@ function inspectJson(root, relative, select, mutate, version, write, changes) {
     return;
   }
   mutate(parsed);
-  fs.writeFileSync(absolute, `${JSON.stringify(parsed, null, 2)}\n`);
+  fs.writeFileSync(absolute, toEol(`${JSON.stringify(parsed, null, 2)}\n`, detectEol(raw)));
   changes.push({ file: relative, ok: true, detail: 'updated' });
 }
 
@@ -115,13 +133,13 @@ export function syncVersion({ root = ROOT, write = false, version = readProductV
   for (const [relative, content] of Object.entries(generatedFiles(version))) {
     const absolute = path.join(root, relative);
     const current = fs.existsSync(absolute) ? fs.readFileSync(absolute, 'utf8') : null;
-    if (current === content) {
+    if (current !== null && normalizeEol(current) === normalizeEol(content)) {
       changes.push({ file: relative, ok: true });
     } else if (!write) {
       changes.push({ file: relative, ok: false, detail: current === null ? 'missing' : 'out of date' });
     } else {
       fs.mkdirSync(path.dirname(absolute), { recursive: true });
-      fs.writeFileSync(absolute, content);
+      fs.writeFileSync(absolute, toEol(content, current === null ? '\n' : detectEol(current)));
       changes.push({ file: relative, ok: true, detail: 'updated' });
     }
   }

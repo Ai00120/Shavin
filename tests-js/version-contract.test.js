@@ -21,6 +21,32 @@ const read = (relative) => readFileSync(path.join(ROOT, relative), 'utf8');
 const version = readProductVersion();
 const fileVersion = toFileVersion(version);
 
+function writeText(root, relative, text) {
+  const absolute = path.join(root, relative);
+  mkdirSync(path.dirname(absolute), { recursive: true });
+  writeFileSync(absolute, text);
+}
+
+// A realistic checkout: every file the generator inspects exists, at the
+// requested line ending, before the first sync.
+function seedCheckout(root, seedVersion, eol = '\n') {
+  const write = (relative, text) => writeText(root, relative, text.replaceAll('\n', eol));
+  write('package.json', `${JSON.stringify({ name: 'shavin-calendar', version: seedVersion }, null, 2)}\n`);
+  write('package-lock.json', `${JSON.stringify({ name: 'shavin-calendar', version: seedVersion, packages: { '': { name: 'shavin-calendar', version: seedVersion } } }, null, 2)}\n`);
+  write('src/ShavinCalendar.App/Web/index.html', `<small><span id="brandVersion">${seedVersion}</span></small>\n`);
+  write('docs/SBOM.json', `${JSON.stringify({ metadata: { component: { version: seedVersion } }, components: [{ name: 'ShavinCalendar.App', version: seedVersion }, { name: 'ShavinCalendar.Core', version: seedVersion }] }, null, 2)}\n`);
+  write('docs/RELEASE_MANIFEST.json', `${JSON.stringify({ version: seedVersion, releaseLabel: seedVersion }, null, 2)}\n`);
+  for (const [relative, content] of Object.entries(generatedFiles(seedVersion))) write(relative, content);
+}
+
+function runPython(args) {
+  for (const command of ['python3', 'python']) {
+    const result = spawnSync(command, args, { cwd: ROOT, encoding: 'utf8' });
+    if (result.error?.code !== 'ENOENT') return { ...result, command };
+  }
+  return { status: null, stdout: '', stderr: 'no python interpreter found', command: null };
+}
+
 test('VERSION.txt declares the one valid product version', () => {
   assert.match(version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/);
   assert.equal(parseProductVersion(`Product: Shavin Calendar\nVersion: ${version}\n`), version);
@@ -96,13 +122,11 @@ test('the installer consumes the generated NSIS include', () => {
 });
 
 test('the packaging scripts read VERSION.txt instead of a literal', () => {
-  const python = spawnSync(
-    'python3',
-    ['-c', 'import sys; sys.path.insert(0, "scripts"); from product_version import product_version, file_version; print(product_version()); print(file_version())'],
-    { cwd: ROOT, encoding: 'utf8' }
+  const python = runPython(
+    ['-c', 'import sys; sys.path.insert(0, "scripts"); from product_version import product_version, file_version; print(product_version()); print(file_version())']
   );
   assert.equal(python.status, 0, python.stderr);
-  const [reportedVersion, reportedFileVersion] = python.stdout.trim().split('\n');
+  const [reportedVersion, reportedFileVersion] = python.stdout.trim().split(/\r?\n/);
   assert.equal(reportedVersion, version);
   assert.equal(reportedFileVersion, fileVersion);
   for (const script of [
@@ -137,13 +161,7 @@ test('the schema version stays independent from the product version', () => {
 test('a temp checkout is written and then a drift is detected', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'shavin-version-'));
   try {
-    mkdirSync(path.join(root, 'src', 'ShavinCalendar.App', 'Web', 'js', 'core'), { recursive: true });
-    mkdirSync(path.join(root, 'docs'), { recursive: true });
-    writeFileSync(path.join(root, 'package.json'), '{\n  "name": "shavin-calendar",\n  "version": "1.0.0"\n}\n');
-    writeFileSync(path.join(root, 'package-lock.json'), `${JSON.stringify({ name: 'shavin-calendar', version: '1.0.0', packages: { '': { name: 'shavin-calendar', version: '1.0.0' } } }, null, 2)}\n`);
-    writeFileSync(path.join(root, 'src', 'ShavinCalendar.App', 'Web', 'index.html'), '<small><span id="brandVersion">1.0.0</span></small>\n');
-    writeFileSync(path.join(root, 'docs', 'SBOM.json'), `${JSON.stringify({ metadata: { component: { version: '1.0.0' } }, components: [{ name: 'ShavinCalendar.App' }, { name: 'ShavinCalendar.Core' }] }, null, 2)}\n`);
-    writeFileSync(path.join(root, 'docs', 'RELEASE_MANIFEST.json'), `${JSON.stringify({ version: '1.0.0', releaseLabel: '1.0.0' }, null, 2)}\n`);
+    seedCheckout(root, '1.0.0');
 
     const written = syncVersion({ root, write: true, version: '9.9.9-preview.2' });
     assert.equal(written.ok, true, JSON.stringify(written.changes));
@@ -156,6 +174,29 @@ test('a temp checkout is written and then a drift is detected', () => {
     assert.equal(drift.ok, false);
     assert.ok(drift.changes.some((change) => !change.ok && change.file === 'package.json'));
     assert.ok(existsSync(path.join(root, BUILD_PROPS)));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a Windows CRLF checkout is in sync and keeps its line endings', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'shavin-version-crlf-'));
+  try {
+    seedCheckout(root, version, '\r\n');
+
+    // The generator emits LF; a CRLF checkout must compare equal instead of
+    // failing `version:check` on every Windows runner.
+    const check = syncVersion({ root, write: false, version });
+    assert.equal(check.ok, true, JSON.stringify(check.changes.filter((change) => !change.ok)));
+
+    const bumped = syncVersion({ root, write: true, version: '9.9.9-preview.4' });
+    assert.equal(bumped.ok, true, JSON.stringify(bumped.changes));
+    for (const relative of [BUILD_PROPS, NSIS_INCLUDE, GENERATED_MODULE, 'package.json', 'package-lock.json', 'docs/SBOM.json', 'docs/RELEASE_MANIFEST.json']) {
+      const text = readFileSync(path.join(root, relative), 'utf8');
+      assert.ok(text.includes('\r\n'), `${relative} kept CRLF`);
+      assert.equal(text.replaceAll('\r\n', '').includes('\n'), false, `${relative} has no lone LF`);
+      assert.ok(text.includes('9.9.9-preview.4'), `${relative} was updated`);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
