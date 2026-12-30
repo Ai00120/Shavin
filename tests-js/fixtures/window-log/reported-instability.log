@@ -1,0 +1,9 @@
+[2026-12-29T21:14:02.1000000+03:30] [INFO] Mode changed. Mode=full; Size=1100x780; Activated=True
+[2026-12-29T21:14:02.1500000+03:30] [INFO] Window state changed. Source=host; From=normal; To=maximized; Minimized=False; Repeats=1; Mode=full; Presentation=maximized; Box=0,0,1920x1040
+[2026-12-29T21:14:09.4000000+03:30] [WARN] Native window drag was refused. Code=0000; Reason=button-released; Mode=full; Presentation=maximized; Box=0,0,1920x1040
+[2026-12-29T21:14:09.4010000+03:30] [INFO] Window state changed. Source=host; From=maximized; To=normal; Minimized=False; Repeats=2; Mode=full; Presentation=normal; Box=120,90,1100x780
+[2026-12-29T21:14:09.4020000+03:30] [INFO] Window state changed. Source=host; From=normal; To=maximized; Minimized=False; Repeats=3; Mode=full; Presentation=maximized; Box=0,0,1920x1040
+[2026-12-29T21:14:10.8000000+03:30] [WARN] Native window drag was refused. Code=0000; Reason=button-released; Mode=full; Presentation=maximized; Box=0,0,1920x1040
+[2026-12-29T21:14:10.8010000+03:30] [INFO] Window state changed. Source=host; From=maximized; To=normal; Minimized=False; Repeats=2; Mode=full; Presentation=normal; Box=120,90,1100x780
+[2026-12-29T21:14:10.8020000+03:30] [INFO] Window state changed. Source=host; From=normal; To=maximized; Minimized=False; Repeats=3; Mode=full; Presentation=maximized; Box=0,0,1920x1040
+[2026-12-29T21:14:11.9000000+03:30] [INFO] Window state changed. Source=host; From=maximized; To=normal; Minimized=True; Repeats=1; Mode=full; Presentation=normal; Box=0,0,1100x780

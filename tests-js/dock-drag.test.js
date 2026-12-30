@@ -186,7 +186,10 @@ test('the host snaps only after a real dock drag and persists the result', () =>
   assert.match(dragCase, /window\.ShavinHost\.dockDragEnded/);
   assert.match(mainWindow, /private bool TryNativeDrag\(\)[\s\S]*?var moved = RunDragLoop\(\);[\s\S]*?return moved;[\s\S]*?catch \(Exception error\)/);
   assert.match(mainWindow, /private bool RunDragLoop\(\)[\s\S]*?NativeMethods\.IsLeftButtonDown\(\)[\s\S]*?DockDragFollow\.Follow\(/);
-  assert.match(mainWindow, /AppLog\.Warning\("Native window drag was refused\. Code=0000"\);/);
+  // SHV-15: the refusal is one bounded line from Core that names the code and
+  // the reason, so the reported "Code=0000" event is countable and attributable.
+  assert.match(mainWindow, /AppLog\.Warning\(WindowDiagnostics\.DragRefused\(refusal, state\)\);/);
+  assert.doesNotMatch(mainWindow, /AppLog\.Warning\("Native window drag was refused\. Code=0000"\);/);
   assert.match(mainWindow, /private void CompleteDockDrag\(\)[\s\S]*?if \(_mode != "dock" \|\| !IsLoaded\) return;/);
   assert.match(mainWindow, /DockSnap\.Snap\(DockGeometry\.ToDip\(_dockLeftPx, scale\), DockGeometry\.ToDip\(_dockTopPx, scale\),[\s\S]*?_dockSnapDistance\)/);
   assert.match(mainWindow, /SnapDockPosition\(\);\s*_dockSaveTimer\?\.Stop\(\);\s*SaveDockPosition\(\);/);
