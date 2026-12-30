@@ -99,6 +99,48 @@
 
 کدهای غیرصفر با `SetErrorLevel` تنظیم می‌شوند، بنابراین نصب بی‌صدا (`/S`) هم شکست را به اسکریپت فراخوان گزارش می‌کند.
 
+### محتوای مستندات نصب‌شده (SHV-13)
+
+نصب‌کننده دیگر کل پوشه `docs/` مخزن را بازگشتی کپی نمی‌کند. یک allowlist صریح در
+`installer/ShavinCalendar.nsi` فقط مستندات کاربر نهایی را در `$INSTDIR\docs`
+می‌گذارد:
+
+| فایل | کاربرد |
+|---|---|
+| `README_FA.md` | معرفی بسته و مسیر شروع (مقصد «Open the Persian README» در صفحه پایان نصب) |
+| `INSTALL_FA.md` | راهنمای نصب و مسیرهای برنامه |
+| `INSTALLATION_TROUBLESHOOTING_FA.md` | رفع اشکال نصب و WebView2 |
+| `USER_GUIDE_FA.md` | راهنمای کاربر |
+| `PRIVACY_FA.md` | اعلان حریم خصوصی |
+| `THIRD_PARTY_NOTICES_FA.md` | اعلان‌های شخص ثالث |
+| `RELEASE_NOTES_FA.md` | یادداشت انتشار همان نسخه |
+| `KNOWN_LIMITATIONS_FA.md` | محدودیت‌های شناخته‌شده |
+
+اعلان‌ها و مجوزهای الزامی جدا از allowlist حفظ می‌شوند: پوشه `LICENSES/` (متن کامل
+OFL و اعلان‌های شخص ثالث) زیر `$INSTDIR\docs\LICENSES` و `VERSION.txt` کنار
+مستندات کپی می‌شود.
+
+این موارد **بسته‌بندی نمی‌شوند**: `docs/screenshots` (حدود ۵۹ مگابایت)،
+`docs/evidence`، `docs/history`، `handoff/`، ممیزی‌های مهندسی و ارجاع‌های بصری
+تولیدشده. این پوشه‌ها در مخزن و بسته‌های انتشار دست‌نخورده می‌مانند؛ تغییر فقط
+انتخاب payload نصب‌کننده است. `tests-js/installer-contract.test.js` هم allowlist را
+با فایل‌های واقعی مقایسه می‌کند و هم در صورت وجود `makensis` ثابت می‌کند افزودن یک
+فایل ۲ مگابایتی به `docs/screenshots` حجم Setup را تغییر نمی‌دهد.
+
+سنجش با همان پیکربندی build (Linux cross-build، NSIS 3.11، payload ساختگی ثابت،
+تنها تفاوت انتخاب مستندات):
+
+| سنجه | قبل (کپی بازگشتی) | بعد (allowlist) |
+|---|---|---|
+| `docs/` در payload | ۶۲٬۳۱۶٬۰۳۳ بایت (۴۲۴ فایل) | ۷۴٬۶۱۴ بایت (۸ فایل) |
+| حجم Setup تولیدشده | ۶۰٬۱۰۵٬۸۶۳ بایت | ۲٬۰۷۵٬۲۴۵ بایت |
+
+این عدد فقط اثر انتخاب مستندات در همان build را نشان می‌دهد، نه حجم نهایی
+نصب‌کننده ویندوز یا کاهش کل بسته؛ جزئیات در
+`docs/evidence/shv-13-installer-docs-payload.md` است. کامپایل و اجرای واقعی روی
+Windows همچنان در ردیف‌های `INSTALLER-COMPILED-WINDOWS` و `INSTALLER-EXECUTED`
+گزارش می‌شود.
+
 ---
 
 ## ۳. Rollback و بازیابی پس از قطع

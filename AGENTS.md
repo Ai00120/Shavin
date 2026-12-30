@@ -1449,6 +1449,19 @@ python3 scripts/make_manifest.py --final
   (static contract plus a real `makensis` compile when available) and the
   Windows harness `installer/tests/Invoke-InstallerScenarios.ps1`; docs live in
   `docs/INSTALLER_LIFECYCLE_FA.md`. Windows execution is NOT RUN.
+- The installer documentation payload is an explicit allowlist (SHV-13), never
+  `File /r "..\docs\*.*"`: `ShavinCalendar.nsi` ships only `README_FA.md`,
+  `INSTALL_FA.md`, `INSTALLATION_TROUBLESHOOTING_FA.md`, `USER_GUIDE_FA.md`,
+  `PRIVACY_FA.md`, `THIRD_PARTY_NOTICES_FA.md`, `RELEASE_NOTES_FA.md` and
+  `KNOWN_LIMITATIONS_FA.md` plus `LICENSES/` and `VERSION.txt`. Screenshots,
+  `docs/evidence`, `docs/history`, `handoff/`, generated visual references and
+  engineering audits stay in the repository and release artifacts, never in the
+  installed tree. `DOCS_DIR`/`LICENSES_DIR` stay overridable so
+  `tests-js/installer-contract.test.js` compiles against a throwaway docs tree,
+  asserts the exact list, proves a 2 MB screenshot does not grow the Setup, and
+  proves a missing required document fails the compile. The Linux comparison is
+  in `docs/evidence/shv-13-installer-docs-payload.md`; it is not a Windows
+  installer-size claim.
 - Release gates and the evidence package (P8-08 / REL-02, HOL-01, ADR-012) are a
   derived decision, not a typed label: `js/core/release-gate.js` is pure and
   evaluates ten gates (automated suites, Windows runtime / installer /

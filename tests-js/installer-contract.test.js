@@ -12,7 +12,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,23 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = path.join(ROOT, 'installer', 'ShavinCalendar.nsi');
 const raw = readFileSync(SCRIPT, 'utf8');
+
+// SHV-13: the installed product carries this exact user-facing documentation
+// allowlist.  Everything else under docs/ (screenshots, evidence, history,
+// engineering audits) stays in the repository and release artifacts only.
+const INSTALLED_USER_DOCS = [
+  'README_FA.md',
+  'INSTALL_FA.md',
+  'INSTALLATION_TROUBLESHOOTING_FA.md',
+  'USER_GUIDE_FA.md',
+  'PRIVACY_FA.md',
+  'THIRD_PARTY_NOTICES_FA.md',
+  'RELEASE_NOTES_FA.md',
+  'KNOWN_LIMITATIONS_FA.md',
+];
+
+// Repository-only documentation trees that must never reach the install dir.
+const INSTALL_EXCLUDED_DOC_TREES = ['screenshots', 'evidence', 'history'];
 
 // NSIS comments start with ';'.  Dropping whole comment lines keeps the
 // assertions about real instructions honest: prose may name "$DESKTOP" or
@@ -289,6 +306,63 @@ test('the lifecycle documentation matches the script', () => {
   assert.ok(existsSync(path.join(ROOT, 'installer', 'tests', 'Invoke-InstallerScenarios.ps1')), 'the Windows scenario harness is shipped');
 });
 
+test('the installed documentation is an allowlist, not the repository docs tree', () => {
+  // The recursive copy that shipped ~62 MB of screenshots and evidence is gone.
+  assert.equal(count(source, 'File /r "..\\docs\\*.*"'), 0, 'docs must not be copied recursively');
+  assert.doesNotMatch(installSection, /File \/r "[^"]*docs/i, 'no wildcard docs include may remain');
+
+  const docsBlock = slice('SetOutPath "$StageDir\\docs"', 'SetOutPath "$StageDir\\docs\\LICENSES"');
+  assert.doesNotMatch(docsBlock, /\*\.\*/, 'each installed document is named explicitly');
+  const included = [...docsBlock.matchAll(/^\s*File "\$\{DOCS_DIR\}\\([^"]+)";?$/gm)]
+    .map((match) => match[1])
+    .sort();
+  assert.deepEqual(included, [...INSTALLED_USER_DOCS].sort(), 'the installed docs allowlist changed without updating this contract');
+
+  let totalBytes = 0;
+  for (const name of INSTALLED_USER_DOCS) {
+    const file = path.join(ROOT, 'docs', name);
+    assert.ok(existsSync(file), `required user document is missing: docs/${name}`);
+    totalBytes += statSync(file).size;
+  }
+  assert.ok(totalBytes < 512 * 1024, `installed user documentation is ${totalBytes} bytes; keep the payload compact`);
+
+  // Required notices, font licence and product version metadata stay.
+  assert.match(source, /SetOutPath "\$StageDir\\docs\\LICENSES"\s*\n\s*File \/r "\$\{LICENSES_DIR\}\\?\*\.\*"/);
+  assert.match(installSection, /File "\.\.\\VERSION\.txt"/);
+  assert.match(source, /^\s*!define DOCS_DIR "\.\.\\docs"$/m);
+  assert.match(source, /^\s*!define LICENSES_DIR "\.\.\\LICENSES"$/m);
+
+  // Repository-only trees are excluded from the install payload and untouched.
+  for (const tree of INSTALL_EXCLUDED_DOC_TREES) {
+    assert.doesNotMatch(installSection, new RegExp(`docs\\\\${tree}`, 'i'), `docs/${tree} must not be packaged`);
+    assert.ok(existsSync(path.join(ROOT, 'docs', tree)), `docs/${tree} must remain in the repository`);
+  }
+  assert.doesNotMatch(installSection, /handoff/i, 'handoff archives must not be packaged');
+  assert.ok(existsSync(path.join(ROOT, 'handoff')), 'handoff/ must remain in the repository');
+  assert.doesNotMatch(installSection, /\.png/i, 'screenshots must not be packaged');
+});
+
+function writeStubDocs(docsDir) {
+  for (const name of INSTALLED_USER_DOCS) {
+    writeFileSync(path.join(docsDir, name), `stub ${name} for the compile check\n`);
+  }
+}
+
+function compileInstaller({ payload, docsDir, licensesDir, outfile }) {
+  return spawnSync(
+    'makensis',
+    [
+      '-V3',
+      `-DPAYLOAD_DIR=${payload}`,
+      `-DSETUP_OUTFILE=${outfile}`,
+      `-DDOCS_DIR=${docsDir}`,
+      `-DLICENSES_DIR=${licensesDir}`,
+      SCRIPT,
+    ],
+    { encoding: 'utf8' },
+  );
+}
+
 const makensis = spawnSync('makensis', ['-VERSION'], { encoding: 'utf8' });
 
 test(
@@ -300,12 +374,14 @@ test(
       const payload = path.join(work, 'payload');
       mkdirSync(payload);
       writeFileSync(path.join(payload, 'ShavinCalendar.exe'), 'stub payload for the compile check\n');
+      const docsDir = path.join(work, 'docs');
+      mkdirSync(docsDir);
+      writeStubDocs(docsDir);
+      const licensesDir = path.join(work, 'licenses');
+      mkdirSync(licensesDir);
+      writeFileSync(path.join(licensesDir, 'THIRD_PARTY_NOTICES_FA.md'), 'stub notices\n');
       const outfile = path.join(work, 'ShavinCalendar-verify-Setup.exe');
-      const result = spawnSync(
-        'makensis',
-        ['-V3', `-DPAYLOAD_DIR=${payload}`, `-DSETUP_OUTFILE=${outfile}`, SCRIPT],
-        { encoding: 'utf8' },
-      );
+      const result = compileInstaller({ payload, docsDir, licensesDir, outfile });
       const log = `${result.stdout}${result.stderr}`;
       assert.equal(result.status, 0, `makensis failed:\n${log}`);
       assert.doesNotMatch(log, /\d+ warnings?:/, `makensis reported warnings:\n${log}`);
@@ -319,6 +395,33 @@ test(
         /ShavinCalendar-\$\{APP_VERSION\}-Setup\.exe$/,
         'the default output name must be derived from ${APP_VERSION}',
       );
+
+      // A large unreferenced documentation tree must not change the package:
+      // this is the executable proof that the recursive copy is gone.  The
+      // second compile is the same build configuration plus one extra file.
+      const screenshots = path.join(docsDir, 'screenshots');
+      mkdirSync(screenshots);
+      writeFileSync(path.join(screenshots, 'reference.png'), Buffer.alloc(2 * 1024 * 1024, 0x7a));
+      const outfileWithExtra = path.join(work, 'ShavinCalendar-verify-extra-Setup.exe');
+      const second = compileInstaller({ payload, docsDir, licensesDir, outfile: outfileWithExtra });
+      const secondLog = `${second.stdout}${second.stderr}`;
+      assert.equal(second.status, 0, `makensis failed with the extra docs:\n${secondLog}`);
+      const growth = statSync(outfileWithExtra).size - statSync(outfile).size;
+      assert.ok(growth < 64 * 1024, `a 2 MB screenshot grew the installer by ${growth} bytes; it was packaged`);
+
+      // Every allowlisted document is a hard compile requirement.
+      const incomplete = path.join(work, 'docs-incomplete');
+      mkdirSync(incomplete);
+      writeStubDocs(incomplete);
+      rmSync(path.join(incomplete, 'README_FA.md'));
+      const missing = compileInstaller({
+        payload,
+        docsDir: incomplete,
+        licensesDir,
+        outfile: path.join(work, 'ShavinCalendar-verify-missing-Setup.exe'),
+      });
+      assert.notEqual(missing.status, 0, 'a missing required user document must fail the compile');
+      assert.match(`${missing.stdout}${missing.stderr}`, /README_FA\.md/, 'the failure names the missing document');
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
