@@ -46,6 +46,9 @@ public static class BridgeMessageValidator
         "purgeAttachments",
         "openDataFolder", "diagnostics", "notify", "setStartup", "startupState", "theme", "dataPath",
         "dockSize", "dockSnap", "popupSize", "opacity", "motion", "quickCapture", "hotkey", "hotkeyState",
+        // Dock idle dimming (SHV-11): three clamped numbers and one boolean
+        // boundary flag.  No text, no path and no content reaches the host.
+        "dockIdle", "dockPointer",
         "reminderPlan", "reminderSchedulerState"
     };
 

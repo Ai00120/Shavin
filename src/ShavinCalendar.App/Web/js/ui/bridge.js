@@ -317,6 +317,23 @@ export const bridge = {
   dockSnap(distance) {
     if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'dockSnap', distance });
   },
+  // Dock idle dimming (SHV-11).  The host owns the native opacity, so the page
+  // only forwards the three validated values; the host clamps them again and
+  // applies the dim only while the native surface is the dock.
+  dockIdle({ enabled = false, delayMs = 0, opacity = 0 } = {}) {
+    if (HOST) {
+      window.chrome.webview.postMessage({
+        protocol: 1, action: 'dockIdle', enabled: Boolean(enabled), delayMs, opacity
+      });
+    }
+  },
+  // The capsule and the desktop are one native window, so a pointer boundary
+  // over the island is the only reliable "away from the dock" signal.  The
+  // host still samples the real cursor before it dims; this message only
+  // restores immediately and starts the idle delay.
+  dockPointer(inside) {
+    if (HOST) window.chrome.webview.postMessage({ protocol: 1, action: 'dockPointer', inside: Boolean(inside) });
+  },
   // The native entrance fade follows the same rule as the page: reduced
   // motion, the OS preference or high contrast keeps the surface instant.
   // The browser fallback has no native window and needs no message.

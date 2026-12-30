@@ -1602,6 +1602,18 @@ body[data-capture-open="true"] .reminder-tray{visibility:hidden}
 .appearance-control>select{flex:1 1 auto;min-width:0}
 .appearance-segmented{flex:0 1 auto;min-width:0}
 .appearance-reset{width:var(--control-h);height:var(--control-h);font-size:var(--fs-13);flex:none;border-radius:var(--control-radius)}
+/* Dock idle dimming preview (SHV-11): the real island composition in
+   miniature, painted from the same tokens.  It is decorative (aria-hidden) and
+   never interactive, so it cannot intercept a settings click, and the host's
+   two readability rules are mirrored here: high contrast and forced colours
+   keep the sample fully opaque, and reduced motion has no fade to show. */
+.dock-idle-preview{display:inline-flex;align-items:center;min-width:0;pointer-events:none;transition:opacity var(--motion-base) var(--motion-ease)}
+.dock-idle-sample{pointer-events:none;user-select:none}
+.dock-idle-sample .dock-clock{font-size:var(--dock-clock)}
+body[data-theme="high-contrast"] .dock-idle-preview{opacity:1!important}
+@media (forced-colors: active){.dock-idle-preview{opacity:1!important}}
+body.reduced-motion .dock-idle-preview{transition:none}
+@media (prefers-reduced-motion: reduce){.dock-idle-preview{transition:none}}
 .accent-input{width:56px;height:var(--control-h);padding:0;overflow:hidden;border-radius:var(--control-radius);border:1px solid var(--line);background:var(--field);cursor:pointer;flex:none}
 /* The native swatch fills the whole field instead of floating inside a white frame. */
 .accent-input::-webkit-color-swatch-wrapper{padding:0}

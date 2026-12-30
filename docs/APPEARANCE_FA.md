@@ -15,6 +15,9 @@
 | `dockSize` | `small` \| `medium` \| `large` | `medium` | اندازه پنجره Native + `--dock-*` (P2-01) |
 | `popupSize` | `small` \| `medium` \| `large` | `medium` | اندازه پنجره Native Popup |
 | `windowOpacity` | عدد صحیح ۶۰ تا ۱۰۰ (درصد) | `100` | `Window.Opacity` در Host |
+| `dockIdleDimEnabled` | `true` \| `false` | `false` | فقط سطح Dock در Host (SHV-11) |
+| `dockIdleDelayMs` | عدد صحیح ۳۰۰۰ تا ۱۲۰۰۰۰ (میلی‌ثانیه) | `15000` | تایمر `DispatcherTimer` در Host |
+| `dockIdleOpacity` | عدد صحیح ۳۰ تا ۹۵ (درصد) | `55` | کاهش نسبی `Window.Opacity` فقط در Dock |
 
 اعتبارسنجی در `PREFERENCE_RULES` در `storage.js` و توابع `normalize*` در `js/core/appearance.js` است؛ یک منبع حقیقت برای UI، تست و Host.
 
@@ -105,6 +108,28 @@
 - وقتی یک مودال باز است، Host شفافیت را موقتاً به ۱ برمی‌گرداند تا متن خوانا بماند؛ با بستن مودال مقدار ذخیره‌شده برمی‌گردد و خود تنظیم تغییر نمی‌کند.
 - در نسخه‌ی مرورگری (بدون Host) شفافیت فقط روی سطح‌های برنامه (`#app`) اعمال می‌شود تا همان انتخاب در Chromium دیده و تست شود و مودال باز خوانا بماند؛ اندازه‌ی Popup فقط در `data-popup-size` ثبت می‌شود چون پنجره‌ی Native وجود ندارد.
 
+## تیره‌شدن Dock در حالت بی‌استفاده (SHV-11)
+
+سه کلید بالا یک قابلیت جدا و مستقل‌اند: `windowOpacity` شفافیت همه‌ی سطح‌های
+برنامه را تعیین می‌کند و **هیچ‌وقت** توسط این قابلیت بازنویسی نمی‌شود. وقتی
+`dockIdleDimEnabled` روشن باشد و پنجره در حالت Dock باشد، پس از
+`dockIdleDelayMs` بی‌استفاده‌بودن، Host شفافیت را نسبت به مقدار ذخیره‌شده کم
+می‌کند: `effective = windowOpacity × dockIdleOpacity`، با کف خوانایی
+`DockIdleDimming.OpacityFloor = 0.35`. پس هرگز صفر نمی‌شود و از مقدار
+انتخاب‌شده‌ی کاربر مات‌تر نمی‌شود.
+
+- پیش‌فرض **خاموش** است؛ تا کاربر خودش روشن نکند هیچ‌چیز تیره نمی‌شود.
+- محدوده‌ها در `js/core/appearance.js` (`DOCK_IDLE_*`) و
+  `src/ShavinCalendar.Core/DockIdleDimming.cs` یک‌سان اعلام شده‌اند و
+  `tests-js/dock-idle-dim.test.js` هر دو اعلان را مقایسه می‌کند.
+- رابط تنظیمات: یک چک‌باکس، دو انتخاب (تأخیر و شفافیت هدف) و یک
+  **پیش‌نمایش زنده** (`#dockIdlePreview`) که همان ترکیب کوچک‌شده‌ی جزیره را با
+  توکن‌های تم فعلی رسم می‌کند و مقدار را از `state.prefs` زنده می‌خواند.
+- در تم `high-contrast` (و `forced-colors` ویندوز) پیش‌نمایش و Host هر دو کاملاً
+  مات می‌مانند؛ `prefers-reduced-motion` فقط محو‌شدن را حذف می‌کند، نه حالت
+  تیره را.
+- قرارداد کامل Host در `docs/DOCK_IDLE_DIMMING_FA.md` است.
+
 ## بازگردانی تک‌تنظیمی
 
 هر ردیف بخش «ظاهر» یک دکمه‌ی بازگردانی دارد (`data-reset-setting="<key>"`) که `state.resetPreference(key)` را صدا می‌زند و فقط همان کلید را به پیش‌فرض مستند برمی‌گرداند. دکمه‌ی **بازگردانی ظاهر** (`data-reset-appearance`) همان هفت کلید بخش ظاهر را یک‌جا و پس از تأیید برمی‌گرداند. بازگردانی همه‌ی تنظیمات (دکمه‌ی موجود در بخش «درباره») هم مثل قبل کار می‌کند و زبان و منطقه‌ی زمانی را نگه می‌دارد؛ این دو عمل در `docs/SETTINGS_PREVIEW_FA.md` از هم جدا شده‌اند.
@@ -118,6 +143,7 @@
 ```bash
 node --test tests-js/appearance.test.js
 node --test tests-js/checkbox-visibility.test.js
+node --test tests-js/dock-idle-dim.test.js
 node --test tests-js/day-readability.test.js
 node --test tests-js/icons.test.js
 node --test tests-js/theme-motion.test.js
@@ -127,6 +153,7 @@ python3 -m http.server 8099 --bind 127.0.0.1 --directory src/ShavinCalendar.App/
 node tests-js/browser/appearance.mjs
 node tests-js/browser/checkbox-visibility.mjs
 node tests-js/browser/day-readability.mjs
+node tests-js/browser/dock-idle-dim.mjs
 node tests-js/browser/high-contrast.mjs
 node tests-js/browser/icon-targets.mjs
 node tests-js/browser/theme-motion.mjs

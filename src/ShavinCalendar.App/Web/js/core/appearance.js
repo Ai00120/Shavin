@@ -104,12 +104,30 @@ export const WINDOW_OPACITY_MIN_PERCENT = 60;
 export const WINDOW_OPACITY_MAX_PERCENT = 100;
 export const WINDOW_OPACITY_DEFAULT_PERCENT = 100;
 
+// Dock idle dimming (SHV-11) is a second, independent visibility control for
+// the dock island.  It never rewrites `windowOpacity`: the host applies the
+// dim as a relative reduction of the configured window opacity, only while the
+// native surface is the dock and the pointer/attention is elsewhere.  The
+// bounds are mirrored in Core DockIdleDimming.cs, which owns the same numbers
+// and the safe floor, so change them together.
+export const DOCK_IDLE_DELAY_MIN_MS = 3000;
+export const DOCK_IDLE_DELAY_MAX_MS = 120000;
+export const DOCK_IDLE_DELAY_DEFAULT_MS = 15000;
+export const DOCK_IDLE_OPACITY_MIN_PERCENT = 30;
+export const DOCK_IDLE_OPACITY_MAX_PERCENT = 95;
+export const DOCK_IDLE_OPACITY_DEFAULT_PERCENT = 55;
+// Opt-in on purpose: the dock is always visible, so a quieter resting state is
+// the user's choice rather than a shipped default.
+export const DOCK_IDLE_ENABLED_DEFAULT = false;
+
 // The scoped reset (P7-03): exactly the controls the appearance section shows,
-// including the dock scale it owns (DCK-01).  Language, time zone, week
-// numbers, pointer timing and every user-authored list stay outside, so
-// "reset appearance" can never be mistaken for "reset all settings".
+// including the dock scale it owns (DCK-01) and the dock idle dimming it owns
+// (SHV-11).  Language, time zone, week numbers, pointer timing and every
+// user-authored list stay outside, so "reset appearance" can never be mistaken
+// for "reset all settings".
 export const APPEARANCE_RESET_KEYS = Object.freeze([
-  'accent', 'fontFamily', 'textSize', 'density', 'dockSize', 'popupSize', 'windowOpacity'
+  'accent', 'fontFamily', 'textSize', 'density', 'dockSize', 'popupSize', 'windowOpacity',
+  'dockIdleDimEnabled', 'dockIdleDelayMs', 'dockIdleOpacity'
 ]);
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/;
@@ -149,6 +167,45 @@ export function normalizeWindowOpacity(value) {
     value >= WINDOW_OPACITY_MIN_PERCENT && value <= WINDOW_OPACITY_MAX_PERCENT
     ? value
     : undefined;
+}
+
+/**
+ * Dock idle dimming (SHV-11).  Each key is validated on its own, so one
+ * damaged entry falls back to its own documented default instead of taking the
+ * other two with it.
+ */
+export function normalizeDockIdleEnabled(value) {
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+export function normalizeDockIdleDelay(value) {
+  return Number.isInteger(value) &&
+    value >= DOCK_IDLE_DELAY_MIN_MS && value <= DOCK_IDLE_DELAY_MAX_MS
+    ? value
+    : undefined;
+}
+
+export function normalizeDockIdleOpacity(value) {
+  return Number.isInteger(value) &&
+    value >= DOCK_IDLE_OPACITY_MIN_PERCENT && value <= DOCK_IDLE_OPACITY_MAX_PERCENT
+    ? value
+    : undefined;
+}
+
+// Mirrors DockIdleDimming.OpacityFloor in Core; a dimmed dock stays readable.
+export const DOCK_IDLE_PREVIEW_FLOOR = 0.35;
+
+/**
+ * The dimmed look of the dock as a factor of the configured window opacity.
+ * The host owns the real native opacity and applies the same relative
+ * reduction plus the same floor; this is what the settings preview paints, so
+ * the miniature never promises a value the host would clamp.
+ */
+export function dockIdlePreviewOpacity({ enabled, opacityPercent, windowOpacityPercent = 100 } = {}) {
+  const base = Number.isFinite(windowOpacityPercent) ? windowOpacityPercent / 100 : 1;
+  if (!enabled) return base;
+  const percent = normalizeDockIdleOpacity(opacityPercent) ?? DOCK_IDLE_OPACITY_DEFAULT_PERCENT;
+  return Math.max(DOCK_IDLE_PREVIEW_FLOOR, (base * percent) / 100);
 }
 
 function hexToRgb(hex) {

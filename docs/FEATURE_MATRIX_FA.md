@@ -93,6 +93,7 @@
 | outside-click dismissal | پیاده‌شده | `Deactivated` + overlay state |
 | Tray/single instance/startup | پیاده‌شده | WPF/WinForms |
 | بدون Desktop shortcut | اصلاح‌شده | Installer دیگر نمی‌سازد |
+| تیره‌شدن Dock در حالت بی‌استفاده (SHV-11) | پیاده‌شده (Chromium) | `tests-js/dock-idle-dim.test.js` + سوئیت Chromium؛ تیره‌شدن واقعی WPF/WebView2 روی Windows تأیید نشده |
 
 ## ۸. داده، امنیت و بسته
 

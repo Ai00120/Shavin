@@ -662,6 +662,15 @@ export class ShavinApp {
     document.documentElement.dataset.density = this.prefs.density || 'comfortable';
     bridge.popupSize(this.prefs.popupSize || 'medium');
     bridge.opacity(theme === 'high-contrast' ? 100 : this.prefs.windowOpacity);
+    // Dock idle dimming (SHV-11) is a second, independent control: the host
+    // applies it only to the dock surface, and the stored window opacity stays
+    // exactly what the user chose. High contrast is decided host-side too, so a
+    // themed palette and a forced-colours desktop both keep the dock opaque.
+    bridge.dockIdle({
+      enabled: this.prefs.dockIdleDimEnabled === true,
+      delayMs: this.prefs.dockIdleDelayMs,
+      opacity: this.prefs.dockIdleOpacity
+    });
     this.syncMotionToHost(theme);
   }
 
@@ -5946,6 +5955,10 @@ export class ShavinApp {
       });
       dockOrb.addEventListener('blur', () => this._dockTooltip.blur());
       dockOrb.addEventListener('pointerenter', (event) => {
+        // Arriving on the island restores the dock's full opacity before
+        // anything else: the host dims only while the pointer is away, and a
+        // dimmed island must never swallow the first approach (SHV-11).
+        bridge.dockPointer(true);
         // After a hover-close the pointer can still be on the orb; a fresh
         // approach (leave first) is required so the popup cannot flap. A
         // gesture that is still in progress never arms hover. Touch has no
@@ -5968,6 +5981,11 @@ export class ShavinApp {
         // never by the boundary event alone.
         endDockGesture(event);
         this._dockPointerActive = false;
+        // Leaving the island starts the host's idle delay; the host still
+        // samples the real cursor before it dims, so a boundary event the page
+        // reported for a window that has already moved cannot dim the dock
+        // under the pointer.
+        bridge.dockPointer(false);
         this._dockTooltip.pointerLeave();
         if (event && (event.buttons & 1) === 1) return;
         this._hoverReopenBlocked = false;

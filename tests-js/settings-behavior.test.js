@@ -65,11 +65,11 @@ test('multi-select settings compose from the live value', () => {
 });
 
 test('an open modal keeps the window readable at the opacity floor', () => {
-  assert.match(MAIN_WINDOW, /private double EffectiveOpacity => _overlayOpen \? 1 : _windowOpacity;/);
-  assert.match(MAIN_WINDOW, /private void ApplyEffectiveOpacity\(\)/);
+  assert.match(MAIN_WINDOW, /private double EffectiveOpacity => _overlayOpen\s*\? 1\s*:\s*\(_dockIdle\.Dimmed \? DockIdleDimming\.TargetOpacity\(_windowOpacity, _dockIdleOpacityPercent\) : _windowOpacity\);/);
+  assert.match(MAIN_WINDOW, /private void ApplyEffectiveOpacity\(bool animate = false\)/);
   assert.match(MAIN_WINDOW, /Opacity = EffectiveOpacity;/);
   assert.match(MAIN_WINDOW, /new DoubleAnimation\(0, EffectiveOpacity, /);
-  assert.match(MAIN_WINDOW, /if \(_overlayOpen != overlayBefore\) ApplyEffectiveOpacity\(\);/);
+  assert.match(MAIN_WINDOW, /if \(_overlayOpen != overlayBefore\)[\s\S]*?ApplyEffectiveOpacity\(\);/);
   assert.match(MAIN_WINDOW, /ApplyEffectiveOpacity\(\);/);
 });
 

@@ -569,7 +569,9 @@ async function checkSettings(page, label) {
       const label = row.querySelector(':scope > label, :scope > .form-label');
       const control = row.querySelector(':scope > :not(label):not(.form-label):not(.hint)');
       const boxOf = (element) => (element ? element.getBoundingClientRect().toJSON() : null);
-      return { label: boxOf(label), control: boxOf(control) };
+      // A check row (SHV-11) is one labelled control: the wrapping label holds
+      // the input and the visible name, so there is no separate control box.
+      return { label: boxOf(label), control: boxOf(control), checkRow: Boolean(row.querySelector(':scope > .check-row')) };
     });
     const sections = [...document.querySelectorAll('#appearanceSection, #appearanceSection + .settings-section')]
       .map((section) => section.getBoundingClientRect().toJSON());
@@ -590,6 +592,10 @@ async function checkSettings(page, label) {
   expect(dialog.cardScrollWidth <= dialog.cardClientWidth + 1, `${label} settings: the dialog never scrolls sideways`);
   expect(dialog.rows.length >= 7, `${label} settings: the appearance group keeps one row per key (${dialog.rows.length})`);
   for (const [index, row] of dialog.rows.entries()) {
+    if (row.checkRow) {
+      expect(row.label && row.label.width > 0, `${label} settings: check row ${index} keeps its labelled control`);
+      continue;
+    }
     expect(row.label && row.control, `${label} settings: row ${index} keeps its label and control`);
     if (!row.label || !row.control) continue;
     expect(!intersects(row.label, row.control), `${label} settings: row ${index} never overlaps its own control`);

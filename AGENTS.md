@@ -281,6 +281,36 @@ python3 scripts/make_manifest.py --final
   `tests-js/a11y.test.js`, `tests-js/browser/accessibility.mjs` and the
   existing browser suite; docs live in `docs/ACCESSIBILITY_FA.md`. NVDA/
   Narrator and Windows high contrast are still NOT RUN.
+- Dock idle dimming (SHV-11) is an independent visibility preference, not a
+  second `windowOpacity`: `dockIdleDimEnabled` (default `false`),
+  `dockIdleDelayMs` (3000–120000, default 15000) and `dockIdleOpacity` (30–95,
+  default 55) are additive keys inside schema v5 (no migration), normalised per
+  key in `storage.js`/`appearance.js` and mirrored in
+  `src/ShavinCalendar.Core/DockIdleDimming.cs` (`MinDelayMs`…`OpacityFloor`),
+  which `tests-js/dock-idle-dim.test.js` compares, so change them together. The
+  effective opacity is `windowOpacity × dockIdleOpacity` with the readable floor
+  `OpacityFloor` 0.35; the stored `windowOpacity` is only read, never rewritten,
+  and the native box, region and hit-test never change, so a dimmed dock is
+  still clickable. `DockIdleSession` is the pure state machine
+  (`Idle → Waiting → Dimmed`, a fresh token per `Arm()`, `Reset()` reports
+  whether an opacity restore is needed) and `DockIdleDimming.CanDim` is the gate
+  (enabled, dock mode, pointer away, no overlay/dialog, not active, not high
+  contrast, not dragging, not dormant); the host supplies the facts, one
+  `DispatcherTimer` (never a fast poll, one `SafetyPollMs` sample once dimmed)
+  and a real `GetCursorPos` check, because the page's `pointerleave` can be lost
+  across the native/WebView boundary and an unreadable sample counts as "over
+  the dock". Any pointer arrival, activation, click, mode change, overlay,
+  theme/DPI/display change and resume restores full opacity immediately; the
+  180 ms fade is skipped by `reducedMotion`/`AnimationsReduced`, high contrast
+  and forced colours keep the dock fully opaque, the timer is disposed in
+  `Closed`, and a stale token can never dim. The settings row is one
+  `checkRow` switch plus delay/opacity selects and a live `#dockIdlePreview`
+  miniature (`dockIdlePreviewOpacity`, same floor, `pointer-events:none`), all
+  three keys are in `APPEARANCE_RESET_KEYS` and none is in
+  `PROFILE_PREFERENCE_RULES`. Guarded by `tests-js/dock-idle-dim.test.js`,
+  `tests-js/browser/dock-idle-dim.mjs` and the Core `DockIdleDimmingTests`; docs
+  live in `docs/DOCK_IDLE_DIMMING_FA.md` and `docs/APPEARANCE_FA.md`. Real
+  WPF/WebView2 dimming is NOT RUN on Windows.
 - Dock hover-open is a pure state machine (`ui/dock-hover.js`) gated to dock
   mode, no open modal, and `hoverOpenEnabled`; `hoverOpenDelayMs` is 100–2000 ms
   (default 300). Hover posts `mode` with `activate:false` so the popup never
