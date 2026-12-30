@@ -7,11 +7,14 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from product_version import product_version
+
 ROOT = Path(__file__).resolve().parent.parent
+VERSION = product_version()
+MAJOR_LABEL = f"{VERSION.split('.', 1)[0]}.0"
 STAGE_ROOT = ROOT / "artifacts" / "ai-handoff"
-STAGE = STAGE_ROOT / "ShavinCalendar-4.0-AI-Handoff-Light"
-OUT = ROOT / "dist" / "ShavinCalendar-4.0-AI-Handoff-Light.zip"
-VERSION = "4.0.0-preview.1"
+STAGE = STAGE_ROOT / f"ShavinCalendar-{MAJOR_LABEL}-AI-Handoff-Light"
+OUT = ROOT / "dist" / f"ShavinCalendar-{MAJOR_LABEL}-AI-Handoff-Light.zip"
 
 IGNORE = shutil.ignore_patterns(
     "bin", "obj", "node_modules", ".git", "__pycache__", "*.pyc",

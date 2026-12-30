@@ -5,7 +5,7 @@
 - `ShavinCalendar.exe`
 - `ShavinCalendar.dll`
 - `ShavinCalendar.Core.dll`
-- `ShavinCalendar-4.0.0-preview.1-Setup.exe`
+- `ShavinCalendar-4.12.0-preview.1-Setup.exe`
 - `Uninstall.exe` (پس از ساخت توسط NSIS)
 
 ---
@@ -69,8 +69,8 @@ NSIS می‌تواند در پایان build امضا کند:
 
 ```powershell
 signtool sign /fd SHA256 /sha1 $cert.Thumbprint /tr http://timestamp.digicert.com /td SHA256 `
-  artifacts\installer\ShavinCalendar-4.0.0-preview.1-Setup.exe
-signtool verify /pa /all artifacts\installer\ShavinCalendar-4.0.0-preview.1-Setup.exe
+  artifacts\installer\ShavinCalendar-4.12.0-preview.1-Setup.exe
+signtool verify /pa /all artifacts\installer\ShavinCalendar-4.12.0-preview.1-Setup.exe
 ```
 
 ## ۴. امضای Uninstall.exe
@@ -86,7 +86,7 @@ signtool verify /pa /all artifacts\installer\ShavinCalendar-4.0.0-preview.1-Setu
 ## ۵. بررسی
 
 ```powershell
-Get-AuthenticodeSignature .\Setup\ShavinCalendar-4.0.0-preview.1-Setup.exe | Format-List
+Get-AuthenticodeSignature .\Setup\ShavinCalendar-4.12.0-preview.1-Setup.exe | Format-List
 ```
 
 انتظار: `Status = Valid`، `SignerCertificate` معتبر، timestamp موجود.

@@ -6,12 +6,14 @@ import shutil
 import zipfile
 from pathlib import Path
 
+from product_version import product_version
+
 ROOT = Path(__file__).resolve().parent.parent
 PUBLISH = ROOT / "artifacts" / "publish" / "win-x64"
 STAGE_ROOT = ROOT / "artifacts" / "portable"
 STAGE = STAGE_ROOT / "ShavinCalendar-Portable-win-x64"
 OUT = ROOT / "artifacts" / "ShavinCalendar-Portable-win-x64.zip"
-VERSION = "4.0.0-preview.1"
+VERSION = product_version()
 
 if not (PUBLISH / "ShavinCalendar.exe").exists():
     raise SystemExit("Run scripts/build-windows.sh first: published EXE is missing.")

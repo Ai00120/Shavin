@@ -66,7 +66,7 @@
 ## نصب بی‌صدا
 
 ```powershell
-.\ShavinCalendar-4.0.0-preview.1-Setup.exe /S /D=C:\Apps\ShavinCalendar
+.\ShavinCalendar-4.12.0-preview.1-Setup.exe /S /D=C:\Apps\ShavinCalendar
 ```
 
 پارامتر `/S` بی‌صدا و `/D=` مسیر نصب است. اگر WebView2 نصب نباشد، نصب بی‌صدا متوقف می‌شود؛ ابتدا Runtime را نصب کنید.

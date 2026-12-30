@@ -11,6 +11,9 @@ if [ -x /workspace/dotnet/dotnet ]; then
 fi
 mkdir -p artifacts/publish/win-x64 artifacts/installer docs/evidence
 
+echo "== sync product version from VERSION.txt =="
+node scripts/generate-version.mjs
+
 echo "== publish self-contained win-x64 =="
 dotnet publish src/ShavinCalendar.App/ShavinCalendar.App.csproj \
   -c Release -r win-x64 --self-contained true \

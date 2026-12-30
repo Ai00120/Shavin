@@ -89,7 +89,25 @@ makensis installer/ShavinCalendar.nsi
 - سناریوهای ویندوز (VM تمیز، کاربر استاندارد): `installer/tests/Invoke-InstallerScenarios.ps1`.
 - قرارداد کامل: `docs/INSTALLER_LIFECYCLE_FA.md`.
 
-خروجی: `artifacts/installer/ShavinCalendar-4.0.0-preview.1-Setup.exe`.
+خروجی: `artifacts/installer/ShavinCalendar-4.12.0-preview.1-Setup.exe`.
+
+### نسخه محصول (SHV-12)
+
+`VERSION.txt` تنها منبع authoritative نسخه محصول است. نسخه‌ی runtime جاوااسکریپت،
+fallback استاتیک `index.html`، ویژگی‌های MSBuild، include نصب‌کننده NSIS،
+`package.json`/`package-lock.json`، SBOM و manifest انتشار از آن ساخته می‌شوند.
+
+```bash
+npm run version:sync    # نسخه را از VERSION.txt در همه فایل‌های مشتق بنویس
+npm run version:check   # فقط بررسی انحراف (در test-all.sh و تست قرارداد اجرا می‌شود)
+```
+
+`scripts/generate-version.mjs` فایل‌های `Directory.Build.props`،
+`installer/version.nsh` و `Web/js/core/version.generated.js` را می‌سازد؛
+`scripts/product_version.py` همان مقدار را برای اسکریپت‌های بسته‌بندی می‌خواند.
+`npm run version:sync` روی Linux/Node کار می‌کند و `dotnet`/`makensis` لازم ندارد.
+`SCHEMA_VERSION` (نسخه قرارداد داده) مستقل از نسخه محصول است و این جریان آن را
+تغییر نمی‌دهد.
 
 ---
 

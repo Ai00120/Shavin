@@ -19,12 +19,13 @@
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-InstallerScenarios.ps1 `
-        -SetupPath artifacts\installer\ShavinCalendar-4.0.0-preview.1-Setup.exe `
         -PreviousSetupPath C:\builds\3.1.0\ShavinCalendar-3.1.0-Setup.exe
+
+    The default -SetupPath is artifacts\installer\ShavinCalendar-<VERSION.txt version>-Setup.exe.
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$SetupPath,
+    [string]$SetupPath,
     [string]$PreviousSetupPath,
     [string]$WorkRoot = (Join-Path $env:TEMP 'ShavinInstallerScenarios'),
     [string]$EvidencePath = (Join-Path $env:TEMP 'shavin-installer-evidence.json'),
@@ -43,6 +44,17 @@ $script:AppKey = 'HKCU:\Software\ShavinCalendar'
 $script:DesktopShortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Shavin Calendar.lnk'
 $script:StartMenuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'Shavin Calendar'
 $script:AppExe = Join-Path $InstallDir 'ShavinCalendar.exe'
+
+# VERSION.txt is the authoritative product version (SHV-12); the default
+# artifact name is derived from it instead of a hand-maintained literal.
+$versionMatch = Get-Content (Join-Path $PSScriptRoot '..\..\VERSION.txt') |
+    Select-String -Pattern '^Version:\s*(\S+)' |
+    Select-Object -First 1
+if (-not $versionMatch) { throw 'VERSION.txt does not declare a product version.' }
+$script:ProductVersion = $versionMatch.Matches[0].Groups[1].Value
+if (-not $SetupPath) {
+    $SetupPath = Join-Path $PSScriptRoot "..\..\artifacts\installer\ShavinCalendar-$script:ProductVersion-Setup.exe"
+}
 
 function Write-Step([string]$Message) {
     Write-Host ''

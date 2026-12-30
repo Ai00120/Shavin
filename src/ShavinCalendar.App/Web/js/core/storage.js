@@ -1,6 +1,7 @@
 // Versioned local data contract, validation and v2 -> v3 migration.
 // The migration is pure and idempotent; the native host is responsible for
 // creating a verified backup before the migrated document is written.
+import { APP_VERSION } from './version.generated.js';
 import { isValidISO } from './civil.js';
 import { isValidTimeZone, systemTimeZone, resolveTimeZoneId, isValidSessionTime } from './timezone.js';
 import { SESSION_EXCEPTIONS_MAX, isValidSessionDate } from './trading-sessions.js';
@@ -64,7 +65,9 @@ import {
 // document read-only instead of loading an empty calendar.  The UI still sees
 // one logical document with inline arrays.
 export const SCHEMA_VERSION = 5;
-export const APP_VERSION = '4.0.0-preview.1';
+// The product version is generated from VERSION.txt (SHV-12); the schema
+// version stays an independent data-contract integer.
+export { APP_VERSION };
 
 // The host caps one core file and one shard file at 5 MiB and the whole set at
 // 20 MiB (AppPaths.MaxDataBytes / MaxJsonImportBytes, mirrored by

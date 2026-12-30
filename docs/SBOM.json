@@ -8,7 +8,7 @@
     "component": {
       "type": "application",
       "name": "Shavin Calendar",
-      "version": "4.0.0-preview.1",
+      "version": "4.12.0-preview.1",
       "licenses": [
         {
           "license": {
@@ -27,7 +27,7 @@
     {
       "type": "application",
       "name": "ShavinCalendar.App",
-      "version": "4.0.0-preview.1",
+      "version": "4.12.0-preview.1",
       "licenses": [
         {
           "license": {
@@ -39,7 +39,7 @@
     {
       "type": "library",
       "name": "ShavinCalendar.Core",
-      "version": "4.0.0",
+      "version": "4.12.0-preview.1",
       "licenses": [
         {
           "license": {
