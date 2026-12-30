@@ -1474,14 +1474,14 @@ export function renderReview(state) {
       periodButton('day'), periodButton('week')
     ]),
     h('button', {
-      type: 'button', class: 'icon-btn', id: 'reviewPrev',
+      type: 'button', class: 'icon-btn', id: 'reviewPrev', dataset: { calendarNav: 'prev' },
       title: state.t('reviewPrev'), 'aria-label': state.t('reviewPrev'),
       onclick: () => state.navigateReview(-1)
     }, [createIcon('chevron-left')]),
     h('span', { class: 'review-range', id: 'reviewRangeLabel' },
       `${state.formatDate(model.range.from)} — ${state.formatDate(model.range.to)}`),
     h('button', {
-      type: 'button', class: 'icon-btn', id: 'reviewNext',
+      type: 'button', class: 'icon-btn', id: 'reviewNext', dataset: { calendarNav: 'next' },
       title: state.t('reviewNext'), 'aria-label': state.t('reviewNext'),
       onclick: () => state.navigateReview(1)
     }, [createIcon('chevron-right')]),
@@ -1689,14 +1689,14 @@ export function renderReports(state) {
       periodButton('month', 'reportPeriodMonth')
     ]),
     h('button', {
-      type: 'button', class: 'icon-btn', id: 'reportPrev',
+      type: 'button', class: 'icon-btn', id: 'reportPrev', dataset: { calendarNav: 'prev' },
       title: state.t('reportPrev'), 'aria-label': state.t('reportPrev'),
       onclick: () => state.navigateReport(-1)
     }, [createIcon('chevron-left')]),
     h('span', { class: 'report-range', id: 'reportRangeLabel' },
       `${state.formatDate(model.range.from)} — ${state.formatDate(model.range.to)}`),
     h('button', {
-      type: 'button', class: 'icon-btn', id: 'reportNext',
+      type: 'button', class: 'icon-btn', id: 'reportNext', dataset: { calendarNav: 'next' },
       title: state.t('reportNext'), 'aria-label': state.t('reportNext'),
       onclick: () => state.navigateReport(1)
     }, [createIcon('chevron-right')]),

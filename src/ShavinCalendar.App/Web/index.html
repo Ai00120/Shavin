@@ -63,8 +63,8 @@
         <button class="icon-btn pin-btn" id="popupPin" type="button" title="سنجاق" aria-label="سنجاق" aria-pressed="false" data-pin="none"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-pin"></use></svg></button>
         <button class="icon-btn" id="popupFocus" type="button" title="تمرکز" aria-label="تمرکز"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-target"></use></svg></button>
         <button class="icon-btn" id="popupNowNext" type="button" title="الان و بعدش" aria-label="الان و بعدش"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-timer"></use></svg></button>
-        <button class="icon-btn" id="popupPrev" type="button" title="ماه قبل" aria-label="ماه قبل"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-left"></use></svg></button>
-        <button class="icon-btn" id="popupNext" type="button" title="ماه بعد" aria-label="ماه بعد"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-right"></use></svg></button>
+        <button class="icon-btn" id="popupPrev" type="button" title="ماه قبل" aria-label="ماه قبل" data-calendar-nav="prev"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-left"></use></svg></button>
+        <button class="icon-btn" id="popupNext" type="button" title="ماه بعد" aria-label="ماه بعد" data-calendar-nav="next"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-right"></use></svg></button>
       </div>
     </header>
     <section id="capturePanel" class="capture-panel hidden" role="dialog" aria-labelledby="captureTitle">
@@ -148,9 +148,9 @@
       <div class="toolbar-nav">
         <button class="primary-btn" id="todayBtn" type="button">امروز</button>
         <div class="month-nav">
-          <button class="icon-btn" id="fullPrev" type="button" title="قبلی" aria-label="قبلی"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-left"></use></svg></button>
+          <button class="icon-btn" id="fullPrev" type="button" title="قبلی" aria-label="قبلی" data-calendar-nav="prev"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-left"></use></svg></button>
           <button class="month-label" id="periodLabel" type="button" title="انتخاب تاریخ">--</button>
-          <button class="icon-btn" id="fullNext" type="button" title="بعدی" aria-label="بعدی"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-right"></use></svg></button>
+          <button class="icon-btn" id="fullNext" type="button" title="بعدی" aria-label="بعدی" data-calendar-nav="next"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-right"></use></svg></button>
         </div>
       </div>
       <div class="toolbar-actions">

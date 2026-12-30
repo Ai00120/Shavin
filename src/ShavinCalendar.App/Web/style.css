@@ -838,6 +838,11 @@ body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19p
    header never mixes a colour emoji with a monochrome font glyph. */
 .icon-sprite{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
 .icon{display:block;width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+/* Calendar previous/next chevrons follow the reading direction. The sprite is
+   drawn for LTR, so RTL mirrors the glyph and Previous points right while Next
+   points left. Scoped to the semantic control attribute, so a disclosure,
+   dropdown, task-link or decorative chevron is never flipped. */
+[dir="rtl"] [data-calendar-nav] .icon{transform:scaleX(-1)}
 /* Small surfaces keep the same grid and stroke at a smaller painted size. */
 .quick-menu-icon .icon,.event-actions button .icon,.trade-template-remove .icon,.trade-link-remove .icon{width:16px;height:16px}
 .session-exception-chip .icon-btn .icon{width:14px;height:14px}
