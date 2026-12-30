@@ -1316,6 +1316,29 @@ python3 scripts/make_manifest.py --final
   the composited contrast and the 960x700 / 1366x768 / 1920x1080 layout in RTL
   and LTR; screenshots live in `docs/screenshots/ui-polish/`. Real
   WPF/WebView2 rendering is NOT RUN.
+- Every selection ring is inset, never drawn outside the box that clips it
+  (SHV-10). The week/day header sits flush against `.calendar-stage`, which
+  carries `overflow:hidden` (and scrolls at a short height), so the old
+  `outline-offset:1px` lost the top edge and, in the day view where the header is
+  the whole width, both inline edges; `.week-head .col-head.selected,
+  .day-head .col-head.selected` now uses `outline-offset:-2px`, the same
+  geometry as `.day.selected`. The ring inside the border box means no padding
+  and no `overflow` change anywhere (never on `.full` or `html,body`), and the
+  header keeps the row height and the column tracks it shares with the all-day
+  row. Selection is an `outline` while `:focus-visible` is the `--focus`
+  box-shadow, so a focused selected header shows both. The active tab is
+  untouched where it was already correct: `.tab.active` selects with the inset
+  `--selection-ring` shadow (every theme's token starts with `inset`), and only
+  the forced-colours system `outline` needed the same negative offset, because
+  below 720px `.view-tabs` is a horizontal scroller with `overflow-y:hidden` and
+  cut that ring top and bottom; system `Highlight` colours stay. Guarded by
+  `tests-js/day-readability.test.js` (the inset contract without Chromium) and
+  `tests-js/browser/selection-rings.mjs` (every clipping ancestor and the
+  viewport, all six themes, RTL/LTR, 1366x768 / 1100x640 / 960x700 / 700x700 and
+  forced colours, plus the unchanged row height and shared column tracks);
+  screenshots live in `docs/screenshots/ui-polish/selection-rings-*.png` and the
+  contract is described in `docs/RESPONSIVE_LAYOUT_FA.md`. Real WPF/WebView2
+  rendering is NOT RUN.
 
 - Visual acceptance (VISUAL-QA-01) has two layers and one evidence set.
   `tests-js/visual-redesign.test.js` is the fast layer: every theme block must

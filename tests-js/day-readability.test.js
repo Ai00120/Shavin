@@ -114,12 +114,32 @@ test('today is a filled marker, selected is a ring, and both keep both', () => {
 
   // The week and day headers speak the same language.
   assert.match(rule('.week-head .col-head.selected,.day-head .col-head.selected'), /outline:2px solid var\(--accent\)/);
+  assert.match(rule('.week-head .col-head.selected,.day-head .col-head.selected'), /outline-offset:-2px/,
+    'the header ring is inset, so the clipping calendar stage cannot cut it');
   assert.match(rule('.col-head .dnum'), /border-radius:var\(--day-number-radius\)/, 'the header uses the same theme-owned marker shape as the month');
   assert.equal(declarations(':root{')['day-number-radius'], '999px', 'Ember Dusk preserves the original pill marker');
   assert.match(rule('.day .num'), /border-radius:var\(--day-number-radius\)/, 'the month and header share the marker token');
   assert.match(rule('.week-head .col-head.today .dnum,.day-head .col-head.today .dnum'), /background:var\(--accent\)/);
   assert.match(VIEWS, /iso === state\.selectedISO \? ' selected' : ''/, 'renderWeek marks the selected header');
   assert.match(VIEWS, /class: `col-head selected/, 'renderDay marks its header as selected');
+});
+
+test('no selection ring is drawn outside the box that clips it (SHV-10)', () => {
+  // `.calendar-stage` clips its overflow and scrolls at a short height, and
+  // `.view-tabs` scrolls horizontally below 720px, so an outward ring loses
+  // its top, left and right edges there. The day cell was fixed already.
+  assert.match(rule('.day.selected'), /outline-offset:-2px/);
+  assert.match(rule('.week-head .col-head.selected,.day-head .col-head.selected'), /outline-offset:-2px/);
+  const forced = rule('.day.selected,.tab.active,.mini-day.selected,.week-head .col-head.selected,.day-head .col-head.selected');
+  assert.match(forced, /outline:2px solid Highlight/, 'forced colours keep a system ring');
+  assert.match(forced, /outline-offset:-2px/, 'the forced-colours ring is inset like the themed one');
+  // The active tab selects with a themed inset shadow; only forced colours
+  // switch it to an outline, and that outline is inset too.
+  const tab = rule('.tab.active');
+  assert.match(tab, /box-shadow:var\(--selection-ring\)/, 'the active tab keeps its themed selection shadow');
+  for (const match of CSS.matchAll(/--selection-ring:\s*([^;]+);/g)) {
+    assert.match(match[1], /^\s*inset/, `every selection ring token is inset (${match[1].trim()})`);
+  }
 });
 
 test('the holiday mark never sits under the today marker', () => {
@@ -131,4 +151,5 @@ test('the holiday mark never sits under the today marker', () => {
 test('forced colours keep the marker and the ring visible', () => {
   assert.match(rule('.day.today .num,.week-head .col-head.today .dnum,.day-head .col-head.today .dnum,.mini-day.today'), /background:Highlight/);
   assert.match(rule('.day.selected,.tab.active,.mini-day.selected,.week-head .col-head.selected,.day-head .col-head.selected'), /outline:2px solid Highlight/);
+  assert.match(rule('.day.selected,.tab.active,.mini-day.selected,.week-head .col-head.selected,.day-head .col-head.selected'), /outline-offset:-2px/, 'the system ring is inset, never clipped by the strip or stage');
 });
