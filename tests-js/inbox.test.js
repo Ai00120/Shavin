@@ -107,7 +107,7 @@ test('a v3 document written before the inbox existed still loads unchanged', () 
   const upgraded = upgradeData(clone(before));
 
   assert.equal(upgraded.schemaVersion, SCHEMA_VERSION, 'the document claims the current contract');
-  assert.equal(SCHEMA_VERSION, 4, 'the inbox stayed additive inside the current schema contract');
+  assert.equal(SCHEMA_VERSION, 5, 'SHV-07 bumped the document to the sharded contract');
   assert.deepEqual(upgraded.inbox, [], 'the missing section becomes an empty list');
   assert.deepEqual(upgraded.events.map((event) => event.id), ['evt-fixture-1', 'evt-fixture-2']);
   assert.deepEqual(upgraded.tasks.map((task) => task.id), ['task-fixture-1']);

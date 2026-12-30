@@ -1,12 +1,14 @@
 // Storage safety (SHV-03): capacity visibility, the persistent save-failure
 // state and the emergency journal that rescues an in-memory document when the
-// normal 5 MB save path refuses it.
+// normal save path refuses it.  The compact meter keeps the 5 MiB single-file
+// reading; the aggregate usage per bucket is reported by `storageUsageRows`.
 //
 // Pure on purpose: no DOM, no storage, no clock of its own.  The caller passes
 // the document, the byte count and the timestamps, so every rule below is
 // exercised by a Node test without a browser or a Windows host.
 import {
-  MAX_CANONICAL_BYTES, EMERGENCY_MAX_BYTES, SCHEMA_VERSION, measureDocumentBytes
+  MAX_CANONICAL_BYTES, TOTAL_STORAGE_MAX_BYTES, EMERGENCY_MAX_BYTES, SCHEMA_VERSION,
+  measureDocumentBytes
 } from './storage.js';
 
 export const STORAGE_WARN_RATIO = 0.70;
@@ -56,6 +58,41 @@ export function measureCapacity(data, limit = MAX_CANONICAL_BYTES) {
 
 export function isStorageLevel(level) {
   return LEVELS.includes(level);
+}
+
+// Aggregate storage usage (SHV-07): the host reports the core document, the
+// shard set, Trash and attachments separately, because one 5 MiB ceiling is no
+// longer the whole picture once the records live in year shards.
+export const STORAGE_USAGE_ROWS = Object.freeze(['core', 'shards', 'trash', 'attachments']);
+export const STORAGE_USAGE_MAX_BYTES = TOTAL_STORAGE_MAX_BYTES;
+
+// The host field names are singular for the two set-shaped buckets, so the
+// mapping is explicit rather than derived from the row name.
+const USAGE_FIELDS = Object.freeze({
+  core: 'coreBytes',
+  shards: 'shardBytes',
+  trash: 'trashBytes',
+  attachments: 'attachmentBytes'
+});
+
+/** A short human byte count; the meter never shows a raw multi-digit number. */
+export function formatBytes(bytes) {
+  const size = Math.max(0, Math.trunc(Number(bytes) || 0));
+  if (size < 1024) return `${size} B`;
+  const kb = size / 1024;
+  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : String(Math.round(kb))} KB`;
+  const mb = kb / 1024;
+  return `${mb < 10 ? mb.toFixed(1) : String(Math.round(mb))} MB`;
+}
+
+/** One row per reported bucket; an unsupported host reports no rows. */
+export function storageUsageRows(usage) {
+  if (!usage || usage.unsupported) return [];
+  return STORAGE_USAGE_ROWS.map((kind) => ({
+    kind,
+    key: `storageUsage${kind[0].toUpperCase()}${kind.slice(1)}`,
+    bytes: Math.max(0, Math.trunc(Number(usage[USAGE_FIELDS[kind]]) || 0))
+  }));
 }
 
 /** i18n key for the one-line state of a capacity level. */

@@ -34,7 +34,7 @@ public static class BridgeMessageValidator
         // the user's document, so the host answers with codes only and never
         // logs content.
         "saveEmergency", "emergencyState", "recoverEmergency", "discardEmergency",
-        "pickFile", "saveFile", "backup", "backupHealth", "listBackups", "restoreBackup",
+        "pickFile", "saveFile", "backup", "backupHealth", "storageUsage", "listBackups", "restoreBackup",
         // Encrypted backup (BACKUP-UI-01).  Both actions carry a passphrase, so
         // the host only ever answers with a result code: the payload is never
         // logged, and the passphrase is not stored, sent or echoed back.

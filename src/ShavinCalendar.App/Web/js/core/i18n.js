@@ -809,6 +809,15 @@ export const STRINGS = Object.freeze({
     // Storage safety (SHV-03).  The meter, the three warning levels and the two
     // persistent banners are one bilingual set; no feature code hard-codes them.
     storageCapacity: 'ظرفیت ذخیره‌سازی',
+    // Aggregate usage (SHV-07): the core document, the year shards, Trash and
+    // the attachment copies are reported as separate buckets.
+    storageUsageTitle: 'مصرف ذخیره‌سازی',
+    storageUsageCore: 'سند اصلی',
+    storageUsageShards: 'فایل‌های سالانه',
+    storageUsageTrash: 'زباله‌دان',
+    storageUsageAttachments: 'پیوست‌ها',
+    storageUsageUnsupported: 'اندازه‌گیری فایل‌ها فقط در نسخه ویندوز انجام می‌شود.',
+    storageReadOnlyShards: 'داده ذخیره‌سازی فقط‌خواندنی است؛ یک فایل سالانه (shard) گم شده یا آسیب دیده است. برای بازیابی، از پشتیبان استفاده کنید.',
     storageMeterText: '{used} مگابایت / {limit} مگابایت ({percent}٪)',
     storageMeterPending: 'اندازه سند به‌زودی سنجیده می‌شود.',
     storageLevelOk: 'فضا کافی است',
@@ -2099,6 +2108,13 @@ export const STRINGS = Object.freeze({
     saving: 'Saving...',
     saveFailed: 'Save failed',
     storageCapacity: 'Storage capacity',
+    storageUsageTitle: 'Storage usage',
+    storageUsageCore: 'Core document',
+    storageUsageShards: 'Year shards',
+    storageUsageTrash: 'Trash',
+    storageUsageAttachments: 'Attachments',
+    storageUsageUnsupported: 'File sizes are measured only in the Windows build.',
+    storageReadOnlyShards: 'Storage is read-only: a year shard is missing or damaged. Restore from a backup to recover.',
     storageMeterText: '{used} MB / {limit} MB ({percent}%)',
     storageMeterPending: 'The document size is measured in a moment.',
     storageLevelOk: 'Plenty of room',

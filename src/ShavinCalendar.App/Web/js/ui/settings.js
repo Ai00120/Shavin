@@ -10,6 +10,7 @@ import { COMMON_TIME_ZONES, resolveTimeZoneId } from '../core/timezone.js';
 import { SESSION_EXCEPTIONS_MAX, isValidSessionDate } from '../core/trading-sessions.js';
 import { HOLIDAY_CATEGORIES } from '../core/holidays.js';
 import { HOTKEY_DEFAULT_GESTURE, HOTKEY_MAX_LENGTH, normalizeHotkeyGesture } from '../core/hotkey.js';
+import { formatBytes, storageUsageRows } from '../core/storage-health.js';
 import {
   resolveAccent, THEME_IDS, THEME_LABEL_KEYS, TEXT_SIZES, DENSITIES, POPUP_SIZES,
   WINDOW_OPACITY_MIN_PERCENT, WINDOW_OPACITY_MAX_PERCENT
@@ -793,6 +794,26 @@ export function openSettings(state) {
   state.refreshCapacity();
   replace(storageBox, state.storageCapacityNodes(state.capacity));
 
+  // Aggregate usage (SHV-07): the core document, the shard set, Trash and the
+  // attachment copies are reported separately by the host.  A browser build
+  // has no files to measure, so it keeps the explicit "unsupported" line.
+  const usageBox = h('div', {
+    class: 'storage-usage',
+    id: 'storageUsage',
+    role: 'status',
+    'aria-live': 'polite'
+  }, [h('div', { class: 'hint' }, t('storageUsageUnsupported'))]);
+  if (bridge.isHost) {
+    bridge.storageUsage().then((result) => {
+      const rows = storageUsageRows(result?.ok ? result.usage : null);
+      if (!rows.length) return;
+      replace(usageBox, rows.map((row) => h('div', { class: 'storage-usage-row' }, [
+        h('span', { class: 'storage-usage-label' }, t(row.key)),
+        h('span', { class: 'storage-usage-value' }, formatBytes(row.bytes))
+      ])));
+    }).catch(() => { /* the unsupported line stays */ });
+  }
+
   // Trash (SHV-05).  The count and the estimated bytes are the same derived
   // value the History page shows; the two actions are the real navigation and
   // the retention opt-out, so nothing here can delete a record.
@@ -1179,6 +1200,7 @@ export function openSettings(state) {
     h('div', { class: 'settings-section' }, [
       h('h4', {}, t('backup')),
       formRow(t('storageCapacity'), storageBox, { full: true }),
+      formRow(t('storageUsageTitle'), usageBox, { full: true }),
       formRow(t('trash'), trashControls, { full: true }),
       trashRetentionRow,
       formRow(t('backupHealth'), backupHealthBox, { full: true }),

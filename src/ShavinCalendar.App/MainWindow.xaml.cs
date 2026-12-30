@@ -64,6 +64,13 @@ public partial class MainWindow : Window
     private const int WindowChromeMaxContent = 16;
 
     private readonly DataFileStore _store = new();
+    // Transactional annual sharding (SHV-07, ADR-016).  The store composes the
+    // single-file writer for the core document and owns the physical shard set;
+    // the page still receives one logical document.
+    private readonly ShardedDocumentStore _shards = new();
+    // Set when a shard is missing, damaged or from a newer schema.  A read-only
+    // set is never written, so a partial load can never be saved over the rest.
+    private string? _storageReadOnlyReason;
     // Emergency journal (SHV-03).  It writes beside the primary document and
     // never through DataFileStore, so a rescue write cannot rotate the .bak or
     // touch the managed backup set.
@@ -1590,6 +1597,9 @@ public partial class MainWindow : Window
                 case "backupHealth":
                     await HandleBackupHealthAsync(requestId);
                     break;
+                case "storageUsage":
+                    await HandleStorageUsageAsync(requestId);
+                    break;
                 case "listBackups":
                     await HandleListBackupsAsync(requestId);
                     break;
@@ -1717,7 +1727,8 @@ public partial class MainWindow : Window
         _deliveredHandshakeId = handshakeId;
         try
         {
-            var load = await _store.LoadAsync();
+            var load = await _shards.LoadAsync();
+            _storageReadOnlyReason = load.ReadOnly ? load.ReadOnlyReason : null;
             string? quarantine = null;
             if (load.PrimaryInvalid)
                 quarantine = await _store.QuarantinePrimaryAsync();
@@ -1729,7 +1740,7 @@ public partial class MainWindow : Window
                 {
                     // Kept in sync with `SCHEMA_VERSION` in Web/js/core/storage.js
                     // by tests-js/bridge-contract.test.js.
-                    schemaVersion = 4,
+                    schemaVersion = 5,
                     preferences = new { uiLocale = "fa" },
                     notes = new Dictionary<string, string>(),
                     events = Array.Empty<object>(),
@@ -1756,6 +1767,19 @@ public partial class MainWindow : Window
                     ? "داده اصلی قابل خواندن نبود؛ نسخه پشتیبان معتبر بارگذاری شد. فایل اصلی دست‌نخورده کنار گذاشته شد."
                     : load.Warning ?? "داده اصلی قابل خواندن نبود.";
                 await SendHostEventAsync(new { type = "warning", message });
+            }
+            if (load.ReadOnly)
+            {
+                // Fail closed: the page may render what was readable, but the
+                // host refuses every save until the set verifies again.
+                AppLog.Warning($"Storage opened read-only. Reason={load.ReadOnlyReason ?? "unknown"}; Issues={load.Issues.Count}");
+                await SendHostEventAsync(new { type = "warning", key = "storageReadOnlyShards" });
+            }
+            else
+            {
+                // Remove staging files and generations no manifest or verified
+                // backup needs.  An untrusted inventory deletes nothing.
+                _shards.RecoverIncomplete(() => _backups.ReferencedShardGenerations());
             }
             AppLog.Info($"Initial data delivered. LoadedFromBackup={load.LoadedFromBackup}; PrimaryInvalid={load.PrimaryInvalid}; Quarantined={quarantine is not null}; Handshake={handshakeId is not null}");
         }
@@ -1804,11 +1828,21 @@ public partial class MainWindow : Window
 
         var reason = BridgeMessageValidator.ReadSaveReason(message.Root);
         var migration = reason == "migration";
-        var result = await _store.SaveAsync(message.Data.Value, migration);
+        if (_storageReadOnlyReason is not null)
+        {
+            // A shard set that did not verify is never overwritten.
+            AppLog.Warning($"Save refused: storage is read-only. Reason={_storageReadOnlyReason}");
+            var readOnlyCode = JsonSerializer.Serialize(_storageReadOnlyReason);
+            await ExecuteScriptAsync($"window.ShavinHost && window.ShavinHost.saveConfirmed(false, {readOnlyCode});");
+            await RespondAsync(requestId, new { ok = false, error = _storageReadOnlyReason });
+            return;
+        }
+
+        var result = await _shards.SaveAsync(message.Data.Value, migration);
         if (result.Ok)
         {
             _lastSaveAt = DateTimeOffset.Now;
-            AppLog.Info($"Data saved. Reason={reason}; Migration={migration}");
+            AppLog.Info($"Data saved. Reason={reason}; Migration={migration}; Layout={result.Layout}; Generation={result.Generation}; WrittenShards={result.WrittenShards}");
         }
         else
         {
@@ -1882,7 +1916,10 @@ public partial class MainWindow : Window
         {
             var result = await _emergency.RecoverAsync(_store);
             if (result.Ok)
+            {
+                _storageReadOnlyReason = null;
                 AppLog.Info($"Emergency journal recovered for the UI. SafetyBackup={(result.SafetyBackup is null ? "none" : "created")}");
+            }
             else
                 AppLog.Warning($"Emergency recovery refused. Reason={result.Error ?? "unknown"}");
             await RespondAsync(requestId, new
@@ -2239,6 +2276,40 @@ public partial class MainWindow : Window
         }
     }
 
+    // Aggregate usage (SHV-07): the core document, the year shards, Trash and
+    // the attachment copies are measured separately, so the settings surface
+    // never reports one 5 MiB ceiling for a sharded set.
+    private async Task HandleStorageUsageAsync(string? requestId)
+    {
+        try
+        {
+            var usage = await Task.Run(() => _shards.Usage());
+            await RespondAsync(requestId, new
+            {
+                ok = true,
+                usage = new
+                {
+                    coreBytes = usage.RootBytes,
+                    shardBytes = usage.ShardBytes,
+                    attachmentBytes = usage.AttachmentBytes,
+                    trashBytes = usage.TrashBytes,
+                    trashRecords = usage.TrashRecords,
+                    totalBytes = usage.TotalBytes,
+                    shardFiles = usage.ShardFiles,
+                    largestFileId = usage.LargestFileId,
+                    largestFileBytes = usage.LargestFileBytes,
+                    maxFileBytes = AppPaths.MaxShardBytes,
+                    maxTotalBytes = AppPaths.StorageTotalMaxBytes
+                }
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("StorageUsage", error);
+            await RespondAsync(requestId, new { ok = false, error = "storage-usage-failed" });
+        }
+    }
+
     private async Task HandleBackupHealthAsync(string? requestId)
     {
         try
@@ -2301,7 +2372,14 @@ public partial class MainWindow : Window
                 error = result.Error,
                 attachments = result.Attachments.Select(item => new { storedId = item.StoredId, state = item.State }).ToArray()
             });
-            if (result.Ok) await PushBackupHealthAsync();
+            if (result.Ok)
+            {
+                // A verified restore is the recovery path of a read-only shard
+                // set; the next save rebuilds the generation from the logical
+                // document it returns.
+                _storageReadOnlyReason = null;
+                await PushBackupHealthAsync();
+            }
         }
         catch (Exception error)
         {
@@ -2318,7 +2396,9 @@ public partial class MainWindow : Window
         state = entry.State,
         reason = entry.Reason,
         verified = entry.IsVerified,
-        managed = entry.Managed
+        managed = entry.Managed,
+        shards = entry.ShardCount,
+        missingShards = entry.MissingShardCount
     };
 
     // ---------- encrypted backup (BACKUP-UI-01) ----------

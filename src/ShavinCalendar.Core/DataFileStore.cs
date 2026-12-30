@@ -199,6 +199,24 @@ public sealed class DataFileStore
         }
     }
 
+    /// <summary>
+    /// Verified pre-migration copy (ADR-014, ADR-016).  The shard store calls it
+    /// before it writes any shard file, so the v4 document is on disk as a
+    /// verified backup before the first v5 commit.
+    /// </summary>
+    public async Task<string?> CreateMigrationBackupAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            return await CreateTimestampedBackupCoreAsync("pre-migration", cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private async Task<string?> CreateTimestampedBackupCoreAsync(string reason, CancellationToken cancellationToken)
     {
         if (!File.Exists(_dataPath)) return null;

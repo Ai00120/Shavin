@@ -265,7 +265,7 @@ test('attachments are additive on events, tasks and inbox items without a change
   assert.deepEqual(document.tasks[0].attachments, []);
   assert.deepEqual(document.inbox[0].attachments, []);
   assert.equal(document.schemaVersion, SCHEMA_VERSION);
-  assert.equal(SCHEMA_VERSION, 4, 'attachments stayed additive inside the current schema contract');
+  assert.equal(SCHEMA_VERSION, 5, 'SHV-07 bumped the document to the sharded contract');
 
   const upgraded = upgradeData({
     schemaVersion: 3,

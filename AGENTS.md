@@ -1538,18 +1538,37 @@ python3 scripts/make_manifest.py --final
   applied, and a WEEKLY week is sorted chronologically, so `BYDAY=FR,MO` means
   Friday then the following Monday, never the order the tokens were written.
   Guarded by `tests-js/recurrence.test.js` and `tests-js/browser/integration.mjs`.
-- Storage growth is a decided contract, not a runtime change yet (SHV-06,
-  ADR-016): the 5 MiB single document is the shipped ceiling and is reached at
+- Storage growth is implemented as transactional annual sharding (SHV-06 decided
+  it, SHV-07 built it; ADR-016): the 5 MiB single document was reached at
   roughly 5,000 events (~980 canonical bytes each) or ~17,000 trade plans
-  (~300 bytes each), so `events` and `trades` will be sharded by Jalali year
+  (~300 bytes each), so `events` and `trades` are stored in Jalali-year shards
   (`shards/g<NNNNNN>/<collection>-<JYYYY>.json`, key = `isoToJalali` of the
   record's own `start.date`/`date`, master and its nested overrides together)
-  with the manifest in the core document, immutable generation folders, the
-  core document as the single commit point, set-based backups, a 20 MiB
-  aggregate budget tied to the existing bridge envelope, and `schemaVersion: 5`
-  so a v4 build opens a sharded document read-only instead of empty. The 5 MiB
-  per-file cap is never raised silently. No shard code exists yet:
-  `schemaVersion` stays 4 and `DataFileStore` is still the single-file writer.
-  Contract in `docs/STORAGE_GROWTH_FA.md`, decision in ADR-016, guarded by
-  `tests-js/storage-growth-adr.test.js`. SHV-07 implements it; Windows runtime
-  evidence is NOT RUN.
+  with the manifest (`shards`, format `shavin-shards`, version 1) in the core
+  document, immutable generation folders, and the core document as the single
+  commit point. `ShardedDocumentStore` in Core is the one writer: it stages a
+  new generation, writes only the partitions whose records changed, hashes each
+  shard, and replaces the core file last; a crash before that replace leaves
+  only unreferenced files, and `RecoverIncomplete`/`CollectGenerations` delete
+  them. `LoadAsync` merges every shard into one logical document and strips the
+  manifest before the page sees it; a missing/damaged/duplicate shard makes the
+  set read-only (`shard-missing`, `shard-damaged`, `shard-duplicate-id`, …)
+  instead of silently loading part of it. `schemaVersion` is 5 so a v4 build
+  opens a sharded document read-only instead of empty; the page's `upgradeData`
+  chains v4→v5 with `migrateV4ToV5`, a version bump only (no ledger entry, fixed
+  point). The 5 MiB per-file cap is unchanged (`MaxShardBytes = MaxDataBytes`,
+  `SHARD_MAX_BYTES`), the aggregate budget is 20 MiB
+  (`AppPaths.StorageTotalMaxBytes`, `TOTAL_STORAGE_MAX_BYTES`) and is reported
+  as separate core/shard/Trash/attachment buckets by the `storageUsage` bridge
+  action (`js/core/storage-health.js` `storageUsageRows`/`formatBytes`). The save
+  path is bounded by that aggregate budget (`MAX_LOGICAL_DOCUMENT_BYTES` checked
+  by `assertSavableDocument`) while `serializeData` keeps the 5 MiB single-file
+  cap for export and legacy local storage, and the compact popup/full meter
+  keeps that per-file reading while Settings shows the aggregate buckets.
+  `BackupService` copies and re-hashes every referenced shard into the backup
+  set and restores the whole set or nothing. Attachment files and ids do not
+  move. Contract in `docs/STORAGE_GROWTH_FA.md`, decision in ADR-016, guarded by
+  `tests-js/storage-growth-adr.test.js`, `tests-js/storage-sharding.test.js` and
+  the Core `ShardLayoutTests`/`ShardedDocumentStoreTests`/`ShardedBackupTests`.
+  Real Windows/WPF/WebView2 sharding, disk-full and interrupted-migration
+  evidence is still NOT RUN.

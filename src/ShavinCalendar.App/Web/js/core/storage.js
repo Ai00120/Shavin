@@ -54,8 +54,28 @@ import {
 // `migrateV3ToV4`, which is pure, transactional (it only ever returns a new
 // candidate document) and idempotent; the native host writes it with a verified
 // `pre-migration` backup.
-export const SCHEMA_VERSION = 4;
+// v5 (SHV-07, ADR-016) does not change the document shape: the host stores the
+// `events` and `trades` arrays in Jalali-year shards and the core document keeps
+// a `shards` manifest.  The version bump exists so a v4 build opens a sharded
+// document read-only instead of loading an empty calendar.  The UI still sees
+// one logical document with inline arrays.
+export const SCHEMA_VERSION = 5;
 export const APP_VERSION = '4.0.0-preview.1';
+
+// The host caps one core file and one shard file at 5 MiB and the whole set at
+// 20 MiB (AppPaths.MaxDataBytes / MaxJsonImportBytes, mirrored by
+// ShardLayout.MaxShardBytes / TotalMaxBytes).  These are per-file and aggregate
+// bounds, not one 5 MiB ceiling for every record the user owns.
+export const SHARD_MAX_BYTES = 5 * 1024 * 1024;
+export const TOTAL_STORAGE_MAX_BYTES = 20 * 1024 * 1024;
+// The logical document the bridge carries is bounded by the aggregate budget,
+// not by the 5 MiB single-file cap: the host writes the core document and every
+// year shard as separate files, each inside its own 5 MiB bound.
+export const MAX_LOGICAL_DOCUMENT_BYTES = TOTAL_STORAGE_MAX_BYTES;
+export const SHARDS_FOLDER = 'shards';
+export const SHARD_MANIFEST_FORMAT = 'shavin-shards';
+export const SHARD_MANIFEST_VERSION = 1;
+const SHARD_PATH_PATTERN = /^shards\/g\d{6}\/(events|trades)-\d{4}\.json$/;
 
 // The document keys this build understands.  Anything else at the top level is
 // carried through the migration verbatim and reported in the ledger, because a
@@ -132,6 +152,7 @@ export const DOCK_SNAP_DISTANCE_DEFAULT_PX = 24;
 
 const LIMIT_MESSAGE = Object.freeze({
   canonical: `Calendar data exceeds the ${MAX_CANONICAL_BYTES / MIB} MB safety limit`,
+  logical: `Calendar data exceeds the ${MAX_LOGICAL_DOCUMENT_BYTES / MIB} MB storage budget`,
   rawImport: `Import file exceeds the ${MAX_JSON_IMPORT_BYTES / MIB} MB legacy input limit`,
   export: `Export exceeds the ${MAX_EXPORT_BYTES / MIB} MB export limit`
 });
@@ -151,6 +172,18 @@ function assertWithinRawImportLimit(text) {
 
 function assertWithinCanonicalLimit(data) {
   if (measureDocumentBytes(data) > MAX_CANONICAL_BYTES) throw new Error(LIMIT_MESSAGE.canonical);
+}
+
+/**
+ * The save-path check (SHV-07).  `serializeData` keeps the 5 MiB single-file
+ * cap because it produces one file (export, legacy local storage), while a save
+ * carries the logical document that the host splits into year shards, so its
+ * bound is the aggregate storage budget.  Validation is the same either way.
+ */
+export function assertSavableDocument(data) {
+  const validation = validateData(data);
+  if (!validation.ok) throw new Error(`Refusing to save invalid data: ${validation.errors.join(', ')}`);
+  if (measureDocumentBytes(data) > MAX_LOGICAL_DOCUMENT_BYTES) throw new Error(LIMIT_MESSAGE.logical);
 }
 
 export function defaultPreferences(overrides = {}) {
@@ -556,6 +589,9 @@ export function migrateV2ToV3(input, context = {}) {
  */
 export function upgradeData(input, context = {}) {
   if (!isObject(input)) throw new TypeError('Calendar data must be a JSON object');
+  // The host merges the shard set before it sends the payload, so a `shards`
+  // key here is stray; it is host metadata, never a document section.
+  if (Object.prototype.hasOwnProperty.call(input, 'shards')) input = stripShardManifest(input);
   const version = detectSchemaVersion(input);
   if (version > SCHEMA_VERSION) return normalizeFutureSchema(input, version, context);
   // One report is shared by the normaliser and the step: a field name that the
@@ -565,7 +601,47 @@ export function upgradeData(input, context = {}) {
   const base = version >= 3
     ? normalizeV3(input, { ...context, report })
     : migrateV2ToV3(input, context);
-  return migrateV3ToV4(base, { ...context, report });
+  return migrateV4ToV5(migrateV3ToV4(base, { ...context, report }));
+}
+
+/**
+ * v4 -> v5 (SHV-07, ADR-016).  The document shape does not change: `events`
+ * and `trades` stay inline arrays in the logical document and the host owns the
+ * physical shard set.  The step is a version bump only, so it adds no ledger
+ * entry (nothing in the document moved) and a second run changes no byte.
+ */
+export function migrateV4ToV5(input) {
+  if (!isObject(input)) throw new TypeError('Calendar data must be a JSON object');
+  if (detectSchemaVersion(input) > SCHEMA_VERSION) return input;
+  const data = { ...input, schemaVersion: SCHEMA_VERSION };
+  if (!Array.isArray(data.events)) data.events = [];
+  if (!Array.isArray(data.trades)) data.trades = [];
+  return data;
+}
+
+/**
+ * A sharded document is the host's core document: a `shards` manifest that
+ * points every event/trade record at one year shard.  The page never receives
+ * one (the host merges the set before the bridge), but the shape is recognised
+ * so a stray payload is stripped instead of being written back as data.
+ */
+export function isShardedDocument(data) {
+  if (!isObject(data)) return false;
+  const manifest = data.shards;
+  if (!isObject(manifest)) return false;
+  if (manifest.format !== SHARD_MANIFEST_FORMAT || manifest.version !== SHARD_MANIFEST_VERSION) return false;
+  if (!Array.isArray(manifest.files)) return false;
+  return manifest.files.every((file) => isObject(file) &&
+    (file.collection === 'events' || file.collection === 'trades') &&
+    Number.isInteger(file.year) && file.year >= 1 && file.year <= 9999 &&
+    typeof file.path === 'string' && SHARD_PATH_PATTERN.test(file.path));
+}
+
+/** A logical copy of a core document: the host-owned `shards` key is removed. */
+export function stripShardManifest(data) {
+  if (!isObject(data) || !Object.prototype.hasOwnProperty.call(data, 'shards')) return data;
+  const { shards, ...rest } = data;
+  return rest;
 }
 
 /**
@@ -579,7 +655,7 @@ export function migrateV3ToV4(input, context = {}) {
   const now = context.now || new Date().toISOString();
   const report = context.report || createMigrationReport();
   const data = normalizeV3(input, { ...context, report });
-  data.schemaVersion = SCHEMA_VERSION;
+  data.schemaVersion = 4;
 
   const ledger = normalizeMigrationLedger(data.meta?.schemaMigrations);
   // A document that arrived through the v2 migration keeps that history in the

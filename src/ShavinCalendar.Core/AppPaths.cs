@@ -38,6 +38,26 @@ public static class AppPaths
     /// </summary>
     public const long MaxEmergencyBytes = MaxJsonImportBytes;
 
+    /// <summary>
+    /// Per-shard cap (SHV-07, ADR-016).  The 5 MiB per-file cap is not raised:
+    /// every shard file is bounded by the same limit as the core document.
+    /// Mirrored by <c>SHARD_MAX_BYTES</c> in Web/js/core/storage.js.
+    /// </summary>
+    public const long MaxShardBytes = MaxDataBytes;
+
+    /// <summary>
+    /// Aggregate budget for the core document plus every referenced shard
+    /// (SHV-07, ADR-016).  It is derived from the import bound because the
+    /// <c>save</c> bridge envelope still carries one logical document.
+    /// Mirrored by <c>STORAGE_TOTAL_MAX_BYTES</c>.
+    /// </summary>
+    public const long StorageTotalMaxBytes = MaxJsonImportBytes;
+
+    /// <summary>Folder that holds every generation of shard files.</summary>
+    public const string ShardsFolderName = "shards";
+
+    public static string ShardsFolder => Path.Combine(RootPath, ShardsFolderName);
+
     public static string RootPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductFolderName);
 

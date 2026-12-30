@@ -79,13 +79,13 @@ public sealed class SchemaMigrationTests : IDisposable
     private static string Sha256(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     [Fact]
-    public void The_current_contract_is_version_four_and_a_newer_document_is_still_accepted()
+    public void The_current_contract_is_version_five_and_a_newer_document_is_still_accepted()
     {
-        Assert.Equal(4, DataShapeValidator.CurrentSchemaVersion);
+        Assert.Equal(5, DataShapeValidator.CurrentSchemaVersion);
         // A newer document must reach the UI so it can open read-only; the host
         // must not reject (or downgrade) it.
-        var newer = DataShapeValidator.Parse("""{"schemaVersion":5,"notes":{},"events":[],"tasks":[]}""");
-        Assert.Equal(5, newer.GetProperty("schemaVersion").GetInt32());
+        var newer = DataShapeValidator.Parse("""{"schemaVersion":6,"notes":{},"events":[],"tasks":[]}""");
+        Assert.Equal(6, newer.GetProperty("schemaVersion").GetInt32());
     }
 
     [Fact]

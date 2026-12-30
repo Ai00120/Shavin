@@ -76,13 +76,15 @@ idempotency، شکست/قطع) و تست‌های Core (backup تأییدشده�
 شکست) اجرا شده‌اند؛ سناریوی end-to-end باید طبق
 `WINDOWS_VALIDATION_CHECKLIST_FA.md` تأیید شود.
 
-## مهاجرت آینده v4 → v5 (sharding سالانه — ADR-016، هنوز اجرا نمی‌شود)
+## مهاجرت v4 → v5 (sharding سالانه — ADR-016، پیاده‌شده در SHV-07)
 
-`schemaVersion` در این ساخت همان **۴** است و هیچ مهاجرتی اجرا نمی‌شود. قرارداد
-مهاجرت بعدی از الان بسته شده است تا SHV-07 آن را بدون تصمیم تازه پیاده کند:
+`schemaVersion` در این ساخت برابر **۵** است و مهاجرت v4 → v5 در
+`ShardedDocumentStore` و `migrateV4ToV5` اجرا می‌شود. قرارداد:
 
-1. سند v4 معتبر خوانده می‌شود؛ یک candidate تازه با `schemaVersion: 5` و ورودی دفتر
-   `{ key: "v4-to-v5", from: 4, to: 5, backup: "pending" }` ساخته می‌شود.
+1. سند v4 معتبر خوانده می‌شود؛ یک candidate تازه با `schemaVersion: 5` ساخته
+   می‌شود. این گام **هیچ ورودی دفتری** به `meta.schemaMigrations` اضافه نمی‌کند،
+   چون شکل سند عوض نمی‌شود و فقط چیدمان فیزیکی تغییر می‌کند؛ ورودی `v3-to-v4`
+   دست‌نخورده می‌ماند.
 2. `events` و `trades` بر اساس سال جلالی تاریخ خود رکورد (`isoToJalali`) به
    `shards/g000001/<collection>-<JYYYY>.json` تقسیم می‌شوند؛ master و overrideهایش
    با تاریخ master. بقیه‌ی بخش‌ها در سند اصلی می‌مانند.

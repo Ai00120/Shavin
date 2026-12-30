@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MAX_CANONICAL_BYTES, EMERGENCY_MAX_BYTES, MAX_JSON_IMPORT_BYTES, SCHEMA_VERSION,
+  MAX_CANONICAL_BYTES, MAX_LOGICAL_DOCUMENT_BYTES, EMERGENCY_MAX_BYTES, MAX_JSON_IMPORT_BYTES, SCHEMA_VERSION,
   createDefaultData, measureDocumentBytes
 } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
 import {
@@ -263,9 +263,11 @@ test('a host response with ok:false is a failure, not a saved document', async (
   }
 });
 
-test('a serialization failure (over-cap document) enters the same failure state', async () => {
+test('a document over the aggregate storage budget enters the same failure state', async () => {
   const app = controllerApp();
-  app.data.notes['1404/01/01'] = 'ی'.repeat(Math.floor(MAX_CANONICAL_BYTES / 2) + 4096);
+  // SHV-07: the save path is bounded by the aggregate budget, not the 5 MiB
+  // single-file cap, so the failure needs a document past that budget.
+  app.data.notes['1404/01/01'] = 'ی'.repeat(Math.floor(MAX_LOGICAL_DOCUMENT_BYTES / 2) + 4096);
   const result = app.persist();
   assert.equal(result.ok, false);
   assert.equal(app._dirty, true);

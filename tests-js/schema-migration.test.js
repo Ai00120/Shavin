@@ -47,7 +47,7 @@ function stripVolatile(document) {
 }
 
 test('the contract is schema v4 and it lists every document key it understands', () => {
-  assert.equal(SCHEMA_VERSION, 4, 'ADR-014 is the only reason this number moved');
+  assert.equal(SCHEMA_VERSION, 5, 'SHV-07 sharded storage is the only reason this number moved past v4');
   for (const key of ['events', 'tasks', 'notes', 'inbox', 'trades', 'focus', 'meta']) {
     assert.ok(DOCUMENT_KEYS.includes(key), `${key} is part of the v4 contract`);
   }
@@ -108,7 +108,7 @@ test('the minimal v3 document gains the explicit v4 sections', () => {
 test('the ADR and the schema documents declare the same next version (AC-1)', () => {
   const architecture = readText(path.join(ROOT, 'docs/ARCHITECTURE_FA.md'));
   assert.match(architecture, /### ADR-014/, 'the version needs a recorded decision');
-  assert.match(architecture, /schemaVersion: 4/);
+  assert.match(architecture, /schemaVersion: 5/);
   const schemaDoc = readText(path.join(ROOT, 'docs/DATA_SCHEMA_FA.md'));
   assert.match(schemaDoc, /"schemaVersion": 4/);
   assert.match(schemaDoc, /schemaMigrations/, 'the ledger is documented, not invented at runtime');
@@ -133,7 +133,7 @@ test('the host verifies an independent pre-migration backup before it replaces t
   // validator normalizes it and the host logs only that code (P8-04 / SEC-02).
   assert.match(window, /BridgeMessageValidator\.ReadSaveReason\(message\.Root\)/);
   assert.match(window, /var migration = reason == "migration";/);
-  assert.match(window, /_store\.SaveAsync\(message\.Data\.Value, migration\)/);
+  assert.match(window, /_shards\.SaveAsync\(message\.Data\.Value, migration\)/);
 });
 
 test('unknown top-level keys are carried verbatim and only their names are reported (AC-3)', () => {
