@@ -11,6 +11,10 @@ if [ -x /workspace/dotnet/dotnet ]; then
 fi
 mkdir -p docs/evidence
 
+echo "== product version check =="
+node scripts/generate-version.mjs --check
+VERSIONCHECK=$?
+
 echo "== JavaScript unit tests =="
 node --test tests-js/*.test.js | tee docs/evidence/js-tests.log
 JS=${PIPESTATUS[0]}
@@ -197,7 +201,7 @@ with open(os.path.join('docs', 'evidence', 'suites.json'), 'w', encoding='utf-8'
     handle.write('\n')
 print(json.dumps({key: value['status'] for key, value in report['suites'].items()}))
 PY
-if [ "$JS" -ne 0 ] || [ "$DOTNET" -ne 0 ] || [ "$BROWSER" -ne 0 ] || [ "$EDIT" -ne 0 ] || [ "$HOST" -ne 0 ] || [ "$HANDSHAKE" -ne 0 ] || [ "$SHUTDOWN" -ne 0 ] || [ "$PREFERENCES" -ne 0 ] || [ "$DOCK" -ne 0 ] || [ "$DOCKIDLE" -ne 0 ] || [ "$APPEARANCE" -ne 0 ] || [ "$SETTINGSPREVIEW" -ne 0 ] || [ "$PROFILES" -ne 0 ] || [ "$HOVER" -ne 0 ] || [ "$DISMISS" -ne 0 ] || [ "$DRAG" -ne 0 ] || [ "$TOOLTIP" -ne 0 ] || [ "$PANELDRAG" -ne 0 ] || [ "$WINDOWDRAG" -ne 0 ] || [ "$WINDOWSTATE" -ne 0 ] || [ "$MOTION" -ne 0 ] || [ "$HIGHCONTRAST" -ne 0 ] || [ "$QUICKMENU" -ne 0 ] || [ "$NOWNEXT" -ne 0 ] || [ "$DAYTIMELINE" -ne 0 ] || [ "$CAPACITY" -ne 0 ] || [ "$COMPANION" -ne 0 ] || [ "$TRADING" -ne 0 ] || [ "$INBOX" -ne 0 ] || [ "$INBOXCONVERT" -ne 0 ] || [ "$CAPTURE" -ne 0 ] || [ "$REVIEW" -ne 0 ] || [ "$ACTIVITY" -ne 0 ] || [ "$TASK" -ne 0 ] || [ "$TASKGRAPH" -ne 0 ] || [ "$ATTACH" -ne 0 ] || [ "$REMINDERS" -ne 0 ] || [ "$REMINDERSCHEDULER" -ne 0 ] || [ "$HOLIDAYS" -ne 0 ] || [ "$FOCUS" -ne 0 ] || [ "$ACCESSIBILITY" -ne 0 ] || [ "$DAYREVIEW" -ne 0 ] || [ "$TRADES" -ne 0 ] || [ "$TRADEOUTCOME" -ne 0 ] || [ "$RULES" -ne 0 ] || [ "$TRADEREPORT" -ne 0 ] || [ "$TRADEINTERCHANGE" -ne 0 ] || [ "$SEARCH" -ne 0 ] || [ "$REPORTS" -ne 0 ] || [ "$ICS" -ne 0 ] || [ "$BACKUPHEALTH" -ne 0 ] || [ "$BACKUPENC" -ne 0 ] || [ "$STORAGESAFETY" -ne 0 ] || [ "$TRASH" -ne 0 ] || [ "$PERFPROFILE" -ne 0 ] || [ "$VISUALREDESIGN" -ne 0 ]; then
+if [ "$JS" -ne 0 ] || [ "$DOTNET" -ne 0 ] || [ "$VERSIONCHECK" -ne 0 ] || [ "$BROWSER" -ne 0 ] || [ "$EDIT" -ne 0 ] || [ "$HOST" -ne 0 ] || [ "$HANDSHAKE" -ne 0 ] || [ "$SHUTDOWN" -ne 0 ] || [ "$PREFERENCES" -ne 0 ] || [ "$DOCK" -ne 0 ] || [ "$DOCKIDLE" -ne 0 ] || [ "$APPEARANCE" -ne 0 ] || [ "$SETTINGSPREVIEW" -ne 0 ] || [ "$PROFILES" -ne 0 ] || [ "$HOVER" -ne 0 ] || [ "$DISMISS" -ne 0 ] || [ "$DRAG" -ne 0 ] || [ "$TOOLTIP" -ne 0 ] || [ "$PANELDRAG" -ne 0 ] || [ "$WINDOWDRAG" -ne 0 ] || [ "$WINDOWSTATE" -ne 0 ] || [ "$MOTION" -ne 0 ] || [ "$HIGHCONTRAST" -ne 0 ] || [ "$QUICKMENU" -ne 0 ] || [ "$NOWNEXT" -ne 0 ] || [ "$DAYTIMELINE" -ne 0 ] || [ "$CAPACITY" -ne 0 ] || [ "$COMPANION" -ne 0 ] || [ "$TRADING" -ne 0 ] || [ "$INBOX" -ne 0 ] || [ "$INBOXCONVERT" -ne 0 ] || [ "$CAPTURE" -ne 0 ] || [ "$REVIEW" -ne 0 ] || [ "$ACTIVITY" -ne 0 ] || [ "$TASK" -ne 0 ] || [ "$TASKGRAPH" -ne 0 ] || [ "$ATTACH" -ne 0 ] || [ "$REMINDERS" -ne 0 ] || [ "$REMINDERSCHEDULER" -ne 0 ] || [ "$HOLIDAYS" -ne 0 ] || [ "$FOCUS" -ne 0 ] || [ "$ACCESSIBILITY" -ne 0 ] || [ "$DAYREVIEW" -ne 0 ] || [ "$TRADES" -ne 0 ] || [ "$TRADEOUTCOME" -ne 0 ] || [ "$RULES" -ne 0 ] || [ "$TRADEREPORT" -ne 0 ] || [ "$TRADEINTERCHANGE" -ne 0 ] || [ "$SEARCH" -ne 0 ] || [ "$REPORTS" -ne 0 ] || [ "$ICS" -ne 0 ] || [ "$BACKUPHEALTH" -ne 0 ] || [ "$BACKUPENC" -ne 0 ] || [ "$STORAGESAFETY" -ne 0 ] || [ "$TRASH" -ne 0 ] || [ "$PERFPROFILE" -ne 0 ] || [ "$VISUALREDESIGN" -ne 0 ]; then
   echo "One or more automated suites failed."
   exit 1
 fi

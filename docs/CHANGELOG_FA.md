@@ -123,6 +123,17 @@
 
 ### اصلاح
 
+- نسخه محصول یک منبع دارد (SHV-12): `VERSION.txt` تنها مقدار authoritative است و
+  `scripts/generate-version.mjs` آن را در `version.generated.js` (که
+  `APP_VERSION` را به runtime و سند/خروجی می‌دهد)، fallback استاتیک
+  `index.html`، `Directory.Build.props` (اسمبلی WPF/Core)، `installer/version.nsh`
+  (نصب‌کننده NSIS)، `package.json`/`package-lock.json`، `docs/SBOM.json` و
+  `docs/RELEASE_MANIFEST.json` می‌نویسد. مقدار کهنه‌ی `4.0.0-preview.1` در
+  runtime دیگر نسخه درست HTML را بازنویسی نمی‌کند. `npm run version:sync` و
+  `npm run version:check` جریان توسعه‌اند و `scripts/product_version.py` همان
+  مقدار را برای اسکریپت‌های بسته‌بندی می‌خواند؛
+  `tests-js/version-contract.test.js` هر انحراف را fail می‌کند. `schemaVersion`
+  همچنان ۵ و مستقل از نسخه محصول است؛ بدون مهاجرت یا تغییر شکل سند.
 - حلقه‌ی روز انتخاب‌شده در نمای هفته/روز دیگر بریده نمی‌شود (SHV-10): حلقه با
   `outline-offset` مثبت رسم می‌شد و سرصفحه‌ی ستون روی لبه‌ی `.calendar-stage`
   می‌نشیند؛ آن ظرف `overflow` را می‌برد و در ارتفاع کم اسکرول می‌شود، پس لبه‌ی

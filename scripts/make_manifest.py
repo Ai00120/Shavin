@@ -8,8 +8,10 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from product_version import product_version
+
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "4.0.0-preview.1"
+VERSION = product_version()
 STATUS = "developer-preview-unsigned"
 SETUP = ROOT / "artifacts" / "installer" / f"ShavinCalendar-{VERSION}-Setup.exe"
 PORTABLE = ROOT / "artifacts" / "ShavinCalendar-Portable-win-x64.zip"
@@ -54,7 +56,7 @@ manifest = {
     "product": "Shavin Calendar",
     "version": VERSION,
     "status": STATUS,
-    "releaseLabel": "4.0.0-preview.1",
+    "releaseLabel": VERSION,
     "signed": False,
     "builtAtUtc": datetime.now(timezone.utc).isoformat(),
     "buildHost": {

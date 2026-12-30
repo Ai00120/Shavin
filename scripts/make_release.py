@@ -4,8 +4,10 @@ import shutil
 import zipfile
 from pathlib import Path
 
+from product_version import product_version
+
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "4.12.0-preview.1"
+VERSION = product_version()
 NAME = f"ShavinCalendar-{VERSION}"
 DIST = ROOT / "dist"
 STAGE = DIST / NAME

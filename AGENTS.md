@@ -105,6 +105,18 @@ python3 scripts/make_manifest.py --final
 - Linux build host: WPF/WebView2/installer execution is Windows-only; never claim
   Windows runtime validation without screenshots/logs from real Windows.
 - Version is developer preview; no Authenticode signing certificate.
+- `VERSION.txt` is the only product-version authority (SHV-12):
+  `npm run version:sync` derives `Web/js/core/version.generated.js` (re-exported
+  as `APP_VERSION` by `storage.js` and used for the document, exports, profiles
+  and the full-surface brand fallback in `index.html`), `Directory.Build.props`
+  (WPF/Core `Version`/`AssemblyVersion`/`FileVersion`/`InformationalVersion`),
+  `installer/version.nsh` (`APP_VERSION`/`APP_FILE_VERSION`, consumed by
+  `ShavinCalendar.nsi`), `package.json`/`package-lock.json`, `docs/SBOM.json`
+  and `docs/RELEASE_MANIFEST.json`; `scripts/product_version.py` is the reader
+  for the packaging scripts and the Windows harness. `npm run version:check`
+  and `tests-js/version-contract.test.js` fail on any drift, `build-windows.sh`
+  syncs first, and `test-all.sh` validates. Keep `SCHEMA_VERSION` independent:
+  a product version bump is not a data migration.
 - Preserve `docs/history/` and `handoff/` verbatim.
 - Data lives in `%LOCALAPPDATA%\ShavinCalendar`; max data 5 MB; atomic writes
   with `.bak` rotation and corrupt-primary quarantine.

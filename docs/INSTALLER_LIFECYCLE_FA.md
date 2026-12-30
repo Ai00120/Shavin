@@ -1,7 +1,7 @@
-# چرخه نصب، ارتقا، Repair و Rollback — Shavin Calendar 4.0
+# چرخه نصب، ارتقا، Repair و Rollback — Shavin Calendar 4.12
 
 شناسه کار: **P8-07 / REL-01** (ریسک R-17)
-نسخه: `4.0.0-preview.1` — پیش‌نمایش بدون امضای دیجیتال (ADR-012)
+نسخه: `4.12.0-preview.1` — پیش‌نمایش بدون امضای دیجیتال (ADR-012)
 سورس: `installer/ShavinCalendar.nsi` (NSIS 3.x، per-user، بدون elevation)
 تست خودکار: `tests-js/installer-contract.test.js`
 هارنس ویندوز: `installer/tests/Invoke-InstallerScenarios.ps1`
@@ -121,7 +121,7 @@
 | مسیر | چه کاری می‌کند | چه چیزی را عوض نمی‌کند |
 |---|---|---|
 | `Uninstall.exe /repair` (دکمه Modify/Repair در Apps & features، از طریق `ModifyPath`) | بازسازی state نصب: Start Menu، Uninstall entry، `install.log`، `ModifyPath`/`NoRepair` | فایل‌های نصب‌شده و داده کاربر |
-| `ShavinCalendar-4.0.0-preview.1-Setup.exe /repair` | تراکنش کامل (staging + swap + rollback) برای بازگرداندن فایل‌های گم‌شده یا خراب | داده کاربر |
+| `ShavinCalendar-4.12.0-preview.1-Setup.exe /repair` | تراکنش کامل (staging + swap + rollback) برای بازگرداندن فایل‌های گم‌شده یا خراب | داده کاربر |
 
 اگر `Uninstall.exe` وجود نداشته باشد، فقط `Setup.exe /repair` می‌تواند نصب را کامل کند؛ پیام خطای repair همین را می‌گوید.
 
@@ -150,16 +150,16 @@
 
 ```powershell
 # نصب/ارتقای بی‌صدا در مسیر دلخواه (فارسی هم مجاز است)
-.\ShavinCalendar-4.0.0-preview.1-Setup.exe /S /D=C:\Apps\تقویم شاوین
+.\ShavinCalendar-4.12.0-preview.1-Setup.exe /S /D=C:\Apps\تقویم شاوین
 
 # repair کامل بی‌صدا
-.\ShavinCalendar-4.0.0-preview.1-Setup.exe /S /repair /D=C:\Apps\تقویم شاوین
+.\ShavinCalendar-4.12.0-preview.1-Setup.exe /S /repair /D=C:\Apps\تقویم شاوین
 
 # حذف بی‌صدا با حفظ داده
 & "$env:LOCALAPPDATA\Programs\ShavinCalendar\Uninstall.exe" /S
 
 # لاگ کامل NSIS در مسیر انتخابی
-.\ShavinCalendar-4.0.0-preview.1-Setup.exe /S /LOG="%TEMP%\shavin-install.log"
+.\ShavinCalendar-4.12.0-preview.1-Setup.exe /S /LOG="%TEMP%\shavin-install.log"
 ```
 
 - `/D=` باید **آخرین** پارامتر و **بدون** کوتیشن باشد (قاعده NSIS).
@@ -190,7 +190,7 @@ node --test tests-js/installer-contract.test.js
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-InstallerScenarios.ps1 `
-  -SetupPath artifacts\installer\ShavinCalendar-4.0.0-preview.1-Setup.exe `
+  -SetupPath artifacts\installer\ShavinCalendar-4.12.0-preview.1-Setup.exe `
   -PreviousSetupPath <setup نسخه قبلی> `
   -EvidencePath $env:TEMP\shavin-installer-evidence.json
 ```

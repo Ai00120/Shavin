@@ -270,12 +270,15 @@ test('the install directory is validated before anything is removed', () => {
 });
 
 test('the installer version matches the product version', () => {
-  const nsiVersion = source.match(/^!define APP_VERSION "(.+)"$/m)[1];
+  const include = readFileSync(path.join(ROOT, 'installer', 'version.nsh'), 'utf8');
+  const nsiVersion = include.match(/^!define APP_VERSION "(.+)"$/m)[1];
   const versionTxt = readFileSync(path.join(ROOT, 'VERSION.txt'), 'utf8');
   const packageJson = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(nsiVersion, packageJson.version);
   assert.match(versionTxt, new RegExp(`^Version: ${nsiVersion}$`, 'm'));
-  assert.match(source, new RegExp(`OutFile .*ShavinCalendar-${nsiVersion}-Setup\\.exe|SETUP_OUTFILE`));
+  assert.ok(source.includes('!include "version.nsh"'), 'the script consumes the generated version include');
+  assert.doesNotMatch(source, /^!define APP_VERSION /m, 'the script keeps no hand-maintained version literal');
+  assert.match(source, /OutFile .*ShavinCalendar-\$\{APP_VERSION\}-Setup\.exe|SETUP_OUTFILE/);
 });
 
 test('the lifecycle documentation matches the script', () => {
@@ -307,15 +310,14 @@ test(
       assert.equal(result.status, 0, `makensis failed:\n${log}`);
       assert.doesNotMatch(log, /\d+ warnings?:/, `makensis reported warnings:\n${log}`);
       assert.ok(existsSync(outfile), 'the installer was produced');
-      // The default artifact name must track the product version, rather than a
-      // stale version literal that breaks every future release bump.
-      const packageVersion = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+      // The default artifact name tracks the generated product version instead
+      // of a version literal that breaks every future release bump.
       const defaultOutput = source.match(/^ *!define SETUP_OUTFILE "([^"]+)"$/m);
       assert.ok(defaultOutput, 'the installer must declare a default SETUP_OUTFILE');
-      assert.equal(
-        path.basename(defaultOutput[1]),
-        `ShavinCalendar-${packageVersion}-Setup.exe`,
-        'the default output name must match package.json',
+      assert.match(
+        defaultOutput[1],
+        /ShavinCalendar-\$\{APP_VERSION\}-Setup\.exe$/,
+        'the default output name must be derived from ${APP_VERSION}',
       );
     } finally {
       rmSync(work, { recursive: true, force: true });
