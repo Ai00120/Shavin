@@ -447,6 +447,39 @@ python3 scripts/make_manifest.py --final
   updated `tests-js/inbox-convert.test.js`/`tests-js/overlay-fit.test.js` and
   the Core `DataFileStoreTests` round trip; docs live in `docs/SOFT_DELETE.md`.
   Windows runtime behaviour is NOT RUN.
+- Trash management (SHV-05) is a derived view, not a store: `js/core/trash.js` is
+  pure and owns `buildTrashModel`, `planTrashRestore`, `planTrashPurge`,
+  `planTrashRetention`, `attachmentReferences`/`referenceIntegrity`,
+  `TRASH_RETENTION_DAYS` (30) and the kind label keys. The view is the
+  `#trashSection` at the top of the History page (not a new tab, not a Settings
+  page), and Settings shows the same count/bytes beside the storage meter with
+  the retention switch. `schemaVersion` stays 4 and no migration runs; the only
+  new key is the additive `preferences.trashRetentionEnabled` (default `true`,
+  normalised per key). A restore drops only the deletion marker and keeps the
+  stored id, the recurrence rule with `overrides`/`exdates`/`rdates`, task
+  `dependsOn`/`waitingReason`/`dueHistory`, trade `links`/`postTrade`, the Inbox
+  `convertedTo` trace (a converted capture returns as `converted`, never a second
+  draft) and every attachment reference; `restoreInboxItem` in `inbox.js` is the
+  Inbox path. A purge removes only a trashed record, and it frees a stored file
+  only when every reference in the document is gone: `attachmentReferences`
+  counts active and trashed references per `att_` id, an unknown top-level key,
+  a damaged section/record or an unresolvable attachment id makes the scan
+  incomplete and then **no file is deleted** (the file is reported as an orphan
+  candidate). The document is written first and only a successful save asks the
+  host for `purgeAttachments`; the host re-reads the persisted document, scans
+  every string for the id and keeps anything still referenced (all of it when the
+  document cannot be read), and `AttachmentStore.PurgeUnreferenced` validates the
+  id, skips a staging `*.tmp` and reports a refused delete instead of dropping
+  it. One item needs one confirmation, emptying the Trash needs two, and
+  cancelling either writes nothing. The 30-day cleanup runs once at startup
+  (`runTrashRetention`), is idempotent, takes `now` as a parameter so tests move
+  the clock, writes through the normal validated save and logs counts only.
+  Export/import and backups keep deleted records by default (there is no
+  "exclude Trash" switch). Guarded by `tests-js/trash.test.js`,
+  `tests-js/browser/trash.mjs`, the Core `AttachmentPurgeTests` and
+  `tests-js/bridge-contract.test.js`; docs live in `docs/TRASH.md` and
+  `docs/TRASH_FA.md`. Real Windows file deletion, a read-only data folder and a
+  restart mid-cleanup are still NOT RUN.
 
 - Damaged settings never block startup: `normalizePreferences` in `storage.js`
   validates and defaults every preference key on its own, unknown keys are kept,

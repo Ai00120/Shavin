@@ -40,6 +40,10 @@ public static class BridgeMessageValidator
         // logged, and the passphrase is not stored, sent or echoed back.
         "createEncryptedBackup", "restoreEncryptedBackup",
         "attachFile", "attachmentStatus", "openAttachment",
+        // Trash (SHV-05): the only action that can remove a stored file.  It
+        // carries store ids, never a path, and the host re-checks the persisted
+        // document before it deletes anything.
+        "purgeAttachments",
         "openDataFolder", "diagnostics", "notify", "setStartup", "startupState", "theme", "dataPath",
         "dockSize", "dockSnap", "popupSize", "opacity", "motion", "quickCapture", "hotkey", "hotkeyState",
         "reminderPlan", "reminderSchedulerState"

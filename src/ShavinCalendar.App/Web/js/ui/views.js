@@ -9,6 +9,7 @@ import { monthGrid, weekdayOrder, weekdayName } from '../core/calendar-system.js
 import { addDaysToISO, compareISO } from '../core/civil.js';
 import { describeDistance, REASON_KEYS } from '../core/now-next.js';
 import { ACTIVITY_MARKER_KEYS, ACTIVITY_MAX_ENTRIES } from '../core/activity.js';
+import { TRASH_KIND_LABEL_KEYS, TRASH_RETENTION_DAYS } from '../core/trash.js';
 import { buildDayTimeline, MIN_VISIBLE_GAP_MINUTES, PX_PER_HOUR } from '../core/day-timeline.js';
 import { buildDayCapacity } from '../core/day-capacity.js';
 import { dayCapacityPanel } from './capacity.js';
@@ -1129,6 +1130,101 @@ export function activitySummaryText(state, model = state.activityModel()) {
   return parts.join(' · ');
 }
 
+// ---------- Trash (SHV-05) ----------
+// The Trash lives inside the History page: one place for "what happened" and
+// "what was removed".  A row carries a short title, the deletion day and the
+// two real buttons; nothing here is a link into a deleted record, and no action
+// runs without the controller's confirmation.
+function trashRow(state, item) {
+  const kindLabel = state.t(TRASH_KIND_LABEL_KEYS[item.kind] || 'trash');
+  const when = item.deletedDay ? state.formatDate(item.deletedDay) : state.formatDateTime(item.deletedAt);
+  const meta = [state.t('trashDeletedAt', { when })];
+  if (item.recurring) meta.push(state.t('trashRecurring'));
+  if (item.attachmentCount) meta.push(state.t('trashAttachmentCount', { n: state.localize(item.attachmentCount) }));
+  const title = item.title || state.t('trashUntitled');
+  const restoreLabel = `${state.t('trashRestore')}: ${title}`;
+  const deleteLabel = `${state.t('trashDeleteForever')}: ${title}`;
+  return h('li', {
+    class: `trash-row kind-${item.kind}`,
+    dataset: { trashKind: item.kind, trashId: item.id },
+    tabindex: '-1'
+  }, [
+    h('span', { class: 'trash-kind' }, kindLabel),
+    h('span', { class: 'trash-body' }, [
+      h('strong', { class: 'trash-title' }, title),
+      item.preview ? h('span', { class: 'trash-preview' }, item.preview) : null,
+      h('span', { class: 'trash-meta muted' }, meta.join(' · '))
+    ]),
+    h('span', { class: 'trash-actions' }, [
+      h('button', {
+        type: 'button',
+        class: 'subtle-btn',
+        dataset: { trashRestore: '' },
+        title: restoreLabel,
+        'aria-label': restoreLabel,
+        onclick: () => state.restoreTrashItem(item.kind, item.id)
+      }, state.t('trashRestore')),
+      h('button', {
+        type: 'button',
+        class: 'danger-btn',
+        dataset: { trashDelete: '' },
+        title: deleteLabel,
+        'aria-label': deleteLabel,
+        onclick: () => { void state.permanentlyDeleteTrashItem(item.kind, item.id); }
+      }, state.t('trashDeleteForever'))
+    ])
+  ]);
+}
+
+export function renderTrash(state) {
+  const model = state.trashModel();
+  const retention = h('input', {
+    type: 'checkbox',
+    id: 'trashRetentionToggle',
+    checked: state.trashRetentionEnabled,
+    onchange: (event) => state.setTrashRetention(event.target.checked)
+  });
+  const count = state.t('trashCount', { n: state.localize(model.counts.total) });
+  return h('section', {
+    class: 'trash-section',
+    id: 'trashSection',
+    'aria-labelledby': 'trashTitle'
+  }, [
+    h('header', { class: 'trash-head' }, [
+      h('h3', { class: 'trash-title-head', id: 'trashTitle' }, state.t('trash')),
+      h('span', {
+        class: 'trash-count',
+        id: 'trashCount',
+        role: 'status',
+        'aria-live': 'polite'
+      }, `${count} · ${state.trashSummaryText(model)}`)
+    ]),
+    h('p', { class: 'trash-intro muted' }, state.t('trashIntro', { days: state.localize(TRASH_RETENTION_DAYS) })),
+    h('div', { class: 'trash-controls' }, [
+      h('label', { class: 'check-row trash-retention' }, [
+        retention,
+        h('span', {}, state.t('trashRetention', { days: state.localize(TRASH_RETENTION_DAYS) })),
+        h('span', { class: 'hint', id: 'trashRetentionHint' }, state.t('trashRetentionHint'))
+      ]),
+      h('button', {
+        type: 'button',
+        class: 'danger-btn',
+        id: 'trashEmpty',
+        disabled: !model.counts.total,
+        title: state.t('trashEmptyAction'),
+        onclick: () => { void state.emptyTrash(); }
+      }, state.t('trashEmptyAction'))
+    ]),
+    model.items.length
+      ? h('ul', { class: 'trash-list', id: 'trashList', 'aria-label': state.t('trash') },
+        model.items.map((item) => trashRow(state, item)))
+      : h('div', { class: 'trash-empty empty-state', id: 'trashList' }, [
+        h('strong', {}, state.t('trashEmptyTitle')),
+        h('span', {}, state.t('trashEmptyBody', { days: state.localize(TRASH_RETENTION_DAYS) }))
+      ])
+  ]);
+}
+
 export function renderActivity(state) {
   const model = state.activityModel();
   const query = state.activityQuery;
@@ -1207,6 +1303,7 @@ export function renderActivity(state) {
       h('span', { class: 'activity-range' }, `${state.formatDate(model.range.from)} — ${state.formatDate(model.range.to)}`),
       h('span', { class: 'activity-counts', id: 'activityCount', role: 'status', 'aria-live': 'polite' }, activitySummaryText(state, model))
     ]),
+    renderTrash(state),
     boundary,
     h('div', { id: 'activityResults', class: 'activity-results' }, renderActivityResults(state))
   ]);

@@ -205,6 +205,28 @@ export function markInboxDeleted(item, context = {}) {
   return normalizeInboxItem({ ...item, state: 'deleted', deletedAt: now, updatedAt: now }, { ...context, now });
 }
 
+/**
+ * Takes an item out of the Trash (SHV-05).  Only the deletion state changes:
+ * the raw text, the confirmed kind, the attachments and a conversion trace are
+ * the stored ones.  An item that was converted before it was deleted returns to
+ * `converted`, so the trace stays visible instead of turning into a duplicate
+ * capture.  A restored item with no conversion trace is editable again.
+ */
+export function restoreInboxItem(item, context = {}) {
+  if (!isObject(item)) throw new TypeError('Inbox item must be an object');
+  if (item.state !== 'deleted') return normalizeInboxItem(item, context);
+  const now = context.now || new Date().toISOString();
+  const state = isObject(item.convertedTo)
+    ? 'converted'
+    : (normalizeInboxKind(item.kind) ? 'open' : 'draft');
+  return normalizeInboxItem({
+    ...item,
+    state,
+    deletedAt: null,
+    updatedAt: now
+  }, { ...context, now });
+}
+
 export function activeInboxItems(items = []) {
   return (Array.isArray(items) ? items : []).filter((item) => isObject(item) && item.state !== 'deleted');
 }

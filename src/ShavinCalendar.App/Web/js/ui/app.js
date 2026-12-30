@@ -65,8 +65,13 @@ import {
 } from '../core/task-graph.js';
 import {
   createInboxItem, markInboxDeleted, normalizeInboxItem, inboxCounts, inboxConversionLabelKey,
-  INBOX_KINDS, INBOX_DEFAULT_KIND, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX
+  restoreInboxItem, INBOX_KINDS, INBOX_DEFAULT_KIND, INBOX_MAX_ITEMS, INBOX_RAW_TEXT_MAX
 } from '../core/inbox.js';
+import {
+  buildTrashModel, planTrashRestore, planTrashPurge, planTrashRetention,
+  trashRetentionCutoff, trashTitle, TRASH_RETENTION_DAYS, TRASH_KIND_LABEL_KEYS
+} from '../core/trash.js';
+import { formatAttachmentSize } from '../core/attachments.js';
 import {
   applyInboxConversion as applyInboxConversionToDocument,
   applyInboxConversionRevert as applyInboxConversionRevertToDocument,
@@ -186,6 +191,10 @@ export class ShavinApp {
     // episode instead of once per failed keystroke.
     this._capacity = null;
     this._capacityDebounced = debounce(() => this.refreshCapacity(), 900);
+    // Trash (SHV-05): the view model is a derived query, so it is cached by
+    // document version instead of being rebuilt on every paint.
+    this._trashCache = null;
+    this._trashBusy = false;
     this._saveFailure = nextSaveFailure(null, null);
     this._saveFailureDismissed = false;
     this._emergencyState = null;
@@ -363,6 +372,10 @@ export class ShavinApp {
     // with an empty storage line.
     this.refreshCapacity();
     this.refresh();
+    // Trash retention (SHV-05) is the one maintenance point: it runs after the
+    // first paint, is idempotent, and writes through the same validated save
+    // path as every other change.
+    this.runTrashRetention();
     // The note fields are measured in the app font. A webfont that arrives
     // after the first paint would otherwise keep the pre-font height and clip
     // the last line of a wrapped note.
@@ -1073,8 +1086,215 @@ export class ShavinApp {
         h('span', { class: 'storage-meter-text' }, this.capacityText(capacity)),
         h('span', { class: `storage-meter-state level-${level}` }, this.t(capacityStateKey(level)))
       ]),
-      h('div', { class: 'hint storage-meter-advice' }, this.capacityAdviceText(capacity))
+      h('div', { class: 'hint storage-meter-advice' }, this.capacityAdviceText(capacity)),
+      // The Trash estimate sits beside the document meter (SHV-05) so the cost
+      // of keeping deleted records visible before the 30-day cleanup.
+      h('div', { class: 'hint storage-meter-trash', id: 'storageTrashLine' }, this.trashSummaryText())
     ];
+  }
+
+  // ---------- Trash (SHV-05) ----------
+  // The Trash is a derived view over the same document: nothing is copied and
+  // nothing is stored twice.  Every action below assigns only the arrays a pure
+  // planner returned and lets the one validated save path write them.
+  get trashRetentionEnabled() {
+    return this.prefs.trashRetentionEnabled !== false;
+  }
+
+  trashModel() {
+    const key = [this.version, this.prefs.timeZoneId].join('|');
+    if (this._trashCache?.key === key) return this._trashCache.model;
+    const model = buildTrashModel({
+      events: this.data.events,
+      tasks: this.data.tasks,
+      trades: this.data.trades,
+      inbox: this.data.inbox,
+      timeZoneId: this.prefs.timeZoneId,
+      now: new Date().toISOString()
+    });
+    this._trashCache = { key, model };
+    return model;
+  }
+
+  trashKindLabel(kind) {
+    return this.t(TRASH_KIND_LABEL_KEYS[kind] || 'trash');
+  }
+
+  trashSizeText(bytes) {
+    return this.localize(formatAttachmentSize(bytes));
+  }
+
+  trashSummaryText(model = this.trashModel()) {
+    return this.t('trashStorageText', {
+      n: this.localize(model.counts.total),
+      size: this.trashSizeText(model.bytes.total)
+    });
+  }
+
+  // The Trash lives inside the History page: the surface that already answers
+  // "what happened and what was removed", so no second navigation entry.
+  openTrash() {
+    if (this._mode !== 'full') this.openFull();
+    this.setView('history');
+    const focusWhenReady = (attempt = 0) => {
+      if (byId('trashTitle')) {
+        this.focusTrashSection();
+        return;
+      }
+      if (attempt < 20) setTimeout(() => focusWhenReady(attempt + 1), 50);
+    };
+    focusWhenReady();
+  }
+
+  focusTrashSection() {
+    const heading = byId('trashTitle');
+    if (!heading) return;
+    heading.setAttribute('tabindex', '-1');
+    heading.focus();
+  }
+
+  // A row action can remove its own row, so focus moves to the next row's
+  // Restore button and only then to the section heading; keyboard navigation
+  // never falls back to the top of the document.
+  focusTrashRow(kind, id) {
+    const rows = [...document.querySelectorAll('#trashList .trash-row')];
+    if (!rows.length) {
+      this.focusTrashSection();
+      return;
+    }
+    const index = rows.findIndex((row) => row.dataset.trashKind === kind && row.dataset.trashId === id);
+    const target = index >= 0 ? rows[index] : rows[0];
+    const button = target?.querySelector('[data-trash-restore]');
+    if (button) button.focus();
+    else target?.focus();
+  }
+
+  setTrashRetention(enabled) {
+    this.updatePrefs({ trashRetentionEnabled: Boolean(enabled) });
+    this.refresh();
+  }
+
+  restoreTrashItem(kind, id) {
+    if (this._readOnlyReason) {
+      showToast(this.t('futureSchemaReadOnly'), 'error');
+      return false;
+    }
+    const plan = planTrashRestore(this.data, { kind, id }, { now: new Date().toISOString() });
+    if (!plan.ok) {
+      showToast(this.t(plan.reason === 'missing' ? 'trashRestoreMissing' : 'trashRestoreFailed'), 'error');
+      this.refresh();
+      return false;
+    }
+    this.data[plan.section] = plan.records;
+    this.scheduleSave();
+    this.refresh();
+    showToast(this.t('trashRestored', { title: trashTitle(kind, plan.record) }), 'success');
+    this.focusTrashRow(kind, id);
+    return true;
+  }
+
+  async permanentlyDeleteTrashItem(kind, id) {
+    if (this._readOnlyReason) {
+      showToast(this.t('futureSchemaReadOnly'), 'error');
+      return false;
+    }
+    const item = this.trashModel().items.find((entry) => entry.kind === kind && entry.id === id);
+    if (!item) {
+      showToast(this.t('trashRestoreMissing'), 'error');
+      this.refresh();
+      return false;
+    }
+    const ok = await openConfirm(this, this.t('trashDeleteForeverConfirm', { title: item.title }), {
+      title: this.t('trashDeleteForever'),
+      okLabel: this.t('trashDeleteForeverOk'),
+      danger: true
+    });
+    if (!ok) return false;
+    return this.applyTrashPurge([{ kind, id }], { toastKey: 'trashDeleted', focus: { kind, id } }) > 0;
+  }
+
+  async emptyTrash() {
+    if (this._readOnlyReason) {
+      showToast(this.t('futureSchemaReadOnly'), 'error');
+      return false;
+    }
+    const model = this.trashModel();
+    if (!model.counts.total) {
+      showToast(this.t('trashEmptyTitle'), 'success');
+      return false;
+    }
+    const n = this.localize(model.counts.total);
+    const first = await openConfirm(this, this.t('trashEmptyConfirm', { n }), {
+      title: this.t('trashEmptyAction'),
+      okLabel: this.t('trashEmptyContinue'),
+      danger: true
+    });
+    if (!first) return false;
+    // Emptying the Trash is irreversible and can remove many records at once,
+    // so the scope is confirmed a second time with its own wording.
+    const second = await openConfirm(this, this.t('trashEmptyConfirmFinal', { n }), {
+      title: this.t('trashEmptyAction'),
+      okLabel: this.t('trashEmptyFinal'),
+      danger: true
+    });
+    if (!second) return false;
+    return this.applyTrashPurge(model.items.map(({ kind, id }) => ({ kind, id })), { toastKey: 'trashEmptied' }) > 0;
+  }
+
+  /**
+   * The single permanent-removal path.  The document is written first, and a
+   * stored attachment file is only offered to the host after that write
+   * succeeded; the host then re-checks the persisted document before it deletes
+   * anything, so a file a record still references can never be removed here.
+   */
+  applyTrashPurge(targets, { toastKey = 'trashDeleted', focus = null, silent = false } = {}) {
+    const plan = planTrashPurge(this.data, targets);
+    if (!plan.ok) {
+      if (!silent) showToast(this.t('trashRestoreMissing'), 'error');
+      return 0;
+    }
+    for (const [section, records] of Object.entries(plan.sections)) this.data[section] = records;
+    this.invalidate();
+    const saved = this.persist();
+    const finish = (result) => {
+      if (result?.ok && plan.freedStoredIds.length) void this.purgeAttachmentFiles(plan.freedStoredIds);
+      if (!silent && plan.orphanCandidates.length) {
+        showToast(this.t('trashOrphanCandidates', { n: this.localize(plan.orphanCandidates.length) }), 'warning');
+      }
+    };
+    if (saved && typeof saved.then === 'function') saved.then(finish, () => {});
+    else finish(saved);
+    this.refresh();
+    if (!silent) showToast(this.t(toastKey, { n: this.localize(plan.removed.total) }), 'success');
+    if (focus) this.focusTrashRow(focus.kind, focus.id);
+    return plan.removed.total;
+  }
+
+  async purgeAttachmentFiles(storedIds) {
+    if (!bridge.isHost || !storedIds.length) return { ok: false, unsupported: true };
+    const result = await bridge.purgeAttachments(storedIds);
+    // A retained file is reported, never retried blindly: the host keeps it
+    // because the persisted document still references it.
+    if (result?.retained?.length) {
+      showToast(this.t('trashAttachmentsRetained', { n: this.localize(result.retained.length) }), 'warning');
+    }
+    return result;
+  }
+
+  /**
+   * The one maintenance point for the 30-day policy.  It runs at startup, after
+   * the first paint, and is idempotent: a second run finds nothing due.  Only
+   * counts reach the toast; no title, note or file name is logged.
+   */
+  runTrashRetention({ announce = false } = {}) {
+    if (this._readOnlyReason || !this.trashRetentionEnabled) return 0;
+    const plan = planTrashRetention(this.data, {
+      now: new Date().toISOString(),
+      retentionDays: TRASH_RETENTION_DAYS,
+      enabled: true
+    });
+    if (!plan.due.length) return 0;
+    return this.applyTrashPurge(plan.due, { toastKey: 'trashAutoCleaned', silent: !announce });
   }
 
   onSaveSucceeded() {

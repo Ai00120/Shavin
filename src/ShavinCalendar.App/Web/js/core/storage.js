@@ -220,6 +220,10 @@ export function defaultPreferences(overrides = {}) {
     // deliveries are deferred instead of shown.  On by default; turning it off
     // keeps every notification exactly as before.
     focusDndEnabled: true,
+    // Trash retention (SHV-05).  A soft-deleted record is cleaned up after 30
+    // days; the switch is on by default and turning it off keeps every record
+    // until the user removes it.  Additive within schema v4 (no migration).
+    trashRetentionEnabled: true,
     startupEnabled: false,
     notificationsEnabled: true,
     reducedMotion: false,
@@ -362,6 +366,7 @@ const PREFERENCE_RULES = Object.freeze({
   reminderRepeatPolicy: normalizeRepeatPolicy,
   reminderQuietHours: normalizeQuietHours,
   focusDndEnabled: isBoolean,
+  trashRetentionEnabled: isBoolean,
   startupEnabled: isBoolean,
   notificationsEnabled: isBoolean,
   reducedMotion: isBoolean

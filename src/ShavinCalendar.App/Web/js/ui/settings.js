@@ -793,6 +793,41 @@ export function openSettings(state) {
   state.refreshCapacity();
   replace(storageBox, state.storageCapacityNodes(state.capacity));
 
+  // Trash (SHV-05).  The count and the estimated bytes are the same derived
+  // value the History page shows; the two actions are the real navigation and
+  // the retention opt-out, so nothing here can delete a record.
+  const trashSummary = h('div', {
+    class: 'trash-storage-summary',
+    id: 'trashStorageSummary',
+    role: 'status',
+    'aria-live': 'polite'
+  }, state.trashSummaryText());
+  const trashRetention = h('input', {
+    type: 'checkbox',
+    id: 'trashRetentionSetting',
+    checked: state.trashRetentionEnabled,
+    onchange: (event) => {
+      apply({ trashRetentionEnabled: event.target.checked });
+      trashSummary.textContent = state.trashSummaryText();
+    }
+  });
+  // The switch is its own check row so the panel never shows two names for one
+  // control; the summary and the two actions stay a plain group.
+  const trashRetentionRow = checkRow('trashRetentionLabel', trashRetention, 'trashRetentionHint');
+  const trashControls = h('div', { class: 'trash-storage' }, [
+    trashSummary,
+    h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
+      button(t('trashOpen'), 'subtle-btn', () => {
+        modal.close();
+        state.openTrash();
+      }, { dataset: { openTrash: '' } }),
+      button(t('trashEmptyAction'), 'subtle-btn', async () => {
+        modal.close();
+        await state.emptyTrash();
+      }, { dataset: { emptyTrash: '' } })
+    ])
+  ]);
+
   const backupSelect = select([], '', { 'aria-label': t('backup') });
   const refreshBackups = async () => {
     const result = await bridge.listBackups();
@@ -1144,6 +1179,8 @@ export function openSettings(state) {
     h('div', { class: 'settings-section' }, [
       h('h4', {}, t('backup')),
       formRow(t('storageCapacity'), storageBox, { full: true }),
+      formRow(t('trash'), trashControls, { full: true }),
+      trashRetentionRow,
       formRow(t('backupHealth'), backupHealthBox, { full: true }),
       formRow(t('dataPath'), dataPath, { full: true }),
       formRow(t('restore'), backupSelect, { full: true }),
