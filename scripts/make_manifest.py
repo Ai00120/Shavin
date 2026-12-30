@@ -9,10 +9,31 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from product_version import product_version
+from release_signing import EVIDENCE_PATH, signature_state
 
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = product_version()
-STATUS = "developer-preview-unsigned"
+
+
+def version_status() -> str:
+    """The release label the owner declared in VERSION.txt (Status line)."""
+    try:
+        for line in (ROOT / "VERSION.txt").read_text(encoding="utf-8").splitlines():
+            name, _, value = line.partition(":")
+            if name.strip().lower() == "status":
+                return value.strip()
+    except OSError:
+        pass
+    return "developer-preview-unsigned"
+
+
+# The signature is read from the `signtool verify` record, never asserted here:
+# `signed` is true only when every required artifact has a verified signature on
+# the bytes in this build.  `-unsigned` is added or removed from the declared
+# label from that same result (SHV-17, docs/SIGNING_FA.md).
+SIGNATURE = signature_state(EVIDENCE_PATH, version_status(), ROOT)
+STATUS = SIGNATURE["status"]
+SIGNED = SIGNATURE["signed"]
 SETUP = ROOT / "artifacts" / "installer" / f"ShavinCalendar-{VERSION}-Setup.exe"
 PORTABLE = ROOT / "artifacts" / "ShavinCalendar-Portable-win-x64.zip"
 MASTER = ROOT / "dist" / f"ShavinCalendar-{VERSION}-Master.zip"
@@ -57,7 +78,8 @@ manifest = {
     "version": VERSION,
     "status": STATUS,
     "releaseLabel": VERSION,
-    "signed": False,
+    "signed": SIGNED,
+    "signature": SIGNATURE["signature"],
     "builtAtUtc": datetime.now(timezone.utc).isoformat(),
     "buildHost": {
         "os": platform.platform(),
@@ -89,7 +111,8 @@ manifest = {
     "limitations": [
         "WPF/WebView2 runtime not executed on Windows in the build environment",
         "NSIS installer not executed on Windows in the build environment",
-        "No Authenticode signature (no certificate available)",
+        "No Authenticode signature (no certificate configured for this build)" if not SIGNED else
+        "Authenticode signature verified by signtool on every required artifact",
         "Hijri dates are observational and may differ by 1-2 days",
         "iCalendar support is a documented subset",
         "Reminders use tray balloon notifications while the app is running; OS-level scheduling and snooze actions are not implemented",

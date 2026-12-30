@@ -23,7 +23,7 @@
 - همگام‌سازی ابری (Google/Outlook).
 - چاپ/PDF.
 - Drag & drop رویداد.
-- امضای دیجیتال.
+- امضای دیجیتال در بسته‌ی این نسخه (مسیر امضا در CI آماده است: `docs/SIGNING_FA.md`).
 - تأیید کامل اجرای واقعی روی Windows توسط تیم (در محیط Linux ساخته شده)؛ کاربر نصب موفق را گزارش کرده است.
 - شکاف‌های UX گزارش‌شده: Dock/Hover، خوانایی ساعت، تنظیمات/شخصی‌سازی و سرعت. تحلیل: `AI_AUDIT_AND_IMPROVEMENT_BRIEF_FA.md`.
 
@@ -91,7 +91,7 @@ Get-FileHash .\Setup\ShavinCalendar-4.12.0-preview.1-Setup.exe -Algorithm SHA256
 1. چک‌لیست `WINDOWS_VALIDATION_CHECKLIST_FA.md` روی Windows واقعی اجرا و مستند شود.
 2. نصب/ارتقا/حذف/بازیابی روی Windows تأیید شود.
 3. آزمون WebView2 absent/present و Runtime نصب‌شده انجام شود.
-4. گواهی Authenticode تهیه و EXE/DLL/Setup امضا شوند.
+4. گواهی Authenticode تهیه شود و Secretها روی محیط `release-signing` تنظیم شوند تا EXE/DLL/Setup با `signtool verify` تأیید شوند (`docs/SIGNING_FA.md`).
 5. حداقل یک آزمون بارگذاری داده بزرگ و یک آزمون مهاجرت واقعی انجام شود.
 6. یافته‌های آزمون در `TEST_REPORT_FA.md` به‌روزرسانی شوند.
 7. محدودیت‌های Snooze/OS reminder و Repair/Rollback برطرف یا به‌صراحت پذیرفته شوند.

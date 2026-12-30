@@ -22,7 +22,10 @@
 >   Uninstall را تأیید نمی‌کند (آن‌ها همچنان NOT RUN با
 >   `installer/tests/Invoke-InstallerScenarios.ps1` هستند).
 > - `release-windows` یک خلاصه‌ی `Packaging scope` می‌نویسد که صریح می‌گوید بسته
->   اجرا نشده و workflow هیچ گواهی/Secret امضا ندارد.
+>   اجرا نشده است. از SHV-17 این job می‌تواند در محیط محافظت‌شده
+>   `release-signing` امضا کند؛ وضعیت واقعی امضا در همان خلاصه و در رکورد
+>   `artifacts/signing/signature-verification.json` نوشته می‌شود و در این
+>   checkout هیچ گواهی‌ای تنظیم نشده است (`docs/SIGNING_FA.md`).
 > - `scripts/make_manifest.py` دیگر عدد تست را hard-code نمی‌کند
 >   (`69/69`/`23/23` حذف شد) و manifest فعلی هم به CI و
 >   `docs/evidence/suites.json` ارجاع می‌دهد؛ manifest فقط از artifact ساخته
@@ -133,7 +136,7 @@ worktree تمیز از `HEAD` (`a561818`) بدون هیچ تغییری بازت�
 | `wpf-webview2-runtime` | رکوردهای `docs/evidence/windows/` برای `runtime`/`dpi`/`multi-monitor`/`reminders` | پنجرهٔ WPF/WebView2، Tray، یادآور و ساعت روی ماشین کاربر | NOT RUN |
 | `interactive-ui` | رکورد دستی بازبینی بصری/تعاملی (`scenario: runtime`) | بازبینی چشمی Dock/Popup/Full روی ویندوز واقعی | NOT RUN |
 | `manual-user-machine` | ماتریس کامل Windows 10 و 11 | همهٔ سناریوهای چک‌لیست روی سخت‌افزار واقعی | NOT RUN |
-| `signing` | امضای Authenticode تأییدشده | باینری امضاشده و تأییدشده | NOT RUN (unsigned) |
+| `signing` | رکورد `signtool verify` برای بایت‌های منتشرشده (`artifacts/signing/signature-verification.json`) | هر فایل سیاست، امضاشده و timestamp‌دار و تأییدشده | NOT RUN (unsigned؛ گواهی تنظیم نشده) |
 
 قواعد ثابت:
 
@@ -159,7 +162,7 @@ worktree تمیز از `HEAD` (`a561818`) بدون هیچ تغییری بازت�
 | ۶ | `windows-accessibility` | A11Y-01 | stable | not-run | NVDA/Narrator و high contrast ویندوز اجرا نشده |
 | ۷ | `windows-backup-restore` | DAT-01 | stable | not-run | backup/restore واقعی روی Windows اجرا نشده |
 | ۸ | `windows-performance` | PERF-01 | stable | not-run | پروفایل WPF/WebView2 روی Windows اجرا نشده |
-| ۹ | `signing` | R-18 | stable | not-run | گواهی Code Signing موجود نیست؛ بسته unsigned است |
+| ۹ | `signing` | R-18 | stable | not-run | گواهی Code Signing تنظیم نشده؛ مسیر امن امضا آماده است اما هیچ رکورد تأییدی وجود ندارد |
 | ۱۰ | `holiday-licence` | HOL-01 | stable | partial | `ir-official` و `un-observances` هر دو `licenseStatus: unconfirmed` هستند و `ir-official` هیچ سال تأییدشده‌ای هم ندارد (R-15) |
 
 دروازه‌ی `holiday-licence` سه حالت دارد: هش نامعتبر → `fail`؛ مجوز تأییدنشده →
@@ -175,6 +178,12 @@ worktree تمیز از `HEAD` (`a561818`) بدون هیچ تغییری بازت�
   ADR-012 «unsigned RC» می‌نامد.
 - در غیر این صورت `developer-preview`. برچسب `-unsigned` تا زمانی که امضای
   **تأییدشده** وجود ندارد به وضعیت می‌چسبد.
+- دروازه‌ی `signing` از SHV-17 از یک رکورد مشتق می‌شود: `scripts/release-gate.mjs`
+  هر `sha256` ثبت‌شده را دوباره روی فایل واقعی حساب می‌کند، پس رکورد قدیمی،
+  فایل بدون امضا، امضای نامعتبر، گواهی منقضی یا timestamp نداشته → `fail`؛ و
+  نبودِ کامل رکورد → `not-run` (بسته unsigned می‌ماند، نه «امضاشده»).
+  اجرای `--strict` با `--require-signing`/`SHV_REQUIRE_SIGNING=1`/
+  `Signing required: yes` بدون `pass` شکست می‌خورد.
 
 ---
 
@@ -235,7 +244,7 @@ node scripts/release-gate.mjs --no-write --markdown \
 |---|---|---|
 | هیچ شاهد Windows | محیط ساخت و اجرا Linux است؛ WPF/WebView2 و NSIS فقط روی Windows اجرا می‌شوند | AC-2 و دروازه‌های ۲،۳،۶،۷،۸ باز می‌مانند |
 | hash قابل verify نیست | `artifacts/` و `dist/` در مخزن نیستند و در این محیط قابل ساخت نیستند (بدون .NET SDK و makensis) | AC-3 فقط با اجرای workflow بسته‌بندی کامل می‌شود |
-| امضا ندارد | گواهی Code Signing در دسترس نیست (R-18) | `signing` باز می‌ماند؛ انتشار unsigned می‌ماند |
+| امضا ندارد | گواهی Code Signing در دسترس نیست (R-18)؛ مسیر امضا آماده است اما مالک مخزن باید Secretها را روی محیط `release-signing` بگذارد | `signing` باز می‌ماند؛ انتشار unsigned می‌ماند و `--strict` در حالت «امضا لازم» شکست می‌خورد |
 | مجوز holiday تأیید نشده | منبع `time.ir` و صفحات UN مجوز بازتوزیع رسمی ندارند (R-15) | `holiday-licence` = partial |
 | شواهد سوئیت به commit گره خورده | نتیجه‌ی تست برای commit دیگر شاهد این build نیست | `automated-suites` تا اجرای مجدد روی همان commit باز می‌ماند |
 
@@ -280,8 +289,10 @@ node scripts/release-gate.mjs --no-write --markdown \
 برای Stable، علاوه بر موارد بالا:
 
 4. رکوردهای `accessibility`، `backup-restore` و `performance` برای هر دو نسخه.
-5. امضای Authenticode تأییدشده و به‌روزرسانی هم‌زمان `VERSION.txt`،
-   `docs/RELEASE_MANIFEST.json` و `signature` در manifest (دروازه ناسازگاری را می‌گیرد).
+5. امضای Authenticode تأییدشده (رکورد `signtool verify` با SHA-256 منطبق) و
+   به‌روزرسانی هم‌زمان `VERSION.txt` (`Authenticode signed: yes` و در صورت نیاز
+   `Signing required: yes`) و `docs/RELEASE_MANIFEST.json`؛ manifest و برچسب
+   `-unsigned` از همان رکورد مشتق می‌شوند و دروازه ناسازگاری را می‌گیرد.
 6. تأیید مجوز بازتوزیع datasetهای holiday یا برچسب صریح partial/unofficial برای آن‌ها.
 
 ---
@@ -291,7 +302,8 @@ node scripts/release-gate.mjs --no-write --markdown \
 - **R-15 (بالا):** مجوز holiday ایران تأیید نشده؛ UI و manifest آن را partial/unofficial
   نشان می‌دهند و Stable بدون تأیید مجوز اعلام نمی‌شود.
 - **R-18 (بالا برای انتشار عمومی):** بدون گواهی، SmartScreen هشدار می‌دهد؛ بسته
-  unsigned می‌ماند.
+  unsigned می‌ماند. از SHV-17 نبودِ Secret باعث شکست بیلد stable می‌شود، نه
+  انتشار خاموش یک بیلد بدون امضا.
 - **R-11 / PERF-01:** بودجه‌ی عملکرد فقط روی Chromium اندازه‌گیری شده؛ پروفایل
   WPF/WebView2 روی Windows اجرا نشده است.
 - **شکست‌های مرورگر از قبل موجود:** دو سوئیت در بخش ۲-۱ تا اجرای nightly ویندوزی

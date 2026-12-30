@@ -8,6 +8,12 @@
 // makes the collector (`scripts/release-gate.mjs`) the only thing that reads the
 // disk.
 import { AUTHORITATIVE_LICENSE_STATUSES } from './holidays.js';
+import {
+  evaluateSignatureEvidence,
+  signatureGateState,
+  signatureIdentity,
+  signingStatusLabel
+} from './signing.js';
 
 export const RELEASE_STATUSES = Object.freeze(['stable', 'release-candidate', 'developer-preview']);
 export const GATE_STATES = Object.freeze(['pass', 'fail', 'not-run', 'partial']);
@@ -260,11 +266,22 @@ function levelStatusForScenarios(evidence, scenarios, claimed, passDetail) {
   return { status: result.status, detail: result.status === 'pass' ? passDetail : result.detail };
 }
 
+function signingFacts(snapshot) {
+  const signing = isPlainObject(snapshot.signing) ? snapshot.signing : {};
+  const signature = evaluateSignatureEvidence(
+    signing.evidence,
+    signing.measuredArtifacts,
+    { required: signing.requiredRoles }
+  );
+  return { signature, gate: signatureGateState(signature), identity: signatureIdentity(signature) };
+}
+
 /**
  * The six evidence levels, each from its own record.  `installer-lifecycle-ci`
  * is satisfied by the lifecycle report alone; `wpf-webview2-runtime`,
  * `interactive-ui` and `manual-user-machine` need records from a user machine
- * and stay `not-run` while only CI evidence exists.
+ * and stay `not-run` while only CI evidence exists.  `signing` is satisfied only
+ * by verification records for the shipped bytes (SHV-17).
  */
 export function evaluateEvidenceLevels(snapshot = {}) {
   const source = isPlainObject(snapshot) ? snapshot : {};
@@ -273,8 +290,7 @@ export function evaluateEvidenceLevels(snapshot = {}) {
     .filter(Boolean);
   const claimed = claimedVersions.length ? claimedVersions : [...DEFAULT_CLAIMED_WINDOWS_VERSIONS];
   const evidence = normalizeWindowsEvidence(source.windowsEvidence);
-  const signing = isPlainObject(source.signing) ? source.signing : {};
-  const signed = signing.signed === true && signing.verified === true;
+  const { signature, gate: signingGate, identity } = signingFacts(source);
   const lifecycle = normalizeInstallerLifecycleReport(source.installerLifecycle);
 
   const runtime = levelStatusForScenarios(
@@ -324,8 +340,10 @@ export function evaluateEvidenceLevels(snapshot = {}) {
     { id: 'manual-user-machine', status: manual.status, detail: manual.detail },
     {
       id: 'signing',
-      status: signed ? 'pass' : 'not-run',
-      detail: signed ? `signed by ${text(signing.certificate) || 'unknown certificate'}` : 'no verified Authenticode signature'
+      status: signature.verified ? 'pass' : signingGate.status === 'fail' ? 'fail' : 'not-run',
+      detail: signature.verified
+        ? `signed by ${identity?.subject || 'unknown certificate'}${identity?.timestamp ? `, timestamped ${identity.timestamp}` : ''}`
+        : signingGate.detail
     }
   ];
 
@@ -474,7 +492,7 @@ export function normalizeBlockers(raw) {
 }
 
 export function releaseStatusLabel(status, signed) {
-  return signed ? status : `${status}-unsigned`;
+  return signingStatusLabel(status, signed === true);
 }
 
 /**
@@ -492,9 +510,8 @@ export function evaluateReleaseGates(snapshot = {}) {
     .filter(Boolean);
   const claimed = claimedVersions.length ? claimedVersions : [...DEFAULT_CLAIMED_WINDOWS_VERSIONS];
 
-  const signing = isPlainObject(source.signing) ? source.signing : {};
-  const signed = signing.signed === true;
-  const signatureVerified = signed && signing.verified === true;
+  const { signature, gate: signingGate, identity } = signingFacts(source);
+  const signatureVerified = signature.verified === true;
   const evidence = normalizeWindowsEvidence(source.windowsEvidence);
   const suites = normalizeSuites(source.suites, commit);
   const blockers = normalizeBlockers(source.blockers);
@@ -518,9 +535,9 @@ export function evaluateReleaseGates(snapshot = {}) {
   gates.push(gate('artifacts-checksums', artifacts.status, artifacts.detail));
   const openBlockers = blockerGate(blockers, source.blockersSupplied !== false);
   gates.push(gate('open-blockers', openBlockers.status, openBlockers.detail));
-  gates.push(gate('signing', signatureVerified ? 'pass' : 'not-run', signatureVerified
-    ? `signed by ${text(signing.certificate) || 'unknown certificate'}`
-    : signed ? 'signature present but not verified' : 'no Authenticode signature'));
+  gates.push(gate('signing', signingGate.status, signatureVerified
+    ? `signed by ${identity?.subject || 'unknown certificate'}`
+    : signingGate.detail));
   const holidays = holidayGate(source.holidayDatasets);
   gates.push(gate('holiday-licence', holidays.status, holidays.detail));
 
@@ -541,6 +558,13 @@ export function evaluateReleaseGates(snapshot = {}) {
     status,
     statusLabel: label,
     signed: signatureVerified,
+    signature: signatureVerified
+      ? {
+        verified: true,
+        identity,
+        artifacts: signature.verifiedArtifacts
+      }
+      : { verified: false, identity: null, artifacts: [], problems: signature.problems },
     gates: ordered,
     tally,
     reasons: ordered

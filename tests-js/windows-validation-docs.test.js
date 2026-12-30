@@ -87,13 +87,30 @@ const MANUAL_WINDOWS_IDS = [
   'AUTHENTICODE-VERIFIED'
 ];
 
-test('every workflow keeps read-only contents permission and holds no secret', () => {
+test('every workflow keeps read-only contents permission', () => {
   for (const name of ['pr-validation.yml', 'nightly-validation.yml', 'release-windows.yml']) {
     const source = workflow(name);
     assert.match(source, /^permissions:\n  contents: read$/m, `${name} must request contents: read only`);
-    assert.equal(/\$\{\{\s*secrets\./.test(source), false, `${name} must not read repository secrets`);
-    assert.equal(/\bpassword\b|\bpassphrase\b/i.test(source), false, `${name} must not carry a credential field`);
   }
+});
+
+test('only the protected release packaging job reads the signing secrets', () => {
+  // SHV-17 changed this contract: the packaging job may read exactly the two
+  // Authenticode secrets, inside the `release-signing` environment.  PR and
+  // nightly validation still hold no secret at all, so a fork can never reach a
+  // certificate, and the packaging job cannot be reached from a PR either.
+  for (const name of ['pr-validation.yml', 'nightly-validation.yml']) {
+    const source = workflow(name);
+    assert.equal(/\$\{\{\s*secrets\./.test(source), false, `${name} must not read repository secrets`);
+    assert.equal(/AUTHENTICODE_|Invoke-AuthenticodeSigning/i.test(source), false, `${name} must not sign`);
+  }
+  const release = workflow('release-windows.yml');
+  const secrets = (release.match(/\$\{\{\s*secrets\.([A-Za-z0-9_]+)\s*\}\}/g) || [])
+    .map((match) => match.replace(/\$\{\{\s*secrets\./, '').replace(/\s*\}\}/, ''))
+    .sort();
+  assert.deepEqual(secrets, ['AUTHENTICODE_PFX_BASE64', 'AUTHENTICODE_PFX_PASSWORD']);
+  assert.match(release, /environment: release-signing/, 'the secrets belong to a protected environment');
+  assert.equal(/\bpassphrase\b/i.test(release), false, 'the workflow carries no credential field of its own');
 });
 
 test('the PR build job runs only supported Windows checks and reports its scope', () => {

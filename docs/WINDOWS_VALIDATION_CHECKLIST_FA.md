@@ -27,7 +27,7 @@
 | `VISUAL-REDESIGN` | بازبینی چشمی بازطراحی در سه سطح Dock/Popup/Full و Settings، شامل کپسول «جزیرهٔ لبه» | بخش ۲ (کپسول و شش تم) + بخش ۳-د (۱۵ سناریو) + رکورد `scenario: runtime` با اسکرین‌شات همان ویندوز | Windows 10/11 x64 با WebView2 Evergreen و DPI ۱۰۰–۲۰۰٪ | `docs/evidence/windows/` (اجرای دستی)؛ همتای Chromium: `tests-js/browser/visual-redesign.mjs` (۱۲۳۲ بررسی) و `docs/screenshots/ui-polish/` | NOT RUN (Chromium PASS؛ شاهد WPF/WebView2 نیست) |
 | `TRASH-MANUAL` | سطل بازیافت: بازگردانی پس از ری‌استارت، حذف همیشگی، خالی کردن سطل، پاک‌سازی ۳۰ روزه، حذف واقعی فایل پیوست | بخش ۱۴ همین چک‌لیست روی `ShavinCalendar.exe` و پوشهٔ واقعی `%LOCALAPPDATA%\ShavinCalendar` | Windows 10/11 x64 با WebView2 Evergreen | `docs/evidence/windows/` (رکورد `scenario: runtime`)؛ همتای خودکار: `tests-js/trash.test.js`، `tests-js/browser/trash.mjs` و `AttachmentPurgeTests` | NOT RUN (Chromium PASS؛ شاهد WPF/WebView2 و حذف واقعی فایل نیست) |
 | `NATIVE-DRAG-MANUAL` | پایداری Drag بومی و گذار Normal/Maximized: Drag هدر Full (Normal و Maximized)، Maximize/Restore با `Win+Up`/`Win+Down` و `Alt+Space`، Minimize/Restore، چرخهٔ Dock/Popup، چندمانیتوره/DPI مختلط و تغییر WorkArea | بخش ۳-د-۱ همین چک‌لیست روی `ShavinCalendar.exe`؛ هارنس `scripts/windows/Invoke-WindowScenarios.ps1` و داوری لاگ با `node scripts/window-log-check.mjs` | Windows 10/11 x64 با WebView2 Evergreen، نشست تعاملی | `docs/evidence/windows/` (رکورد `scenario: runtime` از هارنس)؛ همتای خودکار: `WindowInteractionTests` و `tests-js/window-diagnostics.test.js`؛ جزئیات در `docs/evidence/shv-15-native-drag-reproduction.md` | NOT RUN (بررسی کد و تست Core PASS؛ شاهد WPF/WebView2 نیست) |
-| `AUTHENTICODE-VERIFIED` | امضا و Timestamp | `signtool verify /pa /all` روی EXE/DLL/Setup | Windows + گواهی Code Signing | `docs/SIGNING_FA.md` و خروجی `signtool` | NOT RUN (بسته unsigned است) |
+| `AUTHENTICODE-VERIFIED` | امضا و Timestamp | `signtool verify /pa /all` روی EXE/DLL/Setup | Windows + گواهی Code Signing | `docs/SIGNING_FA.md`، رکورد `artifacts/signing/signature-verification.json` و خروجی `signtool` | NOT RUN (گواهی تنظیم نشده؛ بسته unsigned است) |
 
 نکته‌های شاهد:
 
@@ -77,7 +77,9 @@
 job `installer-lifecycle` اولین لایه‌ای است که NSIS را **اجرا** می‌کند، اما فقط در
 یک پوشهٔ موقت روی runner: نصب، ارتقا، `Uninstall.exe /repair`، `Setup.exe /repair`،
 ارتقای رد‌شده (rollback) و حذف. این job برنامه را اجرا نمی‌کند، پنجره‌ای باز نمی‌کند،
-UI را بازبینی نمی‌کند و امضا نمی‌گیرد؛ بنابراین ردیف‌های `WEBVIEW2-RUNTIME`،
+UI را بازبینی نمی‌کند و امضا نمی‌گیرد (امضا فقط در job بسته‌بندی
+`release-windows` و در محیط محافظت‌شده `release-signing` انجام می‌شود)؛ بنابراین
+ردیف‌های `WEBVIEW2-RUNTIME`،
 `VISUAL-REDESIGN`، `DPI-MULTI-MONITOR`، `AUTHENTICODE-VERIFIED` و ردیف‌های دستی
 `INSTALLER-EXECUTED`/`UPGRADE-TESTED`/`REPAIR-TESTED`/`UNINSTALL-TESTED` همچنان
 `NOT RUN` می‌مانند و فقط با شاهد VM تمیز پر می‌شوند. سطح‌های شاهد در

@@ -4,6 +4,11 @@ on:
   push:
     tags: [ 'v*' ]
   workflow_dispatch:
+    inputs:
+      require_signing:
+        description: 'Fail this build when the Authenticode signature cannot be verified (stable release)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +28,19 @@ jobs:
     needs: validate
     runs-on: windows-latest
     timeout-minutes: 60
+    # The only job in this repository that can read a signing certificate
+    # (SHV-17).  The two secrets belong to this environment, so protection rules
+    # (required reviewers, allowed branches/tags) apply to them and a fork or a
+    # pull-request run can never reach them: this workflow only starts on a tag
+    # or a manual dispatch, and neither job is reusable from PR validation.
+    # A repository without the secrets runs exactly as before and produces an
+    # honestly unsigned preview build.
+    environment: release-signing
+    env:
+      AUTHENTICODE_PFX_BASE64: ${{ secrets.AUTHENTICODE_PFX_BASE64 }}
+      AUTHENTICODE_PFX_PASSWORD: ${{ secrets.AUTHENTICODE_PFX_PASSWORD }}
+      SHV_SIGNING_ENVIRONMENT: release-signing
+      SHV_REQUIRE_SIGNING: ${{ ((inputs.require_signing || vars.SHV_REQUIRE_SIGNING == '1') && '1') || '0' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -68,24 +86,55 @@ jobs:
           & "C:\Program Files (x86)\NSIS\makensis.exe" installer\ShavinCalendar.nsi
           if ($LASTEXITCODE -ne 0) { throw "NSIS failed" }
 
+      - name: Sign and verify release artifacts
+        # Runs only after the validation tier passed and before any checksum or
+        # manifest exists, so the published hashes describe the signed bytes.
+        # Without both secrets the step writes an unsigned record and the build
+        # stays a developer preview; with SHV_REQUIRE_SIGNING=1 a missing,
+        # incomplete, expired or unverifiable certificate fails the job.
+        shell: pwsh
+        run: |
+          $arguments = @{}
+          if ($env:SHV_REQUIRE_SIGNING -eq '1') { $arguments['RequireSigning'] = $true }
+          & scripts/windows/Invoke-AuthenticodeSigning.ps1 @arguments
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Portable ZIP
+        # Built after signing so the portable archive carries the signed binaries.
         run: python scripts/make_portable.py
 
       - name: Release manifest
+        # `signed` and the `-unsigned` label suffix are read from the verification
+        # record, never asserted (scripts/release_signing.py).
         run: python scripts/make_manifest.py
 
       - name: Release gate (checksums from the built artifacts)
         # --strict fails the job when a declared artifact is missing or its
-        # SHA-256 disagrees with SHA256SUMS.txt, or when a release label no
-        # longer matches the evaluated status.  The report is uploaded below and
-        # the printed status is the honest one for this commit: packaging alone
-        # never turns a build into Stable (P8-08).
+        # SHA-256 disagrees with SHA256SUMS.txt, when a release label no longer
+        # matches the evaluated status, or when signing was requested and the
+        # signature did not verify.  The report is uploaded below and the printed
+        # status is the honest one for this commit: packaging alone never turns a
+        # build into Stable (P8-08).  SHV_REQUIRE_SIGNING comes from the job env.
         run: node scripts/release-gate.mjs --strict
 
       - name: Packaging scope summary
         if: always()
         shell: pwsh
         run: |
+          $evidencePath = 'artifacts/signing/signature-verification.json'
+          $signingScope = if (Test-Path $evidencePath) {
+            $record = Get-Content $evidencePath -Raw | ConvertFrom-Json
+            if ($record.certificateConfigured -and $record.failedCount -eq 0) {
+              $subject = $record.artifacts[0].signer.subject
+              "- signed and verified $($record.signedCount) artifact(s); signer: $subject; timestamp: $($record.timestampAuthority)"
+            } else {
+              "- NOT SIGNED: $($record.reason). This is an unsigned developer preview."
+            }
+          } elseif ($env:SHV_REQUIRE_SIGNING -eq '1') {
+            '- NOT SIGNED: signing was required and no verification record was produced.'
+          } else {
+            '- NOT SIGNED: no verification record was produced.'
+          }
           $summary = @(
             '### Packaging scope — release-windows / package (windows-latest)',
             '',
@@ -97,7 +146,12 @@ jobs:
             'NOT RUN — packaging does not execute what it packages:',
             '- installer execution, fresh install, upgrade, repair, rollback, uninstall in this job (the installer-lifecycle job in the nightly validation tier does run the file transaction in a disposable folder; it is not runtime evidence)',
             '- WPF/WebView2 runtime, DPI/multi-monitor, reminders, accessibility, backup/restore, performance',
-            '- Authenticode signing and SmartScreen; this workflow holds no signing certificate',
+            '',
+            'Authenticode (SHV-17):',
+            "$signingScope",
+            '',
+            'NOT RUN regardless of the signing result:',
+            '- SmartScreen reputation, certificate ownership/validation by a CA, and Uninstall.exe signing (generated by NSIS at install time)',
             '',
             'The release label is evaluated from evidence records, so packaging alone cannot turn',
             'this build into a release candidate or Stable (P8-08, docs/RELEASE_QA_GATES_FA.md).'
@@ -112,6 +166,7 @@ jobs:
             artifacts/installer/*.exe
             artifacts/ShavinCalendar-Portable-win-x64.zip
             artifacts/publish/win-x64/**
+            artifacts/signing/signature-verification.json
             docs/evidence/**
             docs/screenshots/**
             SHA256SUMS.txt

@@ -8,7 +8,7 @@
 
 - **تأیید مستقل WPF/WebView2 توسط تیم انجام نشده است.** محیط ساخت Linux بود. کاربر نصب و اجرای موفق روی Windows را گزارش کرده است، اما نسخه Windows، WebView2، DPI، لاگ و ویدئو ارائه نشده‌اند. رفتار واقعی پنجره شفاف، Acrylic، DPI مختلط، Tray، نوتیفیکیشن، Startup و WebView2 Runtime باید طبق `WINDOWS_VALIDATION_CHECKLIST_FA.md` تأیید شود.
 - **Setup/Uninstall توسط تیم روی Windows اجرا نشده است.** نصب‌کننده با NSIS ساخته شده و فایل آن وجود دارد. کاربر نصب موفق را گزارش کرده، اما ارتقا، حذف، Repair و رفتار WebView2 missing هنوز با شواهد کامل تأیید نشده است.
-- **امضای Authenticode ندارد.** SmartScreen ممکن است هشدار دهد. روش امضا در `SIGNING_FA.md` آمده است.
+- **امضای Authenticode ندارد.** SmartScreen ممکن است هشدار دهد. مسیر امن امضا در CI آماده شده است (SHV-17: محیط `release-signing` و دو Secret)، اما هیچ گواهی تنظیم نشده و اجرای واقعی `signtool` **NOT RUN** است؛ جزئیات در `SIGNING_FA.md`.
 - **CI ویندوزی متصل است، اما Runtime را اجرا نمی‌کند.** workflowهای `.github/workflows/` (`pr-validation.yml`، `nightly-validation.yml`، `release-windows.yml`) روی GitHub Actions اجرا می‌شوند؛ آخرین اجرای کامل PR پیش از commitهای مستندات (run `51610324962`، ۲۰۲۶-۱۲-۲۴، head `4bee065`، PR #75) job `build` را روی `windows-latest` و job `browser` را روی `ubuntu-24.04` با موفقیت گذراند. merge commit `34b0668` خودش check run ندارد چون `push` به `main` اجرایی ندارد. این اجراها فقط build و تست خودکارند و WPF/WebView2، Tray، Startup و نصب‌کننده را اجرا نمی‌کنند؛ از WIN-VALIDATION-01 nightly فقط اسکریپت NSIS را روی Windows **کامپایل** می‌کند (اجرای تأییدشده: run `51608188714`، NSIS 3.13) و اجرای Setup/Uninstall همچنان NOT RUN است. ماتریس کامل: `WINDOWS_VALIDATION_CHECKLIST_FA.md` بخش ۰-الف.
 - **بازخورد میدانی کاربر:** نصب موفق، اما رفتار Dock/Hover، خوانایی ساعت، عمق تنظیمات، شخصی‌سازی و سرعت رضایت‌بخش نیست. تحلیل کامل در `AI_AUDIT_AND_IMPROVEMENT_BRIEF_FA.md`.
 - **موارد وابسته به Windows که هنوز تأیید نشده‌اند (NOT RUN):** این دور در Linux اجرا شده و فقط Chromium/Node و کامپایل WPF را پوشش می‌دهد. رفتارهای زیر باید با ماوس، صفحه‌کلید و سیستم واقعی Windows دیده شوند و هیچ‌کدام «تأییدشده» نیستند:
@@ -104,7 +104,8 @@
   WebView2/DevTools خارج از این قرارداد است. هیچ ادعای رمزگذاری کل‌دیسک یا رمزگذاری
   داده‌ی زنده وجود ندارد. جزئیات در `BACKUP_ENCRYPTION_FA.md`.
 - audit امنیتی مستقل انجام نشده است.
-- نصب‌کننده امضا نشده است.
+- نصب‌کننده امضا نشده است (رکورد تأیید امضا وجود ندارد؛ `signing` = not-run).
+- امضای `Uninstall.exe` که NSIS هنگام نصب می‌سازد در این نسخه انجام نمی‌شود.
 - هیچ سرویس پس‌زمینه یا به‌روزرسانی خودکار امنیتی وجود ندارد؛ به‌روزرسانی Runtime WebView2 توسط Microsoft Edge Update انجام می‌شود.
 
 ## ۹. تست
