@@ -95,6 +95,7 @@ Start here:
 - [`docs/INSTALL_FA.md`](docs/INSTALL_FA.md) — installation, upgrade and uninstall
 - [`docs/USER_GUIDE_FA.md`](docs/USER_GUIDE_FA.md) — user guide
 - [`docs/ARCHITECTURE_FA.md`](docs/ARCHITECTURE_FA.md) — architecture
+- [`docs/STORAGE_GROWTH_FA.md`](docs/STORAGE_GROWTH_FA.md) — storage growth contract and annual sharding decision (ADR-016)
 - [`docs/DEVELOPER_GUIDE_FA.md`](docs/DEVELOPER_GUIDE_FA.md) — developer build guide
 - [`docs/FEATURE_MATRIX_FA.md`](docs/FEATURE_MATRIX_FA.md) — implemented vs missing features
 - [`docs/KNOWN_LIMITATIONS_FA.md`](docs/KNOWN_LIMITATIONS_FA.md) — known limitations

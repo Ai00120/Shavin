@@ -1538,3 +1538,18 @@ python3 scripts/make_manifest.py --final
   applied, and a WEEKLY week is sorted chronologically, so `BYDAY=FR,MO` means
   Friday then the following Monday, never the order the tokens were written.
   Guarded by `tests-js/recurrence.test.js` and `tests-js/browser/integration.mjs`.
+- Storage growth is a decided contract, not a runtime change yet (SHV-06,
+  ADR-016): the 5 MiB single document is the shipped ceiling and is reached at
+  roughly 5,000 events (~980 canonical bytes each) or ~17,000 trade plans
+  (~300 bytes each), so `events` and `trades` will be sharded by Jalali year
+  (`shards/g<NNNNNN>/<collection>-<JYYYY>.json`, key = `isoToJalali` of the
+  record's own `start.date`/`date`, master and its nested overrides together)
+  with the manifest in the core document, immutable generation folders, the
+  core document as the single commit point, set-based backups, a 20 MiB
+  aggregate budget tied to the existing bridge envelope, and `schemaVersion: 5`
+  so a v4 build opens a sharded document read-only instead of empty. The 5 MiB
+  per-file cap is never raised silently. No shard code exists yet:
+  `schemaVersion` stays 4 and `DataFileStore` is still the single-file writer.
+  Contract in `docs/STORAGE_GROWTH_FA.md`, decision in ADR-016, guarded by
+  `tests-js/storage-growth-adr.test.js`. SHV-07 implements it; Windows runtime
+  evidence is NOT RUN.
