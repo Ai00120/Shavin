@@ -108,7 +108,7 @@ test('a mode change and a window resize both flush the deferred notices', () => 
   const flush = methodBody(APP, 'flushDeferredOverlays');
   assert.ok(flush.includes('flushPendingToasts()'), 'the toast queue is flushed');
   assert.ok(flush.includes('this._reminderTray.flush()'), 'the reminder tray is flushed');
-  assert.match(APP, /const onResize = createResizeCoalescer\(\(\) => \{\s*this\.flushDeferredOverlays\(\);\s*this\.fitNoteFields\(\);\s*this\.updatePanelScrollAffordance\(\);\s*(?:\/\/[^\n]*\n\s*)?this\.syncWindowChrome\(\);\s*\}\);\s*window\.addEventListener\('resize', onResize\);/);
+  assert.match(APP, /const onResize = createResizeCoalescer\(\(\) => \{[\s\S]*?this\.flushDeferredOverlays\(\);\s*this\.fitNoteFields\(\);\s*this\.updatePanelScrollAffordance\(\);\s*(?:\/\/[^\n]*\n\s*)?this\.syncWindowChrome\(\);\s*\}\);\s*window\.addEventListener\('resize', onResize\);/);
 });
 
 // The Undo toast (SHV-04) is a queued notice with an action, so the queue must

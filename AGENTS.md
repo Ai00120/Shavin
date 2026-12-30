@@ -287,6 +287,28 @@ python3 scripts/make_manifest.py --final
   takes focus; a click stays immediate and `SetMode` calls `Activate()` only
   when asked. Guarded by `tests-js/dock-hover.test.js` and
   `tests-js/browser/dock-hover.mjs`.
+- The dock hint is painted by the page, never by a native `title` balloon
+  (SHV-08): a Chromium `title` is an OS-level balloon pinned to the position it
+  opened at, so it could stay detached when the host moved or resized the one
+  native window. `#dockBtn` keeps its `aria-label`, role and keyboard
+  activation but no `title`, and `js/core/dock-tooltip.js` is pure:
+  `placeDockTooltip` prefers below, flips above when the bottom would clip and
+  clamps inside the visible viewport (a narrower viewport shrinks the bubble
+  instead of overflowing), reporting `placement: 'inside'` when the viewport is
+  the dock capsule itself; `createDockTooltipLifecycle` is
+  `hidden → pending → visible` with a per-enter session id, so a timer that
+  survives a mode change, resize, drag or leave can never reopen it;
+  `dockTooltipGate` allows the hint only in dock mode without a modal, surface
+  switch or drag, offers the hover hint only while `hoverOpenEnabled` is off
+  (hover-open is the stronger affordance on the same control) and lets keyboard
+  focus show it immediately. `app.js` hides it on `pointerleave`, `blur`,
+  `Escape`, any mode change away from dock, every window resize and every
+  `window-state` message, and `style.css` paints it from theme tokens with
+  `pointer-events:none`, a `forced-colors` `Canvas`/`CanvasText` rule and no
+  animation. Other `title` attributes are out of scope and untouched. Guarded
+  by `tests-js/dock-tooltip.test.js` and `tests-js/browser/dock-tooltip.mjs`
+  (which fails with the native-title implementation); docs live in
+  `docs/DOCK_TOOLTIP_FA.md`. Real WPF/WebView2 rendering stays NOT RUN.
 - Dock drag is the UI gesture in `ui/dock-drag.js`: a primary press on the island
   takes pointer capture and stays a click until it travels 5 px, then posts one
   `drag` with a `dragId`; the click window and the hover block are set at drag
