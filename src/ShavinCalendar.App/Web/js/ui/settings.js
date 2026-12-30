@@ -772,10 +772,16 @@ export function openSettings(state) {
   })[status] || status;
 
   const digits = (value) => localizeDigits(value, state.locale, state.prefs.numberingSystem);
+  const yearList = (years) => (years.length
+    ? years.map((year) => digits(year)).join(state.locale === 'fa' ? '، ' : ', ')
+    : t('holidayVerifiedYearsNone'));
   const coverageText = () => {
     const coverage = state.holidays.coverage(state.prefs.holidayCountry, { region: state.prefs.holidayRegion });
     const parts = [coverageStatusText(coverage.status)];
-    if (coverage.years) parts.push(`${t('holidayYears')}: ${digits(coverage.years[0])}–${digits(coverage.years[1])}`);
+    if (coverage.years) {
+      parts.push(`${t('holidayYears')}: ${digits(coverage.years[0])}–${digits(coverage.years[1])}`);
+      parts.push(`${t('holidayVerifiedYears')}: ${yearList(coverage.verifiedYears)}`);
+    }
     const regions = coverage.regions.map((region) => (region === '*' ? t('holidayRegionAllValue') : region));
     parts.push(`${t('holidayRegions')}: ${regions.length ? regions.join('، ') : '—'}`);
     if (coverage.rejected.length) parts.push(`${t('holidayUnavailable')}: ${coverage.rejected.map((item) => item.id || '—').join('، ')}`);
@@ -820,13 +826,21 @@ export function openSettings(state) {
 
   const datasetRows = () => {
     const { datasets, rejected } = state.holidays.report();
-    const rows = datasets.map((item) => h('div', { class: 'dataset-row', dataset: { datasetId: item.id, state: item.status } }, [
-      h('div', { class: 'dataset-head' }, `${item.id} · ${item.version} · ${item.country}${item.region === '*' ? '' : `/${item.region}`}`),
-      h('div', { class: 'dataset-meta' }, `${t('holidayYears')}: ${digits(item.effectiveYears[0])}–${digits(item.effectiveYears[1])} · ${t('holidayRegions')}: ${item.region === '*' ? t('holidayRegionAllValue') : item.region}`),
-      h('div', { class: 'dataset-meta' }, `${t('holidaySource')}: ${item.provider} — ${item.sourceUrl}`),
-      h('div', { class: 'dataset-meta' }, `${t('holidayLicense')}: ${licenseText(item.licenseStatus)} — ${item.license}`),
-      h('div', { class: 'dataset-meta' }, `${t('holidayRetrieved')}: ${item.retrievedAt} · ${t('holidayIntegrity')}: ${t('holidayIntegrityVerified')} · ${t('holidayProvenance')}: ${item.authoritative ? t('holidayProvenanceAuthoritative') : t('holidayProvenanceUnofficial')}`)
-    ]));
+    const rows = datasets.map((item) => {
+      const meta = [
+        h('div', { class: 'dataset-meta' }, `${t('holidayYears')}: ${digits(item.effectiveYears[0])}–${digits(item.effectiveYears[1])} · ${t('holidayVerifiedYears')}: ${yearList(item.verifiedYears)} · ${t('holidayRegions')}: ${item.region === '*' ? t('holidayRegionAllValue') : item.region}`),
+        h('div', { class: 'dataset-meta' }, `${t('holidaySource')}: ${item.provider} — ${item.sourceUrl}`),
+        h('div', { class: 'dataset-meta' }, `${t('holidayLicense')}: ${licenseText(item.licenseStatus)} — ${item.license}`),
+        h('div', { class: 'dataset-meta' }, `${t('holidayRetrieved')}: ${item.retrievedAt} · ${t('holidayIntegrity')}: ${t('holidayIntegrityVerified')} · ${t('holidayProvenance')}: ${item.authoritative ? t('holidayProvenanceAuthoritative') : t('holidayProvenanceUnofficial')}`)
+      ];
+      if (!item.verifiedYears.length) {
+        meta.push(h('div', { class: 'dataset-meta dataset-note', dataset: { yearCoverage: 'unverified' } }, t('holidayCoverageUnverifiedNote')));
+      }
+      return h('div', { class: 'dataset-row', dataset: { datasetId: item.id, state: item.status } }, [
+        h('div', { class: 'dataset-head' }, `${item.id} · ${item.version} · ${item.country}${item.region === '*' ? '' : `/${item.region}`}`),
+        ...meta
+      ]);
+    });
     for (const item of rejected) {
       rows.push(h('div', { class: 'dataset-row', dataset: { datasetId: item.id || '', state: 'unavailable' } }, [
         h('div', { class: 'dataset-head' }, `${item.id || '—'} · ${item.version || '—'}`),

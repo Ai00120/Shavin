@@ -133,7 +133,12 @@ worktree تمیز از `HEAD` (`a561818`) بدون هیچ تغییری بازت�
 | ۷ | `windows-backup-restore` | DAT-01 | stable | not-run | backup/restore واقعی روی Windows اجرا نشده |
 | ۸ | `windows-performance` | PERF-01 | stable | not-run | پروفایل WPF/WebView2 روی Windows اجرا نشده |
 | ۹ | `signing` | R-18 | stable | not-run | گواهی Code Signing موجود نیست؛ بسته unsigned است |
-| ۱۰ | `holiday-licence` | HOL-01 | stable | partial | `ir-official` و `un-observances` هر دو `licenseStatus: unconfirmed` هستند (R-15) |
+| ۱۰ | `holiday-licence` | HOL-01 | stable | partial | `ir-official` و `un-observances` هر دو `licenseStatus: unconfirmed` هستند و `ir-official` هیچ سال تأییدشده‌ای هم ندارد (R-15) |
+
+دروازه‌ی `holiday-licence` سه حالت دارد: هش نامعتبر → `fail`؛ مجوز تأییدنشده →
+`partial` با نام dataset و وضعیت مجوز؛ و بازه‌ی سالی که `verifiedYears` خالی
+دارد → `partial` با متن `no source-verified year`، حتی اگر مجوز تأیید شده باشد.
+یک بازه‌ی `effectiveYears` به‌تنهایی هرگز دروازه را پاس نمی‌کند (SHV-14).
 
 قاعده‌ی محاسبه‌ی وضعیت:
 

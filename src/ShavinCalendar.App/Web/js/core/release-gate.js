@@ -212,11 +212,22 @@ function holidayGate(datasets) {
   const broken = list.filter((item) => text(item.integrity) !== 'verified');
   if (broken.length) return { status: 'fail', detail: `integrity not verified: ${broken.map((item) => item.id).join(', ')}` };
   const unclear = list.filter((item) => !AUTHORITATIVE_LICENSE_STATUSES.includes(text(item.licenseStatus)));
+  // A declared year range is rule coverage.  Only a year the dataset lists in
+  // `verifiedYears` was checked against its source, so a dataset that declares
+  // the field and lists no year cannot satisfy the gate however wide its range.
+  const unverified = list.filter((item) => Array.isArray(item.verifiedYears) && item.verifiedYears.length === 0);
+  const unverifiedDetail = unverified
+    .map((item) => `${item.id} (${Array.isArray(item.effectiveYears) ? item.effectiveYears.join('–') : 'years'})`)
+    .join(', ');
   if (unclear.length) {
+    const licenceDetail = `licence not cleared: ${unclear.map((item) => `${item.id}=${item.licenseStatus || 'unknown'}`).join(', ')}`;
     return {
       status: 'partial',
-      detail: `licence not cleared: ${unclear.map((item) => `${item.id}=${item.licenseStatus || 'unknown'}`).join(', ')}`
+      detail: unverified.length ? `${licenceDetail}; no source-verified year: ${unverifiedDetail}` : licenceDetail
     };
+  }
+  if (unverified.length) {
+    return { status: 'partial', detail: `no source-verified year: ${unverifiedDetail}` };
   }
   return { status: 'pass', detail: `${list.length} dataset(s) verified with a cleared licence` };
 }
