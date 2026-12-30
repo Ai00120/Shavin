@@ -49,6 +49,14 @@ ManifestDPIAware true
 !ifndef SETUP_OUTFILE
   !define SETUP_OUTFILE "..\artifacts\installer\ShavinCalendar-${APP_VERSION}-Setup.exe"
 !endif
+; Documentation sources are overridable for the same reason as the payload: the
+; contract test compiles against a throwaway allowlisted docs tree.
+!ifndef DOCS_DIR
+  !define DOCS_DIR "..\docs"
+!endif
+!ifndef LICENSES_DIR
+  !define LICENSES_DIR "..\LICENSES"
+!endif
 
 Name "${APP_NAME} ${APP_VERSION}"
 OutFile "${SETUP_OUTFILE}"
@@ -458,10 +466,21 @@ Section "Shavin Calendar" SecApp
 
   SetOutPath "$StageDir"
   File /r "${PAYLOAD_DIR}\*.*"
+  ; Installed user documentation is an explicit allowlist (SHV-13).  The
+  ; repository docs tree is ~62 MB and mostly engineering evidence, so it is
+  ; never copied recursively into the product.  A new user-facing document is
+  ; added here on purpose, and installer-contract.test.js asserts this list.
   SetOutPath "$StageDir\docs"
-  File /r "..\docs\*.*"
+  File "${DOCS_DIR}\README_FA.md"
+  File "${DOCS_DIR}\INSTALL_FA.md"
+  File "${DOCS_DIR}\INSTALLATION_TROUBLESHOOTING_FA.md"
+  File "${DOCS_DIR}\USER_GUIDE_FA.md"
+  File "${DOCS_DIR}\PRIVACY_FA.md"
+  File "${DOCS_DIR}\THIRD_PARTY_NOTICES_FA.md"
+  File "${DOCS_DIR}\RELEASE_NOTES_FA.md"
+  File "${DOCS_DIR}\KNOWN_LIMITATIONS_FA.md"
   SetOutPath "$StageDir\docs\LICENSES"
-  File /r "..\LICENSES\*.*"
+  File /r "${LICENSES_DIR}\*.*"
   SetOutPath "$StageDir\docs"
   File "..\VERSION.txt"
   SetOutPath "$StageDir"
