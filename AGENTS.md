@@ -1280,6 +1280,20 @@ python3 scripts/make_manifest.py --final
   `tests-js/browser/icon-targets.mjs` (popup, full toolbar and settings header
   at 1280×800 and 960×700, both locales).
 
+- Calendar navigation chevrons follow the reading direction (SHV-09): every
+  previous/next control in the Popup and Full surfaces — the popup month
+  chevrons, the full month/week/day chevrons and the dynamically rendered
+  review/report period chevrons — carries `data-calendar-nav="prev|next"`, and
+  one scoped rule
+  (`[dir="rtl"] [data-calendar-nav] .icon{transform:scaleX(-1)}`) mirrors only
+  those icons, so RTL Previous points right and Next points left while LTR keeps
+  its direction. The glyph symbol, `aria-label`, id and click handler are
+  unchanged, and a disclosure, dropdown, task-link or decorative chevron without
+  the marker is never flipped. No data, schema or preference change. Guarded by
+  `tests-js/nav-chevrons.test.js` and `tests-js/browser/nav-chevrons.mjs`
+  (popup and full month/week/day in fa and en, review/report, plus an unmarked
+  decoy chevron). Real WPF/WebView2 rendering is NOT RUN.
+
 - Calendar day readability (UI-06) is one token-based contract for the popup and
   the full month grid. The secondary Gregorian number is `--fs-9` at 500 weight
   beside the day number in the popup (the 34px cell keeps the date row on one
