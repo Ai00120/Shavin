@@ -13,6 +13,20 @@
 
 ### افزوده
 
+- مسیر امن امضای Authenticode در انتشار (SHV-17): job بسته‌بندی
+  `release-windows` در محیط محافظت‌شده `release-signing` و با دو Secret
+  (`AUTHENTICODE_PFX_BASE64`، `AUTHENTICODE_PFX_PASSWORD`) اجرا می‌شود و بعد از
+  اعتبارسنجی کامل و قبل از checksum/manifest، باینری‌های منتشرشده و Setup را با
+  `signtool sign /fd SHA256 /tr … /td SHA256` امضا و با `signtool verify /pa /all`
+  تأیید می‌کند. هیچ گواهی، رمز یا PFX در مخزن نیست و هیچ workflow دیگری Secret
+  نمی‌خواند. وضعیت امضا از یک رکورد تأیید
+  (`artifacts/signing/signature-verification.json`) مشتق می‌شود: `release-gate.mjs`
+  هر digest را دوباره روی فایل واقعی حساب می‌کند و `make_manifest.py` هم
+  `signed` و هم پسوند `-unsigned` برچسب را از همان رکورد می‌گیرد. بیلد بدون
+  گواهی صادقانه unsigned می‌ماند؛ با `--require-signing`/`SHV_REQUIRE_SIGNING=1`/
+  `Signing required: yes` نبودِ گواهی، گواهی ناقص، گواهی منقضی یا تأیید ناموفق
+  بیلد stable را fail می‌کند. اجرای واقعی `signtool` و SmartScreen در این
+  checkout **NOT RUN** است (`docs/SIGNING_FA.md`).
 - شفاف‌سازی پوشش سالانه و منشأ مجوز تعطیلات ایران (SHV-14): `effectiveYears`
   یک بازه است و `verifiedYears` (فهرست جدید و اختیاری در فایل dataset) می‌گوید
   کدام سال‌ها واقعاً با منبع بررسی شده‌اند. `ir.json` به `2026.2` رفت و

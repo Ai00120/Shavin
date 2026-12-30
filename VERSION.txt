@@ -7,3 +7,4 @@ Build date: not built (version metadata update only)
 Windows runtime executed: no
 Windows installer executed: no
 Authenticode signed: no
+Signing required: no

@@ -27,6 +27,53 @@ import {
 } from '../src/ShavinCalendar.App/Web/js/core/release-gate.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const THUMBPRINT = 'c'.repeat(64);
+
+// A verified signature is a record for the shipped bytes, not a boolean the
+// caller can set (SHV-17), so every snapshot that expects a signed build needs
+// one record per required artifact plus the digests the collector measured.
+function signatureRecord(role, name) {
+  return {
+    format: 'shavin-signature-verification',
+    version: 1,
+    role,
+    name,
+    path: `artifacts/signing-test/${name}`,
+    sha256: GOOD,
+    status: 'valid',
+    digestAlgorithm: 'SHA256',
+    signer: {
+      subject: 'CN=Shavin Calendar',
+      issuer: 'CN=Test Code Signing CA',
+      thumbprintSha256: THUMBPRINT,
+      notAfter: '2027-12-01T00:00:00Z'
+    },
+    timestamp: { status: 'valid', authority: 'http://timestamp.digicert.com', time: '2026-12-30T10:00:00Z' }
+  };
+}
+
+function signingSnapshot() {
+  const records = [
+    signatureRecord('app', 'ShavinCalendar.exe'),
+    signatureRecord('app-assembly', 'ShavinCalendar.dll'),
+    signatureRecord('core-assembly', 'ShavinCalendar.Core.dll'),
+    signatureRecord('setup', 'Setup.exe')
+  ];
+  return {
+    evidence: {
+      format: 'shavin-signature-verification',
+      version: 1,
+      generatedAt: '2026-12-30T10:00:00Z',
+      commit: COMMIT,
+      certificateConfigured: true,
+      digestAlgorithm: 'SHA256',
+      timestampAuthority: 'http://timestamp.digicert.com',
+      artifacts: records
+    },
+    measuredArtifacts: records.map((item) => ({ path: item.path, sha256: item.sha256 })),
+    requiredRoles: records.map((item) => item.role)
+  };
+}
 const CORE = path.join(ROOT, 'src', 'ShavinCalendar.App', 'Web', 'js', 'core', 'release-gate.js');
 const CLI = path.join(ROOT, 'scripts', 'release-gate.mjs');
 const DOC = path.join(ROOT, 'docs', 'RELEASE_QA_GATES_FA.md');
@@ -63,7 +110,7 @@ function fullSnapshot(overrides = {}) {
     schemaVersion: 4,
     suites: { commit: COMMIT, suites },
     artifacts: [{ name: 'Setup.exe', declaredSha256: GOOD, actualSha256: GOOD, bytes: 10 }],
-    signing: { signed: true, verified: true, certificate: 'CN=Shavin Calendar' },
+    signing: signingSnapshot(),
     windowsEvidence: WINDOWS_EVIDENCE_SCENARIOS.flatMap(evidenceForBothVersions),
     holidayDatasets: [{ id: 'ir-official', licenseStatus: 'verified', integrity: 'verified' }],
     blockers: [],
@@ -89,7 +136,7 @@ test('a complete evidence set is the only way to reach stable', () => {
 });
 
 test('an unsigned build can never claim stable', () => {
-  const report = evaluateReleaseGates(fullSnapshot({ signing: { signed: false, verified: false } }));
+  const report = evaluateReleaseGates(fullSnapshot({ signing: { evidence: null } }));
   assert.equal(gateOf(report, 'signing').status, 'not-run');
   assert.equal(report.status, 'release-candidate');
   assert.equal(report.statusLabel, 'release-candidate-unsigned');
@@ -97,9 +144,16 @@ test('an unsigned build can never claim stable', () => {
 });
 
 test('a claimed but unverified signature is not a signature', () => {
-  const report = evaluateReleaseGates(fullSnapshot({ signing: { signed: true, verified: false } }));
-  assert.equal(gateOf(report, 'signing').status, 'not-run');
+  const snapshot = signingSnapshot();
+  snapshot.measuredArtifacts = snapshot.measuredArtifacts.map((item) => ({ ...item, sha256: OTHER }));
+  const report = evaluateReleaseGates(fullSnapshot({ signing: snapshot }));
+  assert.equal(gateOf(report, 'signing').status, 'fail');
+  assert.equal(report.signed, false);
   assert.notEqual(report.status, 'stable');
+
+  const claimOnly = evaluateReleaseGates(fullSnapshot({ signing: { signed: true, verified: true } }));
+  assert.equal(gateOf(claimOnly, 'signing').status, 'not-run', 'a boolean claim is not evidence');
+  assert.equal(claimOnly.status, 'release-candidate');
 });
 
 test('an empty snapshot stays developer-preview-unsigned and explains why', () => {

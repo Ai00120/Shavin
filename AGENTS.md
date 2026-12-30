@@ -1572,6 +1572,42 @@ python3 scripts/make_manifest.py --final
   (Windows build/compile/runtime/installer/signing status matrix and workflow
   scope); docs live in `docs/RELEASE_QA_GATES_FA.md` and
   `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md`.
+- Release signing is derived from verification, never asserted (SHV-17, R-18):
+  `js/core/signing.js` is pure and owns the policy (`REQUIRED_SIGNED_ARTIFACTS`
+  for `ShavinCalendar.exe`, `ShavinCalendar.dll`, `ShavinCalendar.Core.dll` and
+  the Setup; the portable/master ZIPs are covered transitively, `Uninstall.exe`
+  stays a documented gap), the secret names (`AUTHENTICODE_PFX_BASE64`,
+  `AUTHENTICODE_PFX_PASSWORD`), `TIMESTAMP_AUTHORITY` (`HTTP` RFC 3161, `/tr` +
+  `/td SHA256`), `planSigning` (a preview run skips and never fails without a
+  certificate, a run that requires signing fails closed),
+  `validateSignatureRecord`/`evaluateSignatureEvidence` (a record is a signature
+  only for the bytes it was verified against, with a signer identity and a
+  timestamp) and `signingStatusLabel` (the `-unsigned` suffix follows
+  verification only). `scripts/windows/Invoke-AuthenticodeSigning.ps1` is the
+  only signer: it reads the two secrets from the environment, decodes the PFX to
+  `$env:RUNNER_TEMP` under a random name, imports it to `Cert:\CurrentUser\My`
+  and deletes the file again, signs by thumbprint with `signtool sign /fd SHA256
+  /sha1 … /tr … /td SHA256`, verifies with `signtool verify /pa /all` plus
+  `Get-AuthenticodeSignature`, writes
+  `artifacts/signing/signature-verification.json` and removes the imported
+  certificate in `finally`, so the passphrase never reaches a child process
+  command line. The step runs only in the `package` job of
+  `release-windows.yml`, inside the protected `release-signing` environment and
+  after the validation tier, and before `make_portable.py`/`make_manifest.py`/
+  `release-gate.mjs --strict`, so the published hashes describe the signed
+  bytes; PR and nightly workflows read no secret at all. `release-gate.mjs`
+  re-hashes every recorded path (`stale-evidence` is a `fail`, a missing record
+  is `not-run`), and `--strict` fails closed when signing is required
+  (`--require-signing`, `SHV_REQUIRE_SIGNING=1` or `Signing required: yes`).
+  `scripts/release_signing.py` mirrors the same rules for `make_manifest.py`
+  (derived `signed` + `signature` block), `make_portable.py` and the label
+  suffix, and a Node test keeps both implementations on the same fixtures.
+  Guarded by `tests-js/signing.test.js`, the updated
+  `tests-js/release-gate.test.js` and the workflow-scope test in
+  `tests-js/windows-validation-docs.test.js`; docs live in
+  `docs/SIGNING_FA.md`. No certificate is committed, no secret is printed, real
+  `signtool` execution and Windows SmartScreen are NOT RUN, and a preview build
+  stays `developer-preview-unsigned`.
 - Typography and control polish (UI-08) is one token system, not per-screen
   overrides: `--control-h` 36px (`--control-h-sm` 30), `--control-radius`/
   `-lg`/`-sm`, `--control-px`, `--label-weight`, `--heading-weight` and the

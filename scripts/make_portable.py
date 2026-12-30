@@ -7,6 +7,7 @@ import zipfile
 from pathlib import Path
 
 from product_version import product_version
+from release_signing import signature_state
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLISH = ROOT / "artifacts" / "publish" / "win-x64"
@@ -14,6 +15,13 @@ STAGE_ROOT = ROOT / "artifacts" / "portable"
 STAGE = STAGE_ROOT / "ShavinCalendar-Portable-win-x64"
 OUT = ROOT / "artifacts" / "ShavinCalendar-Portable-win-x64.zip"
 VERSION = product_version()
+# The readme must not call a signed build unsigned (SHV-17).
+SIGNATURE = signature_state()
+SIGNING_NOTE = (
+    "این نسخه امضای Authenticode دارد و با signtool verify تأیید شده است."
+    if SIGNATURE["verified"]
+    else "این نسخه امضای Authenticode ندارد و Preview است."
+)
 
 if not (PUBLISH / "ShavinCalendar.exe").exists():
     raise SystemExit("Run scripts/build-windows.sh first: published EXE is missing.")
@@ -39,7 +47,7 @@ readme = f"""تقویم شاوین {VERSION} — نسخه Portable
 3. Microsoft Edge WebView2 Evergreen Runtime باید نصب باشد.
 4. داده‌ها در %LOCALAPPDATA%\\ShavinCalendar ذخیره می‌شوند (نه کنار EXE).
 5. برای انتقال داده از تنظیمات -> خروجی داده یا پشتیبان JSON استفاده کنید.
-6. این نسخه امضای Authenticode ندارد و Preview است.
+6. {SIGNING_NOTE}
 
 راهنمای کامل: docs/README_FA.md
 چک‌لیست ویندوز: docs/WINDOWS_VALIDATION_CHECKLIST_FA.md

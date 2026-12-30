@@ -62,7 +62,9 @@ Name "${APP_NAME} ${APP_VERSION}"
 OutFile "${SETUP_OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\ShavinCalendar"
 InstallDirRegKey HKCU "${APP_REG}" "InstallDir"
-BrandingText "${APP_NAME} ${APP_VERSION} — unsigned preview"
+; Signing state is not asserted in the product branding: a signed release would
+; otherwise ship an installer that calls itself unsigned (SHV-17).
+BrandingText "${APP_NAME} ${APP_VERSION}"
 ShowInstDetails show
 ShowUninstDetails show
 
@@ -73,7 +75,7 @@ VIAddVersionKey /LANG=1033 "CompanyName" "${APP_PUBLISHER}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${APP_NAME} installer"
 VIAddVersionKey /LANG=1033 "FileVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright Shavin Calendar contributors"
-VIAddVersionKey /LANG=1033 "Comments" "Unsigned developer preview. See RELEASE_NOTES_FA.md."
+VIAddVersionKey /LANG=1033 "Comments" "See RELEASE_NOTES_FA.md for the release status and signing state."
 
 !define MUI_ICON "..\src\ShavinCalendar.App\Web\assets\app.ico"
 !define MUI_UNICON "..\src\ShavinCalendar.App\Web\assets\app.ico"

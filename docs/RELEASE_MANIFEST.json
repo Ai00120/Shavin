@@ -4,6 +4,13 @@
   "status": "developer-preview-unsigned",
   "releaseLabel": "4.12.0-preview.1",
   "signed": false,
+  "signature": {
+    "signed": false,
+    "verified": false,
+    "scheme": "Authenticode",
+    "digestAlgorithm": "SHA256",
+    "artifacts": []
+  },
   "builtAtUtc": null,
   "buildHost": null,
   "prerequisites": {
@@ -48,7 +55,7 @@
   "limitations": [
     "WPF/WebView2 runtime not executed on Windows in the build environment",
     "NSIS installer not executed on Windows in the build environment",
-    "No Authenticode signature (no certificate available)",
+    "No Authenticode signature (no certificate configured for this build)",
     "Hijri dates are observational and may differ by 1-2 days",
     "iCalendar support is a documented subset",
     "Reminders use tray balloon notifications while the app is running; OS-level scheduling and snooze actions are not implemented",

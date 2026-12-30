@@ -10,13 +10,19 @@
 //
 // Usage:
 //   node scripts/release-gate.mjs [--json] [--strict] [--no-write] [--markdown]
+//     [--require-signing]
 //     [--manifest <path>] [--sums <path>] [--windows-dir <path>]
 //     [--installer-lifecycle <path>] [--suites <path>] [--blockers <path>]
-//     [--out <path>]
+//     [--signature <path>] [--out <path>]
 //
 // `--strict` is the packaging check: it exits non-zero when a declared artifact
-// is missing or its SHA-256 does not match, or when a release label disagrees
-// with the evaluated status.  Without it the script only reports.
+// is missing or its SHA-256 does not match, when a release label disagrees with
+// the evaluated status, or when signing was requested for this packaging run
+// (--require-signing, SHV_REQUIRE_SIGNING=1 or `Signing required: yes` in
+// VERSION.txt) and the signature did not verify.  Without it the script only
+// reports.  A signature is never taken from a claim: the value comes from the
+// `signtool verify` record in artifacts/signing/signature-verification.json,
+// matched against the SHA-256 of the bytes on disk (SHV-17).
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -31,6 +37,12 @@ import {
 } from '../src/ShavinCalendar.App/Web/js/core/release-gate.js';
 import { integrityState } from '../src/ShavinCalendar.App/Web/js/core/holidays.js';
 import { SCHEMA_VERSION } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
+import {
+  REQUIRED_ROLES,
+  SIGNATURE_EVIDENCE_FORMAT,
+  SIGNATURE_EVIDENCE_PATH,
+  planSigning
+} from '../src/ShavinCalendar.App/Web/js/core/signing.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_OUT = path.join(ROOT, 'docs', 'evidence', 'release-gate.json');
@@ -41,16 +53,18 @@ function parseArgs(argv) {
     strict: false,
     write: true,
     markdown: false,
+    requireSigning: process.env.SHV_REQUIRE_SIGNING === '1',
     manifest: path.join(ROOT, 'docs', 'RELEASE_MANIFEST.json'),
     sums: path.join(ROOT, 'SHA256SUMS.txt'),
     windowsDir: path.join(ROOT, 'docs', 'evidence', 'windows'),
     installerLifecycle: path.join(ROOT, 'artifacts', 'installer-lifecycle', 'report.json'),
     suites: path.join(ROOT, 'docs', 'evidence', 'suites.json'),
     blockers: path.join(ROOT, 'docs', 'RELEASE_BLOCKERS.json'),
+    signature: path.join(ROOT, ...SIGNATURE_EVIDENCE_PATH.split('/')),
     out: DEFAULT_OUT
   };
   const valued = new Set([
-    'manifest', 'sums', 'windows-dir', 'installer-lifecycle', 'suites', 'blockers', 'out'
+    'manifest', 'sums', 'windows-dir', 'installer-lifecycle', 'suites', 'blockers', 'signature', 'out'
   ]);
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
@@ -58,6 +72,7 @@ function parseArgs(argv) {
     else if (argument === '--strict') options.strict = true;
     else if (argument === '--no-write') options.write = false;
     else if (argument === '--markdown') options.markdown = true;
+    else if (argument === '--require-signing') options.requireSigning = true;
     else if (argument === '--help' || argument === '-h') options.help = true;
     else if (argument.startsWith('--') && valued.has(argument.slice(2))) {
       const value = argv[index + 1];
@@ -103,9 +118,14 @@ function readVersionFile() {
       const match = raw.match(new RegExp(`^${name}:\\s*(.+)$`, 'm'));
       return match ? match[1].trim() : null;
     };
-    return { version: field('Version'), status: field('Status'), signed: field('Authenticode signed') };
+    return {
+      version: field('Version'),
+      status: field('Status'),
+      signed: field('Authenticode signed'),
+      signingRequired: field('Signing required')
+    };
   } catch {
-    return { version: null, status: null, signed: null };
+    return { version: null, status: null, signed: null, signingRequired: null };
   }
 }
 
@@ -223,6 +243,11 @@ function consistencyChecks({ evaluated, versionFile, manifest, checksumLines, ar
     (manifest?.signed === true) === evaluated.signed,
     `manifest signed=${manifest?.signed}, the gates see signed=${evaluated.signed}`
   );
+  add(
+    'version-file-signature',
+    (versionFile.signed === 'yes') === evaluated.signed,
+    `VERSION.txt says Authenticode signed: ${versionFile.signed || 'nothing'}, the gates see signed=${evaluated.signed}`
+  );
   const manifestByName = new Map(artifacts.map((item) => [item.name, item.declaredSha256]));
   const disagreements = checksumLines
     .filter((line) => manifestByName.has(line.name))
@@ -267,6 +292,11 @@ function formatReport(report) {
   for (const level of report.evidenceLevels) {
     lines.push(`  [${level.status.padEnd(7)}] ${level.id.padEnd(24)} ${level.detail}`);
   }
+  lines.push('');
+  lines.push(`Signature: ${report.signing.verified
+    ? `verified${report.signing.identity?.subject ? ` by ${report.signing.identity.subject}` : ''}`
+    : report.signing.present ? `NOT verified (${report.signing.problems.join(', ')})` : 'none (unsigned build)'}`);
+  lines.push(`Signing request: ${report.signing.request.action} (${report.signing.request.reason})`);
   lines.push('');
   lines.push(`Status: ${report.statusLabel}`);
   if (report.reasons.length) {
@@ -324,26 +354,34 @@ function main() {
   const blockers = readBlockers(options.blockers);
   const installerLifecycleRaw = readJson(options.installerLifecycle);
   const installerLifecycle = normalizeInstallerLifecycleReport(installerLifecycleRaw);
+  const signatureEvidence = collectSignatureEvidence(options.signature);
+  const signing = collectSigning(signatureEvidence);
 
   const evaluated = evaluateReleaseGates({
     version: versionFile.version || manifest?.version || null,
     commit,
     schemaVersion: SCHEMA_VERSION,
     artifacts,
-    signing: collectSigning(manifest),
+    signing,
     windowsEvidence: windows.records,
     holidayDatasets,
     suites,
     blockers: blockers.blockers,
     blockersSupplied: blockers.supplied
   });
-  const signing = collectSigning(manifest);
   const evidenceLevels = evaluateEvidenceLevels({
     installerLifecycle: installerLifecycleRaw,
     windowsEvidence: windows.records,
     signing
   });
 
+  const signingRequired = options.requireSigning || /^yes$/i.test(versionFile.signingRequired || '');
+  const signingPlan = planSigning({
+    pfxBase64: process.env.AUTHENTICODE_PFX_BASE64 ? 'present' : '',
+    pfxPassword: process.env.AUTHENTICODE_PFX_PASSWORD ? 'present' : '',
+    required: signingRequired,
+    environment: process.env.SHV_SIGNING_ENVIRONMENT || ''
+  });
   const consistency = consistencyChecks({ evaluated, versionFile, manifest, checksumLines, artifacts });
   const report = {
     product: 'Shavin Calendar',
@@ -382,6 +420,22 @@ function main() {
       records: windows.records.length,
       invalid: [...windows.problems, ...evaluated.invalidWindowsEvidence]
     },
+    signing: {
+      evidencePath: signatureEvidence.file,
+      present: Boolean(signatureEvidence.raw),
+      required: signingRequired,
+      request: { action: signingPlan.action, reason: signingPlan.reason, detail: signingPlan.detail },
+      verified: evaluated.signed,
+      identity: evaluated.signature?.identity || null,
+      artifacts: (signatureEvidence.raw?.artifacts || []).map((item) => ({
+        role: typeof item?.role === 'string' ? item.role : null,
+        name: typeof item?.name === 'string' ? item.name : null,
+        path: typeof item?.path === 'string' ? item.path : null,
+        status: typeof item?.status === 'string' ? item.status : null,
+        measured: (signatureEvidence.measured.find((entry) => entry.path === item?.path)?.sha256 ?? null) !== null
+      })),
+      problems: evaluated.signature?.problems || []
+    },
     holidayDatasets,
     suiteEvidence: evaluated.suiteEvidence,
     consistency
@@ -399,17 +453,53 @@ function main() {
   const labelBroken = consistency.some((check) => !check.ok);
   if (options.strict) {
     const artifactGate = evaluated.gates.find((gate) => gate.id === 'artifacts-checksums');
-    if (artifactGate.status !== 'pass' || labelBroken) return 1;
+    const signingGate = evaluated.gates.find((gate) => gate.id === 'signing');
+    const problems = [];
+    if (artifactGate.status !== 'pass') problems.push(`artifacts-checksums is ${artifactGate.status}: ${artifactGate.detail}`);
+    if (labelBroken) problems.push('release labels disagree with the evaluated status');
+    // Fail closed: a release that declares a signature must not be produced
+    // without a verified one, whatever the reason (missing secret, incomplete
+    // secret, wrong passphrase, expired certificate, failed verification).
+    if (signingRequired && signingGate.status !== 'pass') {
+      problems.push(`signing is required but the signature gate is ${signingGate.status}: ${signingGate.detail}`);
+    }
+    if (problems.length) {
+      for (const problem of problems) process.stderr.write(`strict: ${problem}\n`);
+      return 1;
+    }
   }
   return 0;
 }
 
-function collectSigning(manifest) {
-  const signed = manifest?.signed === true || manifest?.signature?.signed === true;
+// The signature is read from the verification record, never from the manifest.
+// Every recorded path is re-hashed here, so a record that was written for other
+// bytes cannot describe the artifacts this run would ship.
+function collectSignatureEvidence(file) {
+  const raw = readJson(file);
+  const declared = raw && raw.format === SIGNATURE_EVIDENCE_FORMAT && Array.isArray(raw.artifacts)
+    ? raw.artifacts
+    : [];
+  const measured = [...new Set(
+    declared
+      .map((item) => (typeof item?.path === 'string' ? item.path.trim() : ''))
+      .filter(Boolean)
+  )].map((relative) => {
+    const absolute = path.resolve(ROOT, relative);
+    const inside = absolute.startsWith(`${ROOT}${path.sep}`);
+    const sha256Value = inside && fs.existsSync(absolute) && fs.statSync(absolute).isFile()
+      ? sha256(absolute)
+      : null;
+    return { path: relative, sha256: sha256Value };
+  });
+  return { raw, measured, file: path.relative(ROOT, file) };
+}
+
+function collectSigning(evidenceFile) {
   return {
-    signed,
-    verified: signed && manifest?.signature?.verified === true,
-    certificate: typeof manifest?.signature?.certificate === 'string' ? manifest.signature.certificate : null
+    signed: false,
+    evidence: evidenceFile.raw,
+    measuredArtifacts: evidenceFile.measured,
+    requiredRoles: [...REQUIRED_ROLES]
   };
 }
 
