@@ -162,6 +162,7 @@ Get-FileHash .\Portable\ShavinCalendar-Portable-win-x64.zip -Algorithm SHA256
 - `INSTALL_FA.md` — نصب، ارتقا، حذف، Portable
 - `USER_GUIDE_FA.md` — راهنمای کامل کاربر
 - `DATA_AND_BACKUP_FA.md` — داده، مهاجرت، پشتیبان، بازیابی
+- `STORAGE_GROWTH_FA.md` — قرارداد رشد ذخیره‌سازی، sharding سالانه و ظرفیت (ADR-016)
 - `ARCHITECTURE_FA.md` — معماری و تصمیم‌ها
 - `PRIVACY_FA.md` — حریم خصوصی و امنیت
 - `THREAT_MODEL_FA.md` — مدل تهدید، سطح حمله، کنترل‌ها و ریسک‌های باقی‌مانده
