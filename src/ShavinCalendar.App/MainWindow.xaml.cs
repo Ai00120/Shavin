@@ -194,6 +194,14 @@ public partial class MainWindow : Window
     // A display re-placement that waits while a maximized window is minimized
     // carries the maximize request to the deferred restore.
     private bool _pendingMaximized;
+    // Bounded diagnostics for the reported drag/maximize instability (SHV-15).
+    // They only ever hold state names, result codes and numeric geometry; a
+    // refused drag and a transition sequence are what the report is made of.
+    private readonly WindowTransitionTracker _windowTransitions = new();
+    private readonly WindowEventCounter _dragRefusals = new();
+    private WindowStateSnapshot _lastWindowSnapshot = WindowStateSnapshot.Unknown;
+    private bool _windowRepeatingReported;
+    private bool _dragRefusalBurstReported;
     // Window transparency (P7-01).  The UI owns the persisted percent and the
     // high-contrast rule; the host only clamps it to the readability floor.
     private double _windowOpacity = 1;
@@ -323,6 +331,9 @@ public partial class MainWindow : Window
         // exact device-pixel position instead of an approximated DIP one.
         ApplyDockPlacement();
         ApplyWindowRegion();
+        // Baseline for the bounded transition diagnostics: the first sample is
+        // the state the window starts in, not a transition into it.
+        _lastWindowSnapshot = CaptureWindowSnapshot();
         // A borderless WPF window maximizes to the monitor bounds and covers the
         // taskbar. Constrain the native maximize to the work area so the
         // maximized full surface stays distinct from genuine fullscreen.
@@ -739,6 +750,9 @@ public partial class MainWindow : Window
         else if (state != WindowState.Minimized)
             _minimizedFromMaximized = false;
         _lastWindowState = state;
+        // Recorded before the host-owned guard returns, so a transition the
+        // host asked for and one Windows performed are both visible in the log.
+        RecordWindowStateTransition(_settingWindowState || _settingMode ? "host" : "native");
         if (_settingWindowState || !IsLoaded) return;
 
         // A maximize or restore the host did not perform (Win+Up, the system
@@ -755,7 +769,6 @@ public partial class MainWindow : Window
                 _fullPresentation = presentation;
                 CaptureFullPlacement();
                 SaveFullPlacement();
-                AppLog.Info($"Full window presentation changed. Presentation={presentation}");
             }
         }
 
@@ -1116,15 +1129,17 @@ public partial class MainWindow : Window
     // keeps the canonical device-pixel position exact across mixed DPI.
     private bool TryNativeDrag()
     {
-        // A fullscreen window owns the monitor box; moving it would leave the
-        // monitor uncovered, so the drag is refused instead of silently
-        // turning into a smaller window.
-        if (_fullscreen)
+        // Every reason to refuse the gesture is read before the window is
+        // touched. The refusal used to be decided after a maximized window had
+        // already been restored, so a gesture that was over on arrival produced
+        // a Normal/Maximized round trip (and persisted the restored box) for a
+        // window that never moved. A refusal is a no-op now.
+        var plan = WindowDragPolicy.Plan(ReadDragFacts());
+        if (!plan.Accepted)
         {
-            AppLog.Warning("Native window drag was refused in fullscreen.");
+            ReportDragRefusal(plan.Refusal);
             return false;
         }
-        if (_nativeDragActive) return false;
 
         _nativeDragActive = true;
         try
@@ -1132,12 +1147,11 @@ public partial class MainWindow : Window
             // A title-bar drag on a maximized window restores it first; without
             // this SetWindowPos would leave the maximized box where Windows put
             // it. The dock is never maximized, so this only affects Full.
-            var wasMaximized = !_fullscreen && WindowState == WindowState.Maximized;
-            if (wasMaximized) WindowState = WindowState.Normal;
+            if (plan.RestoreFromMaximized) WindowState = WindowState.Normal;
             var moved = RunDragLoop();
-            // A click that never travelled, a refused fast gesture or Escape
-            // must put a maximized window back instead of leaving it restored.
-            if (!moved && wasMaximized && !_fullscreen && _mode == "full" &&
+            // A click that never travelled or Escape must put a maximized window
+            // back instead of leaving it restored.
+            if (!moved && plan.RestoreFromMaximized && !_fullscreen && _mode == "full" &&
                 WindowState == WindowState.Normal)
             {
                 WindowState = WindowState.Maximized;
@@ -1155,21 +1169,114 @@ public partial class MainWindow : Window
         }
     }
 
+    // The facts the drag policy decides from, read without touching the window.
+    private WindowDragFacts ReadDragFacts() => new(
+        Fullscreen: _fullscreen,
+        AlreadyDragging: _nativeDragActive,
+        CursorAvailable: NativeMethods.TryGetCursorPosition(out _, out _),
+        ButtonDown: NativeMethods.IsLeftButtonDown(),
+        WindowAvailable: TryReadWindowPixels(out _),
+        Maximized: WindowState == WindowState.Maximized);
+
+    // Diagnostics only: the mode, the presentation name and numeric geometry.
+    // It never reads the document, a preference or any user-authored text.
+    private WindowStateSnapshot CaptureWindowSnapshot()
+    {
+        var presentation = _fullscreen
+            ? WindowPresentation.Fullscreen
+            : WindowState == WindowState.Maximized ? WindowPresentation.Maximized : WindowPresentation.Normal;
+        var minimized = WindowState == WindowState.Minimized;
+        if (TryReadWindowPixels(out var rect))
+        {
+            return new WindowStateSnapshot(
+                _mode,
+                presentation,
+                minimized,
+                rect.Left,
+                rect.Top,
+                ActualWidth > 0 ? ActualWidth : Width,
+                ActualHeight > 0 ? ActualHeight : Height);
+        }
+        return new WindowStateSnapshot(_mode, presentation, minimized, double.NaN, double.NaN, Width, Height);
+    }
+
+    // One line per real transition, plus at most one repeat warning per episode,
+    // so a Normal/Maximized sequence can be counted and attributed instead of
+    // inferred. A repeated pair inside the tracker window is reported once.
+    private void RecordWindowStateTransition(string source)
+    {
+        var snapshot = CaptureWindowSnapshot();
+        var previous = _lastWindowSnapshot;
+        var changed = previous.Presentation != snapshot.Presentation ||
+            previous.Minimized != snapshot.Minimized ||
+            !string.Equals(previous.Mode, snapshot.Mode, StringComparison.Ordinal);
+        if (!changed) return;
+        // The first sample is the baseline, not a transition.
+        if (string.Equals(previous.Mode, WindowStateSnapshot.Unknown.Mode, StringComparison.Ordinal))
+        {
+            _lastWindowSnapshot = snapshot;
+            return;
+        }
+        _lastWindowSnapshot = snapshot;
+        var repeats = _windowTransitions.Record(Environment.TickCount64, previous.Presentation, snapshot.Presentation);
+        AppLog.Info(WindowDiagnostics.StateChanged(source, repeats, previous, snapshot));
+        if (!WindowTransitionTracker.IsRepeating(repeats))
+        {
+            _windowRepeatingReported = false;
+            return;
+        }
+        if (_windowRepeatingReported) return;
+        _windowRepeatingReported = true;
+        AppLog.Warning(WindowDiagnostics.StateRepeating(
+            source, repeats, WindowTransitionTracker.FlapWindowMs, snapshot));
+    }
+
+    // One bounded line per refusal, plus at most one burst warning while the
+    // same gesture keeps being refused, so the reported "Code=0000 events" can
+    // be counted from the log without it flooding.
+    private void ReportDragRefusal(WindowDragRefusal refusal)
+    {
+        var state = CaptureWindowSnapshot();
+        AppLog.Warning(WindowDiagnostics.DragRefused(refusal, state));
+        var count = _dragRefusals.Record(Environment.TickCount64, WindowEventCounter.DefaultWindowMs);
+        if (!WindowEventCounter.IsBurst(count))
+        {
+            _dragRefusalBurstReported = false;
+            return;
+        }
+        if (_dragRefusalBurstReported) return;
+        _dragRefusalBurstReported = true;
+        AppLog.Warning(
+            WindowDiagnostics.DragRefusedBurst(count, WindowEventCounter.DefaultWindowMs, state));
+    }
+
     // The loop runs on a dispatcher frame so the window keeps repainting and
     // the process never looks hung; Escape cancels and restores the start box.
     private bool RunDragLoop()
     {
         var handle = new WindowInteropHelper(this).Handle;
-        if (handle == IntPtr.Zero) return false;
-        if (!NativeMethods.TryGetCursorPosition(out var cursorX, out var cursorY)) return false;
+        if (handle == IntPtr.Zero)
+        {
+            ReportDragRefusal(WindowDragRefusal.WindowUnavailable);
+            return false;
+        }
+        if (!NativeMethods.TryGetCursorPosition(out var cursorX, out var cursorY))
+        {
+            ReportDragRefusal(WindowDragRefusal.CursorUnavailable);
+            return false;
+        }
         if (!NativeMethods.IsLeftButtonDown())
         {
             // The fast gesture was released before the bridge message arrived;
             // moving now would jump the window to a stale point.
-            AppLog.Warning("Native window drag was refused. Code=0000");
+            ReportDragRefusal(WindowDragRefusal.ButtonReleased);
             return false;
         }
-        if (!TryReadWindowPixels(out var start)) return false;
+        if (!TryReadWindowPixels(out var start))
+        {
+            ReportDragRefusal(WindowDragRefusal.WindowUnavailable);
+            return false;
+        }
 
         // A save armed before the press must not write an intermediate point
         // while the window is still travelling. A refused drag above leaves the
@@ -1237,10 +1344,11 @@ public partial class MainWindow : Window
                 CaptureFullPlacement();
                 SaveFullPlacement();
             }
-            AppLog.Info("Native window drag was cancelled.");
+            AppLog.Info(WindowDiagnostics.DragCancelled(CaptureWindowSnapshot()));
             return false;
         }
 
+        AppLog.Info(WindowDiagnostics.DragCompleted(moved, CaptureWindowSnapshot()));
         return moved;
     }
 

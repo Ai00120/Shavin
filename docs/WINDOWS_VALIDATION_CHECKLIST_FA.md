@@ -25,6 +25,7 @@
 | `DPI-MULTI-MONITOR` | DPI 100/125/150/175/200 و چندمانیتور | چک‌لیست بخش ۳ تا ۳-ج با نمایشگر واقعی | Windows 10/11 x64 | `docs/evidence/windows/` (رکوردهای `dpi`/`multi-monitor`) | NOT RUN |
 | `VISUAL-REDESIGN` | بازبینی چشمی بازطراحی در سه سطح Dock/Popup/Full و Settings، شامل کپسول «جزیرهٔ لبه» | بخش ۲ (کپسول و شش تم) + بخش ۳-د (۱۵ سناریو) + رکورد `scenario: runtime` با اسکرین‌شات همان ویندوز | Windows 10/11 x64 با WebView2 Evergreen و DPI ۱۰۰–۲۰۰٪ | `docs/evidence/windows/` (اجرای دستی)؛ همتای Chromium: `tests-js/browser/visual-redesign.mjs` (۱۲۳۲ بررسی) و `docs/screenshots/ui-polish/` | NOT RUN (Chromium PASS؛ شاهد WPF/WebView2 نیست) |
 | `TRASH-MANUAL` | سطل بازیافت: بازگردانی پس از ری‌استارت، حذف همیشگی، خالی کردن سطل، پاک‌سازی ۳۰ روزه، حذف واقعی فایل پیوست | بخش ۱۴ همین چک‌لیست روی `ShavinCalendar.exe` و پوشهٔ واقعی `%LOCALAPPDATA%\ShavinCalendar` | Windows 10/11 x64 با WebView2 Evergreen | `docs/evidence/windows/` (رکورد `scenario: runtime`)؛ همتای خودکار: `tests-js/trash.test.js`، `tests-js/browser/trash.mjs` و `AttachmentPurgeTests` | NOT RUN (Chromium PASS؛ شاهد WPF/WebView2 و حذف واقعی فایل نیست) |
+| `NATIVE-DRAG-MANUAL` | پایداری Drag بومی و گذار Normal/Maximized: Drag هدر Full (Normal و Maximized)، Maximize/Restore با `Win+Up`/`Win+Down` و `Alt+Space`، Minimize/Restore، چرخهٔ Dock/Popup، چندمانیتوره/DPI مختلط و تغییر WorkArea | بخش ۳-د-۱ همین چک‌لیست روی `ShavinCalendar.exe`؛ هارنس `scripts/windows/Invoke-WindowScenarios.ps1` و داوری لاگ با `node scripts/window-log-check.mjs` | Windows 10/11 x64 با WebView2 Evergreen، نشست تعاملی | `docs/evidence/windows/` (رکورد `scenario: runtime` از هارنس)؛ همتای خودکار: `WindowInteractionTests` و `tests-js/window-diagnostics.test.js`؛ جزئیات در `docs/evidence/shv-15-native-drag-reproduction.md` | NOT RUN (بررسی کد و تست Core PASS؛ شاهد WPF/WebView2 نیست) |
 | `AUTHENTICODE-VERIFIED` | امضا و Timestamp | `signtool verify /pa /all` روی EXE/DLL/Setup | Windows + گواهی Code Signing | `docs/SIGNING_FA.md` و خروجی `signtool` | NOT RUN (بسته unsigned است) |
 
 نکته‌های شاهد:
@@ -289,6 +290,32 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\Invoke-Insta
 | ۲۰ | دو مانیتور با DPI مختلط | Maximize روی مانیتور همان پنجره؛ Hit-Test لبه‌ها در هر دو مقیاس درست | |
 | ۲۱ | نمای Full بدون حاشیه‌ی اضافی | محتوا تا لبه‌ی پنجره است (قاب بومی غیرمنتظره‌ای محتوا را جابه‌جا نمی‌کند) و گوشه‌ها مربع‌اند | |
 | ۲۲ | Drag از لبه‌ی بالای هدر (نزدیک گوشه) | لبه بر Caption اولویت دارد و پنجره تغییر اندازه می‌دهد، نه جابه‌جا | |
+
+### ۳-د-۱. پایداری Drag بومی و گذار Maximize (SHV-15) — Critical
+
+> گزارش کاربر: خط `Native window drag was refused. Code=0000` همراه با تغییر سریع
+> Normal/Maximized. این ماتریس همان گزارش را روی Windows بازتولید می‌کند و با بررسی
+> لاگ خود برنامه داوری می‌شود، نه با نگاه به قاب پنجره. اجرای خودکار/راهنمایی‌شده:
+> `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\Invoke-WindowScenarios.ps1 -AppPath <publish>\ShavinCalendar.exe`
+> و داوری هر پنجرهٔ لاگ با `node scripts/window-log-check.mjs <logfile>`.
+> وضعیت این بخش تا اجرای واقعی روی Windows 10/11 x64 **NOT RUN** است؛ همتای خودکار
+> در Linux/CI فقط قرارداد را می‌سنجد
+> (`WindowInteractionTests`، `tests-js/window-diagnostics.test.js`).
+
+| # | سناریو | انتظار | نتیجه |
+|---|---|---|---|
+| ۱ | Drag پنجرهٔ Full (Normal) از هدر | یک `Native window drag completed. Moved=True`؛ بدون `refused` برای همان ژست؛ بدون `Window state is repeating` | |
+| ۲ | Drag پنجرهٔ Maximized از هدر به پایین | ابتدا Restore و سپس حرکت با موس؛ یک گذار `maximized→normal` و هیچ رفت‌وبرگشت اضافه | |
+| ۳ | فشردن و رها کردن هدر Maximized بدون حرکت | هیچ Drag رد‌شده‌ای با رفت‌وبرگشت Normal/Maximized همراه نباشد (نقص گزارش‌شده همین بود) | |
+| ۴ | `Win+Up` / `Win+Down` و تکرار سریع سه‌باره | یک خط `Window state changed. Source=native` برای هر گذار و یک هشدار `Window state is repeating` (نشانهٔ همان توالی گزارش‌شده) | |
+| ۵ | `Alt+Space` و انتخاب Maximize/Restore از منوی سیستم | همان دو گذار با `Source=native`؛ بدون هشدار تکرار | |
+| ۶ | Minimize و بازگردانی از Taskbar | یک گذار با `Minimized=True` و بازگشت به همان حالت (Maximized یا Normal) | |
+| ۷ | چرخهٔ Dock→Popup→Full→Dock (۲۰ بار) | بدون `refused` انباشته؛ بدون تکرار Normal/Maximized؛ همان جای‌گذاری ذخیره‌شده | |
+| ۸ | دو مانیتور با DPI مختلط، Drag جزیره و Maximize روی هر دو | بدون هشدار تکرار؛ `Box` گزارش‌شده با مانیتور مالک هم‌خوان | |
+| ۹ | تغییر Scale نمایشگر یا قطع/وصل مانیتور هنگام باز بودن Full | یک Re-placement؛ بدون هشدار تکرار؛ Dock/Popup در جعبهٔ ذخیره‌شده | |
+| ۱۰ | تغییر WorkArea (جابه‌جایی Taskbar یا نمایش/مخفی‌کردن آن) | پنجره داخل WorkArea می‌ماند؛ بدون گیر کردن در Drag | |
+| ۱۱ | کلیک سریع روی جزیره (فشردن و رها کردن بی‌حرکت) | یا Popup باز می‌شود یا یک `refused` با `Reason=button-released` ثبت می‌شود؛ در هر دو حالت هیچ تغییر Presentation | |
+| ۱۲ | `Escape` در میانهٔ Drag | بازگشت به کادر شروع، یک خط `Native window drag was cancelled` و بدون ذخیرهٔ موقعیت میانی | |
 
 ### ۳-د. حرکت، گذار سطح و باقی‌مانده‌ی Dock (UI-08) — Critical
 

@@ -95,8 +95,40 @@ test('a display change during a drag is applied when the gesture ends', () => {
   assert.match(mainWindow, /ApplyDeferredDragReplacement\(\);/);
 });
 
-test('a title press that never moves restores the maximized full window', () => {
-  assert.match(mainWindow, /var wasMaximized = !_fullscreen && WindowState == WindowState\.Maximized;\s*if \(wasMaximized\) WindowState = WindowState\.Normal;\s*var moved = RunDragLoop\(\);[\s\S]*?if \(!moved && wasMaximized && !_fullscreen && _mode == "full" &&\s*WindowState == WindowState\.Normal\)\s*\{\s*WindowState = WindowState\.Maximized;/);
+test('a refused native drag never changes the window presentation', () => {
+  // SHV-15: the refusal used to be decided after a maximized window had been
+  // restored, so a gesture that was already over produced Normal -> Maximized
+  // for a window that never moved. Every refusal now returns before either
+  // assignment, and the restore/re-maximize pair is gated by the accepted plan.
+  const drag = mainWindow.match(/private bool TryNativeDrag\(\)[\s\S]*?private WindowDragFacts ReadDragFacts/)?.[0] ?? '';
+  const decision = drag.indexOf('WindowDragPolicy.Plan(ReadDragFacts())');
+  const refusal = drag.indexOf('ReportDragRefusal(plan.Refusal)');
+  const restore = drag.indexOf('WindowState = WindowState.Normal');
+  const reMaximize = drag.indexOf('WindowState = WindowState.Maximized');
+  assert.ok(decision > 0, 'the drag facts are decided by the pure policy');
+  assert.ok(refusal > decision, 'a refusal is reported before the window is touched');
+  assert.ok(restore > refusal, 'the restore runs only after the request was accepted');
+  assert.ok(reMaximize > restore, 'the re-maximize runs only after the drag loop');
+  assert.match(drag, /if \(plan\.RestoreFromMaximized\) WindowState = WindowState\.Normal;/);
+  assert.match(drag, /if \(!moved && plan\.RestoreFromMaximized && !_fullscreen && _mode == "full" &&\s*WindowState == WindowState\.Normal\)\s*\{\s*WindowState = WindowState\.Maximized;/);
+  assert.doesNotMatch(drag, /var wasMaximized/, 'the presentation fact comes from the plan, not from a mid-drag read');
+});
+
+test('window transitions are logged once per change with a source and a repeat count', () => {
+  // The reported instability is a refused drag plus a rapid Normal/Maximized
+  // sequence, so a transition is recorded before the host-owned guard returns:
+  // a host transition and one Windows performed both appear, and an alternating
+  // sequence is reported once instead of flooding the log.
+  assert.match(mainWindow, /_lastWindowSnapshot = CaptureWindowSnapshot\(\);/);
+  assert.match(mainWindow, /RecordWindowStateTransition\(_settingWindowState \|\| _settingMode \? "host" : "native"\);/);
+  const handler = mainWindow.match(/private void OnWindowStateChanged[\s\S]*?private void LoadDockPosition/)?.[0] ?? '';
+  const record = handler.indexOf('RecordWindowStateTransition(');
+  const guard = handler.indexOf('if (_settingWindowState || !IsLoaded) return;');
+  assert.ok(record > 0 && record < guard, 'the transition is recorded before the host-owned early return');
+  assert.match(mainWindow, /WindowDiagnostics\.StateChanged\(source, repeats, previous, snapshot\)/);
+  assert.match(mainWindow, /if \(!WindowTransitionTracker\.IsRepeating\(repeats\)\)/);
+  assert.match(mainWindow, /WindowDiagnostics\.StateRepeating\(\s*source, repeats, WindowTransitionTracker\.FlapWindowMs, snapshot\)\);/);
+  assert.match(mainWindow, /var repeats = _windowTransitions\.Record\(Environment\.TickCount64, previous\.Presentation, snapshot\.Presentation\);/);
 });
 
 test('a cancelled native drag restores the canonical start box', () => {

@@ -383,6 +383,39 @@ python3 scripts/make_manifest.py --final
   `tests-js/browser/dock-drag.mjs`, `tests-js/browser/panel-drag.mjs` and the
   Core `DockDragFollowTests`/`DockSnapTests`; real WPF/WebView2 movement is
   still NOT RUN on Windows.
+- Native drag refusal and maximize transitions are decided before the window is
+  touched and are logged once (SHV-15): `WindowDragPolicy.Plan(WindowDragFacts)`
+  in `src/ShavinCalendar.Core/WindowInteraction.cs` is the single decider with a
+  fixed refusal order (`fullscreen` → `already-dragging` →
+  `cursor-unavailable` → `button-released` → `window-unavailable`) and the
+  accepted plan carries `RestoreFromMaximized`, so `TryNativeDrag` reports a
+  refusal and returns before any `WindowState` assignment — the old code
+  restored a maximized window and only then discovered the gesture was over,
+  which logs `Code=0000` **and** a `maximized → normal → maximized` pair for a
+  window that never moved. `WindowDiagnostics` builds one bounded line
+  (`MaxLineLength` 240, non-finite geometry as `nan`, no document reference) for
+  refusal/completion/cancellation and for every transition
+  (`Source=native|host; From=…; To=…; Minimized=…; Repeats=n; Mode=…;
+  Presentation=…; Box=…`), recorded in `OnWindowStateChanged` **before** the
+  host-owned `_settingWindowState` guard so a host transition and one Windows
+  performed are separated. `WindowTransitionTracker` counts alternating
+  Normal/Maximized pairs in a 2000 ms window and warns once from 4 transitions
+  (`Window state is repeating.`); `WindowEventCounter` does the same for refusal
+  bursts (5 in 10 s). `scripts/window-log-check.mjs` applies the same rules to a
+  real log (`oscillation`, `presentation-changed-on-refused-drag`) and
+  `scripts/windows/Invoke-WindowScenarios.ps1` is the Windows harness for the
+  reproduction matrix (native maximize/restore, minimize/restore, fast island
+  press, island drag, plus assisted Full caption drag, maximized header press,
+  `Win+Up`/`Win+Down`, `Alt+Space`, display/DPI change and multi-monitor mixed
+  DPI). The reported user-machine sequence is **NOT REPRODUCED** here; the
+  ordering defect was found by reading the code and is fixed without touching
+  placement, Snap, dock geometry, the edge-island UI or the restore semantics.
+  Guarded by the Core `WindowInteractionTests`, `tests-js/window-diagnostics.test.js`,
+  `tests-js/fixtures/window-log/`, the updated
+  `tests-js/window-shell.test.js`/`tests-js/dock-drag.test.js` and section ۳-د-۱
+  of `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md` (runtime `NOT RUN`); docs live in
+  `docs/evidence/shv-15-native-drag-reproduction.md`,
+  `docs/DOCK_DRAG_FA.md` and `docs/WINDOW_EXPERIENCE_FA.md`.
 - Dock→Popup dismiss is a second pure machine (`ui/popup-dismiss.js`): a
   hover-opened popup arms a crossing budget of
   `max(hoverCloseDelayMs, DOCK_HOVER_CROSSING_MIN_MS)` as the fallback, and the

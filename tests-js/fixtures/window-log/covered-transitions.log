@@ -1,0 +1,15 @@
+[2026-12-29T20:58:10.0000000+03:30] [INFO] Application boot. Version=4.12.0.0; OS=Microsoft Windows NT 10.0.26100.0; Process=4242
+[2026-12-29T20:58:11.0000000+03:30] [INFO] Mode changed. Mode=full; Size=1100x780; Activated=True
+[2026-12-29T20:58:11.0500000+03:30] [INFO] Window state changed. Source=host; From=normal; To=maximized; Minimized=False; Repeats=1; Mode=full; Presentation=maximized; Box=0,0,1920x1040
+[2026-12-29T20:58:20.0000000+03:30] [INFO] Native window drag completed. Moved=True; Mode=full; Presentation=normal; Box=240,160,1100x780
+[2026-12-29T20:58:20.0010000+03:30] [INFO] Window state changed. Source=native; From=maximized; To=normal; Minimized=False; Repeats=2; Mode=full; Presentation=normal; Box=240,160,1100x780
+[2026-12-29T20:58:31.4000000+03:30] [INFO] Window state changed. Source=native; From=normal; To=maximized; Minimized=False; Repeats=1; Mode=full; Presentation=maximized; Box=0,0,1920x1040
+[2026-12-29T20:58:35.0000000+03:30] [INFO] Window state changed. Source=native; From=maximized; To=normal; Minimized=False; Repeats=1; Mode=full; Presentation=normal; Box=240,160,1100x780
+[2026-12-29T20:58:40.0000000+03:30] [INFO] Window state changed. Source=host; From=normal; To=normal; Minimized=True; Repeats=1; Mode=full; Presentation=normal; Box=240,160,1100x780
+[2026-12-29T20:58:47.0000000+03:30] [INFO] Window state changed. Source=host; From=normal; To=normal; Minimized=False; Repeats=1; Mode=full; Presentation=normal; Box=240,160,1100x780
+[2026-12-29T20:58:52.0000000+03:30] [INFO] Mode changed. Mode=dock; Size=148x72; Activated=False
+[2026-12-29T20:58:52.1000000+03:30] [WARN] Native window drag was refused. Code=0000; Reason=button-released; Mode=dock; Presentation=normal; Box=1772,948,140x64
+[2026-12-29T20:59:02.0000000+03:30] [INFO] Native window drag completed. Moved=True; Mode=dock; Presentation=normal; Box=1180,700,140x64
+[2026-12-29T20:59:02.1000000+03:30] [INFO] Mode changed. Mode=popup; Size=400x650; Activated=True
+[2026-12-29T20:59:14.0000000+03:30] [INFO] Native window drag completed. Moved=True; Mode=popup; Presentation=normal; Box=760,140,384x634
+[2026-12-29T20:59:30.0000000+03:30] [INFO] Mode changed. Mode=dock; Size=148x72; Activated=False

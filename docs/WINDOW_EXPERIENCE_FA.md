@@ -149,19 +149,54 @@
 `ApplyFullMinimumSize` + `SaveFullPlacement`. مسیر Drag صفحه (Dock و Popup و
 Fallback) دست‌نخورده مانده است.
 
+## تشخیص محدود Drag و گذار حالت (SHV-15)
+
+گزارش کاربر دو نشانه داشت: خط `Native window drag was refused. Code=0000` و تغییر
+سریع Normal/Maximized. هر دو حالا از یک منبع خالص در Core می‌آیند و لاگ فقط
+نام حالت، کد نتیجه و هندسه‌ی عددی دارد؛ هیچ محتوای تقویم در آن نیست.
+
+- `WindowDragPolicy.Plan(WindowDragFacts)` تنها تصمیم‌گیرنده‌ی Drag است و ترتیب
+  رد‌شدن‌ها ثابت است: `fullscreen` ← `already-dragging` ← `cursor-unavailable` ←
+  `button-released` ← `window-unavailable`. `TryNativeDrag` اول این تصمیم را
+  می‌گیرد و هر رد‌شدن **پیش از** هر تغییر حالت پنجره برمی‌گردد، بنابراین یک Drag
+  رد‌شده نمی‌تواند `Normal→Maximized` بسازد؛ درخواست پذیرفته‌شده `RestoreFromMaximized`
+  را حمل می‌کند و فقط همان مسیر Restore/Re-Maximize را اجرا می‌کند.
+- `WindowDiagnostics` خط‌های محدود (`MaxLineLength` = ۲۴۰) می‌سازد:
+  `Native window drag was refused. Code=0000; Reason=button-released; Mode=…;
+  Presentation=…; Box=left,top,WxH`، `Native window drag completed. Moved=True|False; …`،
+  `Native window drag was cancelled. …` و
+  `Window state changed. Source=native|host; From=normal; To=maximized;
+  Minimized=False; Repeats=n; Mode=full; Presentation=maximized; Box=…`.
+  هندسه‌ی نامعتبر `nan` نوشته می‌شود، نه `NaN`/`∞`.
+- `WindowTransitionTracker` جفت‌های متناوب را در پنجره‌ی ۲۰۰۰ms می‌شمارد و از ۴
+  گذار به بالا یک‌بار `Window state is repeating.` را هشدار می‌دهد (Source، تعداد،
+  پنجره و جعبه)، پس یک توالی تکراری در لاگ قابل شمارش است و لاگ را پر نمی‌کند.
+- `WindowEventCounter` همان قاعده را برای رد‌شدن‌های پشت‌سرهم دارد (۵ در ۱۰ ثانیه).
+- گذار در `OnWindowStateChanged` **پیش از** گارد `_settingWindowState` ثبت می‌شود،
+  تا گذارِ خواسته‌ی Host (`Source=host`) و گذارِ انجام‌شده توسط Windows
+  (`Source=native`: Drag هدر، `Win+Up`/`Win+Down`، `Alt+Space`، Snap، Taskbar) از
+  هم جدا باشند.
+- `node scripts/window-log-check.mjs <logfile>` همان قواعد را روی یک لاگ واقعی
+  اجرا می‌کند و دو نقص را نام می‌برد: `oscillation` و
+  `presentation-changed-on-refused-drag`. Harness ویندوزی
+  `scripts/windows/Invoke-WindowScenarios.ps1` هر سناریو را با همین بررسی‌کننده
+  داوری می‌کند. ماتریس بازتولید، مرز `NOT REPRODUCED` و چک‌لیست دستی در
+  `docs/evidence/shv-15-native-drag-reproduction.md` است.
+
 ## تست
 
 | لایه | تست |
 |---|---|
-| Core (خالص) | `WindowPresentationTests`، `WindowFrameHitTestTests` |
-| Node (قرارداد Host/صفحه) | `tests-js/window-chrome.test.js`، `tests-js/window-shell.test.js`، `tests-js/window-state.test.js` |
+| Core (خالص) | `WindowPresentationTests`، `WindowFrameHitTestTests`، `WindowInteractionTests` |
+| Node (قرارداد Host/صفحه) | `tests-js/window-chrome.test.js`، `tests-js/window-shell.test.js`، `tests-js/window-state.test.js`، `tests-js/window-diagnostics.test.js` |
 | Chromium | `tests-js/browser/window-state.mjs` |
 
 ```bash
 export DOTNET_ROOT=/workspace/dotnet PATH=/workspace/dotnet:$PATH
 dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj
-node --test tests-js/window-chrome.test.js tests-js/window-shell.test.js tests-js/window-state.test.js
+node --test tests-js/window-chrome.test.js tests-js/window-shell.test.js tests-js/window-state.test.js tests-js/window-diagnostics.test.js
 node scripts/run-browser-suites.mjs
+node scripts/window-log-check.mjs "%LOCALAPPDATA%\\ShavinCalendar\\ShavinCalendar.log"
 ```
 
 ## آنچه هنوز اجرا نشده است
@@ -171,5 +206,11 @@ node scripts/run-browser-suites.mjs
   Client Island).
 - Maximize/Restore/Minimize و تغییر اندازه روی Windows 10/11 و DPI ۱۰۰ تا ۲۰۰ درصد.
 - رفتار Taskbar و Alt+Tab و بازگردانی پس از Restart.
+- **SHV-15:** توالی گزارش‌شده (`Code=0000` + رفت‌وبرگشت Normal/Maximized) در محیط این
+  مخزن بازتولید نشده است. هارنس
+  `scripts/windows/Invoke-WindowScenarios.ps1` (چهار سناریوی خودکار و شش سناریوی
+  راهنمایی‌شده) و بخش ۳-د-۱ چک‌لیست Windows برای این ماتریس اضافه شده‌اند اما روی
+  Windows 10/11 اجرا نشده‌اند؛ نتیجه‌ی آن‌ها باید به‌صورت رکورد `scenario: runtime`
+  در `docs/evidence/windows/` ثبت شود.
 
 این موارد در بخش ۳-د چک‌لیست Windows با نتیجه‌ی `NOT RUN` ثبت شده‌اند.

@@ -105,7 +105,7 @@ bash scripts/test-all.sh
 7. جزیره را از لبه به وسط بکشید و رها کنید: باید Undock شود و شناور بماند؛ این چرخه را سه بار تکرار کنید: هر بار همان جعبه‌ی شروع بازمی‌گردد.
 8. در میانه‌ی Drag کلید `Escape` را بزنید: پنجره به کادر شروع برمی‌گردد و چیزی ذخیره نمی‌شود.
 9. هدر Popup را بکشید: پنجره جابه‌جا می‌شود و Popup در میانه‌ی Drag بسته نمی‌شود؛ پس از بستن و بازکردن دوباره (کلیک روی جزیره)، با Hover و پس از restart، Popup در همان موقعیت بازمی‌شود. آن را تا بیرون از WorkArea بکشید: پس از رها شدن داخل WorkArea Clamp می‌شود. اگر موقعیت ذخیره‌شده دور از Dock باشد، Hover راهروی عبور ندارد و با قاعده‌ی `outside` بسته می‌شود.
-10. پس از هر Drag، لاگ فقط در صورت رها شدن دکمه پیش از شروع حلقه باید `Native window drag was refused. Code=0000` داشته باشد؛ در غیر این صورت نباید هیچ «refused» ثبت شود.
+10. پس از هر Drag، لاگ فقط برای همان مواردی که در بریج صریح آمده باید خط `Native window drag was refused. Code=0000; Reason=…` داشته باشد (دکمه پیش از شروع حلقه رها شده، اشاره‌گر یا پنجره در دسترس نیست، Drag دیگری در جریان است، یا نمای Fullscreen)؛ این خط حالا `Mode`، `Presentation` و `Box` را هم دارد و هر گذارِ حالت پنجره یک خط `Window state changed. Source=native|host; From=…; To=…` تولید می‌کند. هیچ Drag رد‌شده‌ای نباید همراه با تغییر Normal/Maximized باشد و هیچ حالتی نباید بی‌دلیل بین Normal و Maximized بچرخد (SHV-15). ابزار بررسی لاگ: `node scripts/window-log-check.mjs <logfile>`.
 
 ## محدودیت‌های شناخته‌شده
 
@@ -115,3 +115,12 @@ bash scripts/test-all.sh
 - در Drag از هدر Popup، Snap فقط در حالت Dock اعمال می‌شود؛ موقعیت رهاشده‌ی Popup با همان هندسه‌ی canonical داخل WorkArea مانیتور مالک Clamp و در `PopupPosition` ذخیره می‌شود و پس از تغییر حالت/restart بازمی‌گردد. Drag پنجره‌ی Full و حالت تمام‌صفحه رفتار قبلی خود را دارند (تمام‌صفحه عمداً جابه‌جا نمی‌شود).
 - حلقه‌ی حرکت دستی (`GetCursorPos` + `IsLeftButtonDown` + `SetWindowPos`) جای `DragMove()` را گرفته و در Linux فقط ریاضی آن (`DockDragFollow`) تست شده است؛ رفتار واقعی با WebView2، تغییر DPI در میانه‌ی Drag، پنجره‌ی Topmost و Session Lock هنوز روی Windows تأیید نشده است.
 - پاسخ `dockDragEnded` از Host با `ExecuteScriptAsync` فرستاده می‌شود؛ ترتیب واقعی آن نسبت به `pointerup` و رفتار WebView2 هنگام Unload صفحه روی Windows تأیید نشده است. UI با `dragId` پاسخ کهنه را نادیده می‌گیرد و در بدترین حالت Tracker با `pointerup` محلی بسته می‌شود.
+- **SHV-15 (تشخیص و بازتولید):** ترتیب تصمیم Drag حالا پیش از هر تغییر حالت پنجره است
+  (`WindowDragPolicy.Plan` در Core)، پس یک Drag رد‌شده `Normal→Maximized` تولید نمی‌کند؛
+  این نقص با خواندن کد و با تست قطعی `WindowInteractionTests` نشان داده شده است، نه با
+  بازتولید روی Windows. توالی گزارش‌شده (`Code=0000` + رفت‌وبرگشت Normal/Maximized) در
+  محیط این مخزن **NOT REPRODUCED** است؛ Harness ویندوزی
+  `scripts/windows/Invoke-WindowScenarios.ps1` و بررسی‌کنندهٔ لاگ
+  `scripts/window-log-check.mjs` برای همان ماتریس اضافه شده‌اند و اجرای آن‌ها روی
+  Windows 10/11 هنوز **NOT RUN** است. جزئیات در
+  `docs/evidence/shv-15-native-drag-reproduction.md`.
