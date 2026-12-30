@@ -244,6 +244,33 @@ test('an unconfirmed holiday licence is partial and blocks stable only', () => {
   assert.match(gateOf(report, 'holiday-licence').detail, /ir-official/);
 });
 
+test('a declared year range with no source-verified year keeps the gate partial', () => {
+  const report = evaluateReleaseGates(fullSnapshot({
+    holidayDatasets: [{
+      id: 'ir-official',
+      licenseStatus: 'verified',
+      effectiveYears: [1403, 1405],
+      verifiedYears: [],
+      integrity: 'verified'
+    }]
+  }));
+  const gate = gateOf(report, 'holiday-licence');
+  assert.equal(gate.status, 'partial', 'a recurring rule is not a verified year');
+  assert.match(gate.detail, /no source-verified year: ir-official \(1403–1405\)/);
+  assert.notEqual(report.status, 'stable');
+
+  const verified = evaluateReleaseGates(fullSnapshot({
+    holidayDatasets: [{
+      id: 'ir-official',
+      licenseStatus: 'verified',
+      effectiveYears: [1403, 1405],
+      verifiedYears: [1403, 1404, 1405],
+      integrity: 'verified'
+    }]
+  }));
+  assert.equal(gateOf(verified, 'holiday-licence').status, 'pass');
+});
+
 test('a holiday dataset with a broken digest fails the gate', () => {
   const report = evaluateReleaseGates(fullSnapshot({
     holidayDatasets: [{ id: 'ir-official', licenseStatus: 'verified', integrity: 'mismatch' }]

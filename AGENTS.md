@@ -861,6 +861,29 @@ python3 scripts/make_manifest.py --final
   rewrites with `--write`) the digests; guarded by `tests-js/holidays.test.js`,
   `tests-js/digest.test.js`, `tests-js/fixtures/holidays/` and
   `tests-js/browser/holidays.mjs`; docs live in `docs/HOLIDAY_DATA_SOURCES_FA.md`.
+- Iran year coverage and provenance (SHV-14) are two separate declarations, not
+  one: `effectiveYears` is an inclusive **range** of rule coverage and
+  `verifiedYears` (optional, unique integers inside the range, empty allowed) is
+  the subset actually checked against the cited source, so `coverage()` returns
+  both `years` and `verifiedYears` plus `yearsVerified` (true only when every
+  year of the range is listed) and a wide range never reads as a verification.
+  `ir.json` `2026.2` declares `verifiedYears: []` because no Iranian primary
+  source was reachable from the build sandbox and no redistribution licence was
+  established, so `licenseStatus` stays `unconfirmed`, no 1404 record was copied
+  or shifted in, and Settings shows "Source-verified years: none" plus the
+  rule-derived note per dataset (`holidayVerifiedYears`,
+  `holidayVerifiedYearsNone`, `holidayCoverageUnverifiedNote` in `fa`/`en`).
+  The `holiday-licence` release gate reports `partial` with
+  `no source-verified year: <id> (<from>–<to>)` for a declared range with no
+  verified year, even when the licence is cleared, so `stable` stays unreachable.
+  A lunar occasion that falls on the last day of its month uses
+  `dayRule: "last"` instead of a `day` literal (`kind: "hijri"` only, `day` and
+  `dayRule` together are a validation error), because "30 Safar" matched nothing
+  in a 29-day Safar and dropped the Martyrdom of Imam Reza for all of 1404;
+  `dayRule` matching uses `daysInHijriMonth` from the selected provider. Guarded
+  by `tests-js/holiday-coverage.test.js`, `tests-js/holidays.test.js`,
+  `tests-js/release-gate.test.js` and `tests-js/browser/holidays.mjs`; evidence
+  in `docs/evidence/shv-14-iran-holiday-coverage.md`.
 - The focus session (P5-05 / FOC-01, FOC-02) is the additive `focus` section of
   the shared document (additive within schema v4, no migration, a document
   without the key loads with `{ targetMinutes: 120, sessions: [], active: null }`)

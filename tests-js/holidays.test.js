@@ -83,9 +83,10 @@ test('bundled datasets expose region, licence status, integrity and coverage', (
   assert.equal(irMeta.authoritative, false);
   assert.equal(irMeta.status, 'partial');
   assert.deepEqual(irMeta.effectiveYears, [1403, 1405]);
+  assert.deepEqual(irMeta.verifiedYears, [], 'no year is verified against the cited source');
   assert.equal(irMeta.sourceUrl, 'https://www.time.ir/');
   assert.equal(irMeta.retrievedAt, '2026-12-13');
-  assert.equal(irMeta.version, '2026.1');
+  assert.equal(irMeta.version, '2026.2');
   assert.ok(irMeta.license);
   assert.equal(irMeta.counts.official, 10);
   assert.equal(irMeta.counts.religious, 17);
@@ -93,6 +94,8 @@ test('bundled datasets expose region, licence status, integrity and coverage', (
   const coverage = service.coverage('IR');
   assert.equal(coverage.status, 'partial', 'an unconfirmed licence is partial, never complete');
   assert.deepEqual(coverage.years, [1403, 1405], 'coverage years come from the country dataset');
+  assert.deepEqual(coverage.verifiedYears, [], 'no year was checked against the source');
+  assert.equal(coverage.yearsVerified, false);
   assert.deepEqual(coverage.regions, ['*']);
   assert.equal(coverage.authoritative, false);
 
@@ -103,7 +106,7 @@ test('bundled datasets expose region, licence status, integrity and coverage', (
   assert.equal(nowruz.region, '*');
   assert.equal(nowruz.sourceUrl, 'https://www.time.ir/');
   assert.equal(nowruz.retrievedAt, '2026-12-13');
-  assert.equal(nowruz.version, '2026.1');
+  assert.equal(nowruz.version, '2026.2');
 });
 
 test('a dataset whose payload no longer matches its digest is unavailable', () => {

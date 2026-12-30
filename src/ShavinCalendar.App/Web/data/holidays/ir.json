@@ -4,7 +4,7 @@
   "region": "*",
   "nameFa": "تعطیلات ایران (فهرست غیررسمی)",
   "nameEn": "Iran holidays (unofficial compilation)",
-  "version": "2026.1",
+  "version": "2026.2",
   "provider": "Unofficial compilation based on time.ir; not an official government dataset",
   "sourceUrl": "https://www.time.ir/",
   "license": "No explicit redistribution licence confirmed; verify with the source before redistribution",
@@ -14,7 +14,8 @@
     1403,
     1405
   ],
-  "notesFa": "این فایل یک تلفیق غیررسمی از تقویم رایج ایران است و ادعای «داده رسمی دولت» ندارد. تعطیلات ثابت شمسی و مناسبت‌های قمری ممکن است با اعلام رسمی هر سال یا رؤیت هلال محلی ۱–۲ روز اختلاف داشته باشند. پیش از استفاده حقوقی، اعلام مرجع رسمی را ملاک قرار دهید.",
+  "verifiedYears": [],
+  "notesFa": "این فایل یک تلفیق غیررسمی از تقویم رایج ایران است و ادعای «داده رسمی دولت» ندارد. تعطیلات ثابت شمسی و مناسبت‌های قمری ممکن است با اعلام رسمی هر سال یا رؤیت هلال محلی ۱–۲ روز اختلاف داشته باشند. سال ۱۴۰۴ داخل بازه پوشش است، اما تاریخ‌های آن با منبع رسمی تأیید نشده و مجوز بازتوزیع منبع تأیید نشده است؛ به همین دلیل هیچ رکورد سالانه‌ای از منبع غیرقابل بازتوزیع به این فایل اضافه نشده و `verifiedYears` خالی است. پیش از استفاده حقوقی، اعلام مرجع رسمی را ملاک قرار دهید.",
   "official": [
     {
       "kind": "jalali",
@@ -119,9 +120,9 @@
     {
       "kind": "hijri",
       "month": 2,
-      "day": 30,
       "titleFa": "شهادت امام رضا",
-      "titleEn": "Martyrdom of Imam Reza"
+      "titleEn": "Martyrdom of Imam Reza",
+      "dayRule": "last"
     },
     {
       "kind": "hijri",
@@ -210,6 +211,6 @@
   ],
   "integrity": {
     "algorithm": "sha256",
-    "value": "d64265dabb92152318e85cd6a477d090881dd73adb5125b33526c3456932717d"
+    "value": "d2b8849739b7f5e50710c3ab6481fa909f624ab5bda53a49629e750e33daa602"
   }
 }

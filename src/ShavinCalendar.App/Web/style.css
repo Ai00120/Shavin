@@ -1528,6 +1528,7 @@ body[data-capture-open="true"] .reminder-tray{visibility:hidden}
 .dataset-row:last-child{border-bottom:0;padding-bottom:0}
 .dataset-head{font-size:var(--fs-11);font-weight:600;color:var(--text)}
 .dataset-meta{font-size:var(--fs-11);line-height:var(--leading-body);color:var(--muted);word-break:break-word}
+.dataset-note{color:var(--gold)}
 .dataset-row[data-state="unavailable"] .dataset-head{color:var(--orange)}
 .settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:calc(14px * var(--density));margin-top:12px;align-items:start}
 .settings-section{margin-top:var(--section-gap);border-top:var(--separator-width) solid var(--separator);padding-top:14px}

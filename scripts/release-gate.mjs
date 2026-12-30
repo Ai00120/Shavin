@@ -189,6 +189,8 @@ function collectHolidayDatasets() {
         id: dataset?.id || name.replace(/\.json$/i, ''),
         licenseStatus: dataset?.licenseStatus || 'unknown',
         version: dataset?.version || null,
+        effectiveYears: Array.isArray(dataset?.effectiveYears) ? dataset.effectiveYears : null,
+        verifiedYears: Array.isArray(dataset?.verifiedYears) ? dataset.verifiedYears : null,
         integrity: dataset ? integrityState(dataset) : 'missing'
       };
     });

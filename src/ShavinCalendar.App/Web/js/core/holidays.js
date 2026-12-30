@@ -5,14 +5,20 @@
 // licence is not cleared for redistribution is reported as partial and its
 // entries are marked unofficial, so no entry is ever presented as an official
 // claim without a reference behind it.
+//
+// `effectiveYears` is a range of rule coverage; `verifiedYears` is the subset
+// whose dates were actually checked against the cited source.  They are
+// separate on purpose: a recurring rule produces a date for every year in the
+// range, which is not the same as an official announcement for that year.
 import { isoToJalali } from './jalali.js';
-import { toHijri } from './hijri.js';
+import { daysInHijriMonth, toHijri } from './hijri.js';
 import { canonicalJson, sha256Hex } from './digest.js';
 
 export const HOLIDAY_CATEGORIES = Object.freeze(['official', 'observance', 'religious']);
 export const HOLIDAY_LICENSE_STATUSES = Object.freeze(['verified', 'public-domain', 'unconfirmed', 'unknown']);
 export const AUTHORITATIVE_LICENSE_STATUSES = Object.freeze(['verified', 'public-domain']);
 export const HOLIDAY_INTEGRITY_ALGORITHM = 'sha256';
+export const ENTRY_DAY_RULES = Object.freeze(['last']);
 
 const METADATA_FIELDS = ['id', 'country', 'version', 'provider', 'sourceUrl', 'license', 'licenseStatus', 'retrievedAt'];
 const ENTRY_KINDS = ['jalali', 'hijri', 'gregorian'];
@@ -52,8 +58,16 @@ function validateEntry(entry) {
   const errors = [];
   if (!ENTRY_KINDS.includes(entry.kind)) errors.push('kind');
   if (!Number.isInteger(entry.month) || entry.month < 1 || entry.month > 12) errors.push('month');
-  const maxDay = MAX_DAY[entry.kind] || 31;
-  if (!Number.isInteger(entry.day) || entry.day < 1 || entry.day > maxDay) errors.push('day');
+  if (entry.dayRule !== undefined) {
+    // A month-length rule replaces `day`: a lunar occasion that falls on the
+    // last day of a month is 29 or 30, so a hardcoded 30 drops it entirely in
+    // a 29-day year instead of moving it.
+    if (entry.kind !== 'hijri' || !ENTRY_DAY_RULES.includes(entry.dayRule)) errors.push('dayRule');
+    else if (entry.day !== undefined) errors.push('day');
+  } else {
+    const maxDay = MAX_DAY[entry.kind] || 31;
+    if (!Number.isInteger(entry.day) || entry.day < 1 || entry.day > maxDay) errors.push('day');
+  }
   if (!isText(entry.titleFa) && !isText(entry.titleEn)) errors.push('title');
   return errors;
 }
@@ -72,6 +86,19 @@ export function validateDataset(dataset) {
   if (!Array.isArray(years) || years.length !== 2 ||
       !years.every((year) => Number.isInteger(year)) || years[0] > years[1]) {
     errors.push('effectiveYears');
+  }
+  if (dataset.verifiedYears !== undefined) {
+    // `verifiedYears` is the years whose dates were checked against the cited
+    // source.  It can never widen the declared range, and an empty list is the
+    // honest answer for a rules-only dataset, so it is a valid value.
+    const verified = dataset.verifiedYears;
+    const inRange = Array.isArray(years) && years.length === 2 && years.every((year) => Number.isInteger(year));
+    if (!Array.isArray(verified) ||
+        !verified.every((year) => Number.isInteger(year)) ||
+        new Set(verified).size !== verified.length ||
+        (inRange && verified.some((year) => year < years[0] || year > years[1]))) {
+      errors.push('verifiedYears');
+    }
   }
   const integrity = integrityState(dataset);
   if (integrity === 'missing' || integrity === 'malformed') errors.push('integrity');
@@ -120,9 +147,18 @@ function regionMatches(datasetRegion, wanted) {
   return region === '*' || datasetRegion === '*' || datasetRegion === region;
 }
 
-function entryMatches(entry, jalali, hijri, [gy, gm, gd]) {
+function entryMatches(entry, jalali, hijri, [gy, gm, gd], hijriOptions) {
   if (entry.kind === 'jalali') return jalali.jm === entry.month && jalali.jd === entry.day;
-  if (entry.kind === 'hijri') return hijri.hm === entry.month && hijri.hd === entry.day;
+  if (entry.kind === 'hijri') {
+    if (hijri.hm !== entry.month) return false;
+    if (entry.dayRule === 'last') {
+      // Only a day in the last three can close a lunar month, so the month
+      // length is computed for those days only.
+      if (hijri.hd < 28) return false;
+      return hijri.hd === daysInHijriMonth(hijri.hy, hijri.hm, hijriOptions);
+    }
+    return hijri.hd === entry.day;
+  }
   return gm === entry.month && gd === entry.day;
 }
 
@@ -207,7 +243,7 @@ export function createHolidayService(datasets = []) {
         const list = dataset[listName];
         if (!Array.isArray(list) || enabled[category] === false) continue;
         list.forEach((item, index) => {
-          if (!entryMatches(item, jalali, hijri, gregorian)) return;
+          if (!entryMatches(item, jalali, hijri, gregorian, hijriOptions)) return;
           entries.push({
             id: `${dataset.id}:${listName}:${index}`,
             titleFa: item.titleFa,
@@ -289,6 +325,9 @@ export function createHolidayService(datasets = []) {
       licenseStatus,
       retrievedAt: dataset.retrievedAt,
       effectiveYears: [...dataset.effectiveYears],
+      verifiedYears: Array.isArray(dataset.verifiedYears)
+        ? [...dataset.verifiedYears].sort((left, right) => left - right)
+        : [],
       integrity,
       authoritative,
       status,
@@ -330,6 +369,25 @@ export function createHolidayService(datasets = []) {
       ? [Math.min(...yearScope.map(({ dataset }) => dataset.effectiveYears[0])),
         Math.max(...yearScope.map(({ dataset }) => dataset.effectiveYears[1]))]
       : null;
+    // A declared range is rule coverage, not proof: only a year the dataset
+    // lists in `verifiedYears` was checked against the cited source, so an
+    // empty list keeps `yearsVerified` false however wide the range is.
+    const verifiedYears = years
+      ? [...new Set(yearScope.flatMap(({ dataset }) =>
+        Array.isArray(dataset.verifiedYears) ? dataset.verifiedYears : []))]
+        .filter((year) => year >= years[0] && year <= years[1])
+        .sort((left, right) => left - right)
+      : [];
+    let yearsVerified = false;
+    if (years) {
+      yearsVerified = true;
+      for (let year = years[0]; year <= years[1]; year += 1) {
+        if (!verifiedYears.includes(year)) {
+          yearsVerified = false;
+          break;
+        }
+      }
+    }
     let status = 'unavailable';
     if (scoped.length && !own.length) status = 'observances-only';
     else if (own.length) status = own.every((item) => item.authoritative) ? 'complete' : 'partial';
@@ -338,6 +396,8 @@ export function createHolidayService(datasets = []) {
       region,
       status,
       years,
+      verifiedYears,
+      yearsVerified,
       authoritative: scoped.length > 0 && scoped.every((item) => item.authoritative),
       datasets: scoped.map(({ dataset }) => dataset.id),
       regions: [...new Set(yearScope.map(({ dataset }) => normalizeRegion(dataset.region)))].sort(),

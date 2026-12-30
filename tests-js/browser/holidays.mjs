@@ -79,6 +79,8 @@ await scenario('bundled datasets carry provenance, licence and integrity', async
       report: app.holidays.report(),
       loadIssues: app.holidayLoadIssues,
       nowruz: app.holidays.entriesForISO('2025-03-21', { preferences: app.prefs, holidays: app.data.holidays, locale: 'fa' }),
+      // 1404: 29 Safar 1447 is the last day of a 29-day month.
+      imamReza: app.holidays.entriesForISO('2025-08-23', { preferences: app.prefs, holidays: app.data.holidays, locale: 'fa' }),
       body: document.body.textContent
     };
   });
@@ -87,22 +89,31 @@ await scenario('bundled datasets carry provenance, licence and integrity', async
   assert.deepEqual(snapshot.report.rejected, [], 'no bundled dataset is rejected');
   assert.equal(snapshot.coverage.status, 'partial', 'an unconfirmed licence is partial, not complete');
   assert.deepEqual(snapshot.coverage.years, [1403, 1405], 'coverage reports the effective years');
+  assert.deepEqual(snapshot.coverage.verifiedYears, [], 'no year is verified against the cited source');
+  assert.equal(snapshot.coverage.yearsVerified, false);
   const irMeta = snapshot.report.datasets.find((item) => item.id === 'ir-official');
   assert.equal(irMeta.region, '*');
   assert.equal(irMeta.licenseStatus, 'unconfirmed');
   assert.equal(irMeta.integrity, 'verified');
   assert.equal(irMeta.authoritative, false);
+  assert.deepEqual(irMeta.verifiedYears, []);
   const nowruz = snapshot.nowruz.find((entry) => entry.titleFa === 'جشن نوروز');
   assert.equal(nowruz.category, 'official', 'official holidays keep their own category');
   assert.equal(nowruz.provenance, 'unofficial', 'an unconfirmed dataset is labelled unofficial');
+  const imamReza = snapshot.imamReza.find((entry) => entry.titleEn === 'Martyrdom of Imam Reza');
+  assert.ok(imamReza, 'a last-day lunar occasion resolves inside 1404');
+  assert.equal(imamReza.provenance, 'unofficial');
 
   const settings = await openSettings(page);
   assert.match(settings.coverage, /جزئی/, 'the partial coverage is stated');
   assert.match(settings.coverage, /۱۴۰۳.*۱۴۰۵/, 'the covered years are shown in local digits');
+  assert.match(settings.coverage, /سال‌های تأییدشده با منبع: هیچ/, 'the unverified years are stated, not implied');
   const irRow = settings.rows.find((row) => row.id === 'ir-official');
   assert.equal(irRow.state, 'partial');
   assert.match(irRow.text, /https:\/\/www\.time\.ir\//, 'the source is shown');
-  assert.match(irRow.text, /2026\.1/, 'the dataset version is shown');
+  assert.match(irRow.text, /2026\.2/, 'the dataset version is shown');
+  assert.match(irRow.text, /سال‌های تأییدشده با منبع: هیچ/, 'the row states that no year is verified');
+  assert.match(irRow.text, /قواعد تکرارشونده/, 'the row explains why the range is not a verification');
   assert.match(irRow.text, /SHA-256/, 'the integrity check is shown');
   assert.match(irRow.text, /غیررسمی/, 'the unofficial claim is labelled');
   assert.equal(settings.regionValue, '', 'the default region is every region');
