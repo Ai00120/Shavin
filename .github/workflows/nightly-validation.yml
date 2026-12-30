@@ -113,7 +113,7 @@ jobs:
             '',
             'Installer:',
             "- NSIS installer compiled in this job: $nsisState",
-            '- NSIS installer executed, upgraded, repaired, rolled back or uninstalled: NOT RUN (see installer/tests/Invoke-InstallerScenarios.ps1)',
+            '- NSIS installer executed, upgraded, repaired, rolled back or uninstalled: NOT RUN in this job; the separate `installer-lifecycle` job runs the file transaction in a disposable directory (file-transaction evidence only, never WPF/WebView2)',
             '',
             'NOT RUN — no Windows runtime evidence is produced:',
             '- WPF/WebView2 host execution, dock/popup/full window behavior',
@@ -136,6 +136,119 @@ jobs:
           path: |
             artifacts/dotnet-tests/**
             artifacts/ci/**
+          if-no-files-found: warn
+          retention-days: 14
+
+  installer-lifecycle:
+    name: installer-lifecycle
+    # SHV-16: the NSIS script is executed for real, but only inside a per-run
+    # disposable folder on the runner. This job is file-transaction evidence: it
+    # never launches the app, reviews the UI or signs anything, and it can never
+    # stand in for WPF/WebView2 or manual user-machine validation.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Build.props', '**/global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Restore win-x64 publish graph
+        run: dotnet restore src/ShavinCalendar.App/ShavinCalendar.App.csproj -r win-x64
+
+      - name: Publish self-contained win-x64
+        run: >
+          dotnet publish src/ShavinCalendar.App/ShavinCalendar.App.csproj
+          -c Release -r win-x64 --self-contained true --no-restore
+          -p:DebugType=None -p:DebugSymbols=false
+          -o artifacts/publish/win-x64
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          $nsisDir = 'C:\Program Files (x86)\NSIS'
+          Add-Content -Path $env:GITHUB_PATH -Value $nsisDir -Encoding utf8
+          $env:PATH = "$nsisDir;$env:PATH"
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            throw 'makensis is not available; the installer lifecycle job cannot run'
+          }
+          & makensis -VERSION
+          if (-not (Test-Path artifacts\publish\win-x64\ShavinCalendar.exe)) {
+            throw 'the published application is missing; the installer payload would be incomplete'
+          }
+          & makensis installer\ShavinCalendar.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS failed to build the installer' }
+
+      - name: Installer lifecycle smoke (disposable directory)
+        shell: pwsh
+        run: |
+          $versionLine = Select-String -Path VERSION.txt -Pattern '^Version:\s*(\S+)' | Select-Object -First 1
+          if (-not $versionLine) { throw 'VERSION.txt does not declare a product version' }
+          $setup = "artifacts\installer\ShavinCalendar-$($versionLine.Matches[0].Groups[1].Value)-Setup.exe"
+          if (-not (Test-Path $setup)) { throw "the installer was not built where expected: $setup" }
+          & .\installer\tests\Invoke-InstallerSmoke.ps1 -SetupPath $setup -EvidenceDir artifacts\installer-lifecycle
+          if ($LASTEXITCODE -ne 0) { throw "installer lifecycle scenarios failed (exit $LASTEXITCODE)" }
+
+      - name: Lifecycle report and evidence levels
+        if: always()
+        shell: pwsh
+        run: |
+          $reportPath = 'artifacts\installer-lifecycle\report.json'
+          $lines = @(
+            '### Installer lifecycle — windows-latest, disposable directory (SHV-16)',
+            ''
+          )
+          if (Test-Path $reportPath) {
+            $report = Get-Content $reportPath -Raw | ConvertFrom-Json
+            $tally = $report.tally
+            $setup = $report.setup
+            $shaShort = if ($setup -and $setup.sha256) { $setup.sha256.Substring(0, [Math]::Min(12, $setup.sha256.Length)) } else { 'unknown' }
+            $lines += "- result: ``$($report.result)`` (pass $($tally.pass), fail $($tally.fail), not-run $($tally.'not-run'))"
+            $lines += "- setup: ``$($setup.name)`` ($($setup.bytes) bytes, sha256 ``$shaShort...``)"
+            $lines += "- webView2: ``$($report.webView2)``"
+            $lines += "- isolation: sandboxed=$($report.isolation.sandboxed), realInstallTouched=$($report.isolation.realInstallTouched), userDataTouched=$($report.isolation.userDataTouched), startupRestored=$($report.isolation.startupRestored)"
+            $lines += ''
+            $lines += '| Scenario | Status | Detail |'
+            $lines += '|---|---|---|'
+            foreach ($scenario in $report.scenarios) {
+              $lines += "| ``$($scenario.id)`` | $($scenario.status.ToUpperInvariant()) | $($scenario.detail) |"
+            }
+          } else {
+            $lines += 'Installer lifecycle report: NOT RUN (the harness did not write artifacts/installer-lifecycle/report.json)'
+          }
+          $lines += ''
+          $lines += 'NOT RUN by this job: WPF/WebView2 window, tray, reminders, DPI/multi-monitor,'
+          $lines += 'interactive UI review, Authenticode signing and the manual Windows 10/11 matrix.'
+          $lines += 'The report above is file-transaction evidence only.'
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+          node scripts/release-gate.mjs --no-write --markdown --installer-lifecycle $reportPath |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Upload installer lifecycle evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-lifecycle-report
+          path: |
+            artifacts/installer-lifecycle/**
           if-no-files-found: warn
           retention-days: 14
 

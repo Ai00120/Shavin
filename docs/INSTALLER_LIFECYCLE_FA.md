@@ -3,8 +3,9 @@
 شناسه کار: **P8-07 / REL-01** (ریسک R-17)
 نسخه: `4.12.0-preview.1` — پیش‌نمایش بدون امضای دیجیتال (ADR-012)
 سورس: `installer/ShavinCalendar.nsi` (NSIS 3.x، per-user، بدون elevation)
-تست خودکار: `tests-js/installer-contract.test.js`
-هارنس ویندوز: `installer/tests/Invoke-InstallerScenarios.ps1`
+تست خودکار: `tests-js/installer-contract.test.js`، `tests-js/installer-lifecycle.test.js`
+هارنس ویندوز (VM تمیز، شاهد دستی): `installer/tests/Invoke-InstallerScenarios.ps1`
+هارنس CI (پوشهٔ یک‌بارمصرف): `installer/tests/Invoke-InstallerSmoke.ps1`
 
 ---
 
@@ -17,6 +18,7 @@
 |---|---|---|---|---|---|
 | `INSTALLER-COMPILED` | کامپایل اسکریپت NSIS | `makensis installer/ShavinCalendar.nsi` | Linux cross-build | `docs/evidence/installer-build.log` | PASS (تاریخی؛ فقط کامپایل) |
 | `INSTALLER-COMPILED-WINDOWS` | همان کامپایل روی Windows | `node --test tests-js/installer-contract.test.js` با `makensis` | GitHub Actions `windows-latest`، nightly (`workflow_dispatch` روی branch) | [run 51608188714](https://github.com/Ai00120/Shavin/actions/runs/51608188714)، artifact `full-validation-windows-evidence` | PASS (NSIS 3.13، ۰ warning؛ فقط کامپایل) |
+| `INSTALLER-LIFECYCLE-CI` | اجرای واقعی چرخهٔ نصب در پوشهٔ یک‌بارمصرف | `installer/tests/Invoke-InstallerSmoke.ps1` در job `installer-lifecycle` | GitHub Actions `windows-latest` | artifact `installer-lifecycle-report` (`report.json`، `report.txt`، `logs/`) | NOT RUN (job و هارنس اضافه شده‌اند؛ اولین اجرای ویندوزی هنوز به این commit گره نخورده) |
 | `INSTALLER-EXECUTED` | اجرای واقعی Setup | `installer/tests/Invoke-InstallerScenarios.ps1` | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` | NOT RUN |
 | `UPGRADE-TESTED` | ارتقا و حفظ داده | همان هارنس | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` | NOT RUN |
 | `REPAIR-TESTED` | Repair از Apps & features و `/repair` | همان هارنس | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` | NOT RUN |
@@ -218,15 +220,87 @@ Windows همچنان در ردیف‌های `INSTALLER-COMPILED-WINDOWS` و `INS
 
 ---
 
+## ۸-الف. شاهد CI: smoke چرخهٔ نصب در پوشهٔ یک‌بارمصرف (SHV-16)
+
+اجرای واقعی Setup/Uninstall روی runner ویندوزی، در یک پوشهٔ موقت و دورانداختنی:
+
+| مورد | مقدار |
+|---|---|
+| هارنس | `installer/tests/Invoke-InstallerSmoke.ps1` |
+| job | `.github/workflows/nightly-validation.yml` → `installer-lifecycle` (`windows-latest`، ۳۰ دقیقه) |
+| Setup | همان خروجی publish واقعی همان commit (`artifacts/installer/ShavinCalendar-<version>-Setup.exe`) |
+| مسیر نصب | `<work-root>\install-<run-id>\ShavinCalendar` زیر `RUNNER_TEMP`؛ هرگز مسیر پیش‌فرض برنامه |
+| شاهد | `artifacts/installer-lifecycle/report.json`، `report.txt` و `logs/*.log` (مسیرها sanitize شده، بدون محتوای کاربر)؛ artifact `installer-lifecycle-report` |
+| خروجی هر سناریو | `pass` / `fail` / `not-run` — هیچ‌کدام به `pass` گرد نمی‌شوند |
+
+سناریوها (شناسه‌ها همان `INSTALLER_LIFECYCLE_SCENARIOS` در `js/core/release-gate.js` هستند):
+
+| شناسه | بررسی | انتظار |
+|---|---|---|
+| `fresh-install` | نصب بی‌صدا در پوشهٔ موقت | خروج ۰؛ `ShavinCalendar.exe`، `Uninstall.exe`، `install.log` با `Result: success`؛ `Version` و `DisplayVersion` برابر `VERSION.txt`؛ `InstallLocation` همان پوشهٔ تست؛ shortcut منوی Start؛ بدون shortcut دسکتاپ؛ بدون `.__stage`/`.__previous`؛ دادهٔ کاربر بدون تغییر |
+| `upgrade` | نصب دوبارهٔ همان build روی همان مسیر | خروج ۰؛ hash payload و `Version` بدون تغییر؛ بدون بازمانده؛ دادهٔ کاربر بدون تغییر |
+| `repair-state` | `Uninstall.exe /S /repair` پس از پاک‌کردن shortcut و کلید Uninstall | خروج ۰؛ shortcut و کلید Uninstall بازسازی می‌شوند؛ فایل‌ها و `DockPosition` (وضعیت کاربر) دست‌نخورده؛ `install.log` ردیف `Repair:` دارد |
+| `full-repair` | حذف `docs\README_FA.md` و `Setup.exe /S /repair` | خروج ۰؛ فایل برمی‌گردد؛ `install.log` رکورد `Mode: repair` دارد؛ دادهٔ کاربر بدون تغییر |
+| `rollback` | قفل‌کردن `ShavinCalendar.exe` و اجرای دوبارهٔ Setup | خروج غیرصفر؛ درخت نصب بایت‌به‌بایت یکسان؛ بدون `.__stage`؛ لاگ گام شکست‌خورده را نام می‌برد |
+| `uninstall` | `Uninstall.exe /S` | خروج ۰؛ پوشهٔ نصب، کلید Uninstall و پوشهٔ Start Menu حذف می‌شوند؛ `DockPosition` و دادهٔ کاربر باقی می‌مانند؛ `InstallDir`/`Version` پاک می‌شوند |
+
+قواعد جداسازی (همه در هارنس اعمال و با تست اجراشدنی بررسی می‌شوند):
+
+1. هر حذف از `Remove-SandboxPath` می‌گذرد و آن تابع مسیر را داخل work root بررسی می‌کند؛ اگر مسیر بیرون باشد، اجرا متوقف می‌شود.
+2. اگر work root با مسیر نصب پیش‌فرض یا پوشهٔ داده (`%LOCALAPPDATA%\ShavinCalendar`) هم‌پوشانی داشته باشد، هارنس شروع نمی‌شود.
+3. `Uninstall.exe` فقط وقتی اجرا می‌شود که `InstallLocation`/`InstallDir` ثبت‌شده داخل work root باشد؛ یک مقدار غریبه یا گم‌شده اجرا را متوقف می‌کند.
+4. کلیدهای `HKCU\Software\ShavinCalendar` و کلید Uninstall با `reg export` ذخیره و در پایان با `reg import` بازگردانده می‌شوند؛ مقدار Run این محصول حذف و بقیهٔ مقادیر `Run` فقط مقایسه می‌شوند (هیچ مقدار غریبه‌ای نوشته یا پاک نمی‌شود).
+5. پوشهٔ Start Menu و shortcut دسکتاپ اگر از قبل وجود داشته باشند، کنار گذاشته و در پایان بازگردانده می‌شوند؛ حذف فقط با `Assert-ShellOwnedPath` و تطبیق دقیق نام مجاز است.
+6. پوشهٔ داده و مسیر نصب پیش‌فرض در ابتدا و انتها hash می‌شوند؛ هر تفاوت، نتیجهٔ گزارش را `fail` می‌کند (`isolation.userDataTouched`/`realInstallTouched`).
+
+اگر WebView2 Runtime روی runner ثبت نشده باشد، نصب بی‌صدا عمداً با کد ۲ متوقف می‌شود و هارنس همهٔ سناریوها را `NOT RUN` با دلیل ثبت می‌کند، نه `pass`.
+
+### سطوح شاهد (SHV-16)
+
+`js/core/release-gate.js` شش سطح شاهد مستقل تعریف می‌کند (`EVIDENCE_LEVELS`) و
+`scripts/release-gate.mjs` هر سطح را فقط از رکورد خودش می‌سازد. یک اجرای سبز
+`installer-lifecycle` سطح `installer-lifecycle-ci` را پاس می‌کند و بقیه دست‌نخورده
+می‌مانند:
+
+| سطح | از چه رکوردی | در این بسته |
+|---|---|---|
+| `nsis-compile` | Setup ساخته‌شده در job چرخهٔ نصب (نام ابزار، نسخه، SHA-256، حجم) | NOT RUN تا اولین اجرا |
+| `installer-lifecycle-ci` | `report.json` همین هارنس (سناریوهای pass/fail/not-run و بلوک `isolation`) | NOT RUN تا اولین اجرا |
+| `wpf-webview2-runtime` | رکوردهای `docs/evidence/windows/` برای `runtime`/`dpi`/`multi-monitor`/`reminders` | NOT RUN (هارنس برنامه را اجرا نمی‌کند) |
+| `interactive-ui` | رکورد دستی بازبینی بصری/تعاملی | NOT RUN |
+| `manual-user-machine` | ماتریس کامل Windows 10/11 روی سخت‌افزار واقعی | NOT RUN |
+| `signing` | امضای Authenticode تأییدشده | NOT RUN (بسته unsigned است) |
+
+قاعدهٔ صریح: **یک smoke موفق نصب، شاهد WPF/WebView2 یا UI نیست.** هارنس
+`ShavinCalendar.exe` را اجرا نمی‌کند، پنجره‌ای باز نمی‌کند، امضا را بررسی نمی‌کند
+و جای چک‌لیست دستی `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md` را نمی‌گیرد؛
+دروازهٔ `windows-installer` در `release-gate` نیز فقط با رکورد دستی
+`scenario: installer` روی Windows 10/11 پاس می‌شود.
+
+خلاصهٔ هر job در `GITHUB_STEP_SUMMARY` با
+`node scripts/release-gate.mjs --no-write --markdown --installer-lifecycle artifacts/installer-lifecycle/report.json`
+همین شش سطح را به‌صورت جدول چاپ می‌کند.
+
+---
+
 ## ۹. تست‌ها و شواهد
 
 ### خودکار (Linux، همین مخزن)
 
 ```bash
 node --test tests-js/installer-contract.test.js
+node --test tests-js/installer-lifecycle.test.js
 ```
 
 قرارداد ایستا (staging/swap/rollback/repair/حفظ داده/بدون Desktop shortcut/توقف امن/پیام‌های `/SD`/کدهای خروج) و اگر `makensis` نصب باشد، **کامپایل واقعی** با payload موقت. در CI ویندوز لایه PR، `makensis` نصب نیست و این تست با پیام skip رد می‌شود.
+
+`tests-js/installer-lifecycle.test.js` قرارداد گزارش smoke را می‌سنجد: واژگان
+سناریو مشترک بین هارنس و ارزیاب، اینکه یک گزارش کامل شاهد محسوب می‌شود، اینکه
+`fail`/`not-run` هیچ‌وقت `pass` نمی‌شوند، و اینکه یک گزارش سبز سطح
+`installer-lifecycle-ci` را پاس می‌کند ولی سطح‌های runtime/UI/امضا/دستی `not-run`
+می‌مانند. اگر `pwsh` روی میزبان باشد (هر دو runner گیت‌هاب دارند)، همان تست
+تابع‌های جداسازی هارنس را با AST بارگذاری و **اجرا** می‌کند و ثابت می‌کند هر مسیر
+بیرون work root رد می‌شود؛ روی میزبانی بدون `pwsh` فقط همان یک تست skip می‌شود.
 
 ### ویندوز (VM تمیز، کاربر استاندارد)
 
@@ -242,6 +316,12 @@ fresh install در مسیر فارسی، اجرا و خروج برنامه، upg
 
 خروجی: فایل JSON با `results[]` (هر ردیف PASS/FAIL و جزئیات) و `failed`.
 
+لایهٔ CI (job `installer-lifecycle`، هارنس `Invoke-InstallerSmoke.ps1`) شش سناریوی
+بالا را در پوشهٔ یک‌بارمصرف runner و بدون اجرای برنامه تکرار می‌کند؛ آن اجرا
+**شاهد فایل‌تراکنش** است و سناریوهای مسیر فارسی، اجرا/خروج برنامه، ارتقا از نسخهٔ
+قبلی، بازیابی swap نیمه‌کاره و رد کردن نصب در پوشهٔ داده فقط با همین هارنس دستی روی
+VM تمیز تأیید می‌شوند.
+
 > **وضعیت اجرای واقعی Windows: NOT RUN.** این سند و تست‌های بالا قرارداد را تضمین می‌کنند، اما اجرای واقعی Setup/Uninstall/Repair روی ویندوز هنوز انجام نشده است. تا اجرای هارنس روی VM تمیز، هیچ ادعای تأیید Windows پذیرفته نیست.
 
 ---
@@ -254,6 +334,11 @@ fresh install در مسیر فارسی، اجرا و خروج برنامه، upg
 | AC-2 repair قابل اجرا است و نصب خراب را درست می‌کند | `Uninstall.exe /repair` + `Setup /repair` | قرارداد: پارس `/repair`، `ModifyPath`، شاخه repair بدون داده | NOT RUN (سناریوی ۶ و ۶ب) |
 | AC-3 uninstall پیش‌فرض داده را حفظ می‌کند | `MB_DEFBUTTON2` + `/SD IDNO` + `IfSilent` | قرارداد: تنها مسیر حذف داده داخل انتخاب صریح | NOT RUN (سناریوی ۷ و ۸) |
 | AC-4 بدون Desktop shortcut؛ مسیر غیرانگلیسی و کاربر استاندارد | `CreateShortcut` فقط Start Menu؛ Unicode؛ per-user | قرارداد: نبود `CreateShortcut "$DESKTOP` | NOT RUN (سناریوی ۱ و ۹) |
+
+لایهٔ CI (`installer-lifecycle` → `Invoke-InstallerSmoke.ps1`) همان معیارها را در
+پوشهٔ یک‌بارمصرف runner به‌صورت خودکار می‌سنجد، اما ستون Windows این جدول فقط با
+اجرای هارنس دستی روی VM تمیز پر می‌شود: مسیر غیرانگلیسی، اجرای برنامه و ارتقا از
+نسخهٔ قبلی سناریوهای CI نیستند.
 
 ---
 

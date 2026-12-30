@@ -1,0 +1,72 @@
+{
+  "format": "shavin-installer-lifecycle",
+  "version": 1,
+  "generatedAtUtc": "2026-12-30T10:00:00Z",
+  "productVersion": "4.12.0-preview.1",
+  "os": "Microsoft Windows Server 2025 Datacenter 10.0.26100",
+  "architecture": "64-bit",
+  "runner": {
+    "image": "win25",
+    "workflow": "nightly-validation",
+    "runId": "1234567890",
+    "commit": "ca431c818535e50c633a5853dd29219a82a2ef4d"
+  },
+  "webView2": "131.0.2903.112",
+  "setup": {
+    "tool": "makensis",
+    "version": "v3.13",
+    "name": "ShavinCalendar-4.12.0-preview.1-Setup.exe",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "bytes": 12345678
+  },
+  "workRoot": "<work-root>",
+  "installDir": "<work-root>\\install-ab12cd34\\ShavinCalendar",
+  "isolation": {
+    "sandboxed": true,
+    "realInstallTouched": false,
+    "userDataTouched": true,
+    "startupRestored": false
+  },
+  "scenarios": [
+    {
+      "id": "fresh-install",
+      "status": "pass",
+      "detail": "15 check(s) passed"
+    },
+    {
+      "id": "upgrade",
+      "status": "pass",
+      "detail": "8 check(s) passed"
+    },
+    {
+      "id": "repair-state",
+      "status": "pass",
+      "detail": "8 check(s) passed"
+    },
+    {
+      "id": "full-repair",
+      "status": "pass",
+      "detail": "5 check(s) passed"
+    },
+    {
+      "id": "rollback",
+      "status": "pass",
+      "detail": "6 check(s) passed"
+    },
+    {
+      "id": "uninstall",
+      "status": "pass",
+      "detail": "9 check(s) passed"
+    }
+  ],
+  "tally": {
+    "pass": 6,
+    "fail": 0,
+    "not-run": 0
+  },
+  "result": "pass",
+  "cleanupProblems": [
+    "the user data directory hash changed"
+  ],
+  "notRun": "WPF/WebView2 runtime, interactive UI review, Authenticode signing and the manual Windows 10/11 matrix are NOT RUN by this harness."
+}

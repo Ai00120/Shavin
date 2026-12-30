@@ -63,6 +63,7 @@ const STATUS_IDS = [
   'LINUX-CHROMIUM',
   'INSTALLER-COMPILED',
   'INSTALLER-COMPILED-WINDOWS',
+  'INSTALLER-LIFECYCLE-CI',
   'INSTALLER-EXECUTED',
   'UPGRADE-TESTED',
   'REPAIR-TESTED',
@@ -187,6 +188,21 @@ test('the Windows checklist is a complete, machine-readable status matrix', () =
   assert.ok(resultCell(doc, 'BUILD-VERIFIED').startsWith('PASS'));
   assert.ok(resultCell(doc, 'LINUX-CHROMIUM').startsWith('PASS'));
   assert.match(resultCell(doc, 'BUILD-VERIFIED'), /نه\*\* اجرای Runtime|not runtime/i);
+});
+
+test('the CI installer lifecycle row is only filled by its own report', () => {
+  const doc = read(CHECKLIST);
+  const result = resultCell(doc, 'INSTALLER-LIFECYCLE-CI');
+  const report = path.join(ROOT, 'docs', 'evidence', 'installer-lifecycle', 'report.json');
+  if (!existsSync(report)) {
+    assert.ok(result.startsWith('NOT RUN'), 'without a committed lifecycle report the row must stay NOT RUN');
+  }
+  const row = doc.split(/\r?\n/).find((line) => line.startsWith('| `INSTALLER-LIFECYCLE-CI`'));
+  assert.match(row, /Invoke-InstallerSmoke\.ps1/, 'the row must name the harness it depends on');
+  assert.match(row, /installer-lifecycle-report/, 'the row must name the artifact that carries the evidence');
+  // The CI job never counts as WPF/WebView2, interactive or manual evidence.
+  assert.ok(doc.includes('installer-lifecycle'), 'the job must be listed in the scope table');
+  assert.match(doc, /برنامه را اجرا نمی‌کند/, 'the checklist must say the job never launches the app');
 });
 
 test('unexecuted Windows checks stay NOT RUN until evidence exists', () => {

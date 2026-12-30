@@ -1518,6 +1518,34 @@ python3 scripts/make_manifest.py --final
   proves a missing required document fails the compile. The Linux comparison is
   in `docs/evidence/shv-13-installer-docs-payload.md`; it is not a Windows
   installer-size claim.
+- Windows installer lifecycle smoke (SHV-16) executes what the compile tier only
+  builds, but never at the cost of the real machine: the nightly
+  `installer-lifecycle` job (`windows-latest`, 30 min) publishes the win-x64
+  app, compiles the Setup and runs `installer/tests/Invoke-InstallerSmoke.ps1`,
+  which installs into `RUNNER_TEMP\shavin-installer-smoke\install-<run-id>` and
+  refuses to start when that path is not inside the work root, when the work
+  root overlaps the default install directory or the data folder, or when the
+  recorded `InstallLocation`/`InstallDir` is foreign. Six scenarios
+  (`fresh-install`, `upgrade`, `repair-state`, `full-repair`, `rollback`,
+  `uninstall`) each report `pass`/`fail`/`not-run`; a `fail` exits 1 and fails
+  the job, an unavailable WebView2 runtime or a runner that does not block the
+  directory rename reports `not-run` instead of inventing a result. Every delete
+  goes through `Assert-SandboxPath`/`Assert-ShellOwnedPath`, the two HKCU keys
+  are exported and re-imported, the product's Run value is removed and every
+  other Run value is only compared, and the data folder plus the default install
+  folder are hashed before and after (any change makes the report `fail`). The
+  report (`report.json`, `report.txt`, sanitized `logs/`) is uploaded as
+  `installer-lifecycle-report`. `js/core/release-gate.js` keeps six separate
+  evidence levels (`EVIDENCE_LEVELS`: `nsis-compile`, `installer-lifecycle-ci`,
+  `wpf-webview2-runtime`, `interactive-ui`, `manual-user-machine`, `signing`),
+  so a green smoke test can never be read as WPF/WebView2, interactive UI,
+  signing or manual evidence and the `windows-installer` gate still needs a
+  user-machine record. Guarded by `tests-js/installer-lifecycle.test.js`
+  (fixtures under `tests-js/fixtures/installer-lifecycle/`, plus the executable
+  `isolation-probe.ps1` that loads the guard functions by AST when `pwsh`
+  exists); docs live in `docs/INSTALLER_LIFECYCLE_FA.md` §۸-الف,
+  `docs/RELEASE_QA_GATES_FA.md` §۲-۲ and `docs/WINDOWS_VALIDATION_CHECKLIST_FA.md`.
+  The first Windows run is NOT RUN in this checkout.
 - Release gates and the evidence package (P8-08 / REL-02, HOL-01, ADR-012) are a
   derived decision, not a typed label: `js/core/release-gate.js` is pure and
   evaluates ten gates (automated suites, Windows runtime / installer /
@@ -1525,8 +1553,11 @@ python3 scripts/make_manifest.py --final
   signing, holiday licence) from records that have to exist, so a missing record
   is `not-run` and never `pass`. `scripts/release-gate.mjs` is the only collector
   (artifact bytes, `SHA256SUMS.txt`, `docs/RELEASE_MANIFEST.json`,
-  `docs/evidence/windows/*.json`, holiday metadata, `docs/evidence/suites.json`)
-  and writes `docs/evidence/release-gate.json`. `stable` needs all ten gates,
+  `docs/evidence/windows/*.json`, holiday metadata, `docs/evidence/suites.json`,
+  `artifacts/installer-lifecycle/report.json`) and writes
+  `docs/evidence/release-gate.json`; `--markdown` renders the six evidence levels
+  (SHV-16) for a `GITHUB_STEP_SUMMARY` and `--installer-lifecycle` moves the
+  lifecycle report path. `stable` needs all ten gates,
   `release-candidate` needs the five `release` gates (so an unsigned build can be
   an RC), everything else stays `developer-preview`, and the `-unsigned` suffix
   follows the absence of a verified signature. The evaluated label is compared

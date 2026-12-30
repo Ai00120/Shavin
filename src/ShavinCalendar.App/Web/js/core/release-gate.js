@@ -114,6 +114,227 @@ export function normalizeWindowsEvidence(raw) {
   return { records, invalid };
 }
 
+// ---------------------------------------------------------------------------
+// Evidence levels (SHV-16)
+//
+// Compiling a Setup.exe, running its file transaction in a disposable folder,
+// launching the WPF/WebView2 window, reviewing the UI by hand, completing the
+// Windows 10/11 matrix on a user machine and signing the binary prove different
+// things.  Each level below is derived from its own record, so a green installer
+// smoke test can never be read as runtime or interactive evidence.
+// ---------------------------------------------------------------------------
+
+export const INSTALLER_LIFECYCLE_FORMAT = 'shavin-installer-lifecycle';
+export const INSTALLER_LIFECYCLE_VERSION = 1;
+export const INSTALLER_LIFECYCLE_SCENARIOS = Object.freeze([
+  'fresh-install', 'upgrade', 'repair-state', 'full-repair', 'rollback', 'uninstall'
+]);
+export const INSTALLER_SCENARIO_STATES = Object.freeze(['pass', 'fail', 'not-run']);
+
+export const EVIDENCE_LEVELS = Object.freeze([
+  {
+    id: 'nsis-compile',
+    title: 'NSIS compile',
+    proves: 'a Setup.exe was produced from installer/ShavinCalendar.nsi'
+  },
+  {
+    id: 'installer-lifecycle-ci',
+    title: 'Installer lifecycle (CI smoke, disposable folder)',
+    proves: 'the install/upgrade/repair/rollback/uninstall file transaction and its registry state'
+  },
+  {
+    id: 'wpf-webview2-runtime',
+    title: 'WPF/WebView2 runtime',
+    proves: 'a launched application window, tray, reminders and clock on a user machine'
+  },
+  {
+    id: 'interactive-ui',
+    title: 'Interactive UI review',
+    proves: 'a hand-run visual and interaction review of the Dock, Popup and Full surfaces'
+  },
+  {
+    id: 'manual-user-machine',
+    title: 'Manual user-machine validation',
+    proves: 'the documented Windows 10/11 scenario matrix on real hardware'
+  },
+  {
+    id: 'signing',
+    title: 'Authenticode signature',
+    proves: 'a verified code-signing signature on the shipped binaries'
+  }
+]);
+
+/**
+ * Reads the report of installer/tests/Invoke-InstallerSmoke.ps1.  The harness is
+ * the only writer; this function decides whether the report may stand as
+ * lifecycle evidence at all.  A report that admits touching the real install
+ * directory or the user data directory is a failure, never a pass.
+ */
+export function normalizeInstallerLifecycleReport(raw) {
+  const problems = [];
+  const tally = { pass: 0, fail: 0, 'not-run': 0 };
+  const empty = { valid: false, ok: false, problems, scenarios: [], tally, result: 'not-run', compile: null, isolation: null };
+  if (!isPlainObject(raw)) {
+    problems.push('report');
+    return empty;
+  }
+  const validFormat = text(raw.format) === INSTALLER_LIFECYCLE_FORMAT;
+  const validVersion = raw.version === INSTALLER_LIFECYCLE_VERSION;
+  if (!validFormat) problems.push('format');
+  if (!validVersion) problems.push('version');
+  const valid = validFormat && validVersion;
+
+  const scenarios = [];
+  const seen = new Set();
+  for (const item of Array.isArray(raw.scenarios) ? raw.scenarios : []) {
+    const id = text(item?.id);
+    const status = text(item?.status);
+    if (!INSTALLER_LIFECYCLE_SCENARIOS.includes(id)) {
+      problems.push(`unknown-scenario:${id || 'unnamed'}`);
+      continue;
+    }
+    if (!INSTALLER_SCENARIO_STATES.includes(status)) {
+      problems.push(`invalid-status:${id}`);
+      continue;
+    }
+    if (seen.has(id)) {
+      problems.push(`duplicate-scenario:${id}`);
+      continue;
+    }
+    seen.add(id);
+    scenarios.push({ id, status, detail: text(item.detail) });
+  }
+  for (const id of INSTALLER_LIFECYCLE_SCENARIOS) {
+    if (!seen.has(id)) problems.push(`missing-scenario:${id}`);
+  }
+  for (const scenario of scenarios) tally[scenario.status] += 1;
+
+  const isolation = isPlainObject(raw.isolation) ? raw.isolation : null;
+  let unsafe = false;
+  if (!isolation) {
+    problems.push('isolation');
+    unsafe = true;
+  } else {
+    if (isolation.sandboxed !== true) problems.push('isolation-not-sandboxed');
+    if (isolation.realInstallTouched === true) problems.push('isolation-real-install-touched');
+    if (isolation.userDataTouched === true) problems.push('isolation-user-data-touched');
+    unsafe = problems.some((problem) => problem.startsWith('isolation'));
+  }
+
+  const setup = isPlainObject(raw.setup) ? raw.setup : null;
+  const compile = setup && SHA256_PATTERN.test(text(setup.sha256).toLowerCase()) && count(setup.bytes) > 0
+    ? { tool: text(setup.tool) || 'makensis', version: text(setup.version) || null, sha256: text(setup.sha256).toLowerCase(), bytes: count(setup.bytes) }
+    : null;
+  if (!compile) problems.push('setup');
+
+  const failed = tally.fail > 0;
+  const incomplete = tally['not-run'] > 0 || problems.some((problem) => problem.startsWith('missing-scenario'));
+  const result = !valid
+    ? 'not-run'
+    : unsafe || failed
+      ? 'fail'
+      : incomplete
+        ? (tally.pass > 0 ? 'partial' : 'not-run')
+        : 'pass';
+
+  return {
+    valid,
+    ok: valid && problems.length === 0 && result === 'pass',
+    problems,
+    scenarios,
+    tally,
+    result,
+    compile,
+    isolation: isolation
+      ? {
+        sandboxed: isolation.sandboxed === true,
+        realInstallTouched: isolation.realInstallTouched === true,
+        userDataTouched: isolation.userDataTouched === true
+      }
+      : null
+  };
+}
+
+function levelStatusForScenarios(evidence, scenarios, claimed, passDetail) {
+  const result = scenarioGate(evidence, scenarios, claimed);
+  return { status: result.status, detail: result.status === 'pass' ? passDetail : result.detail };
+}
+
+/**
+ * The six evidence levels, each from its own record.  `installer-lifecycle-ci`
+ * is satisfied by the lifecycle report alone; `wpf-webview2-runtime`,
+ * `interactive-ui` and `manual-user-machine` need records from a user machine
+ * and stay `not-run` while only CI evidence exists.
+ */
+export function evaluateEvidenceLevels(snapshot = {}) {
+  const source = isPlainObject(snapshot) ? snapshot : {};
+  const claimedVersions = (Array.isArray(source.claimedWindowsVersions) ? source.claimedWindowsVersions : [])
+    .map(text)
+    .filter(Boolean);
+  const claimed = claimedVersions.length ? claimedVersions : [...DEFAULT_CLAIMED_WINDOWS_VERSIONS];
+  const evidence = normalizeWindowsEvidence(source.windowsEvidence);
+  const signing = isPlainObject(source.signing) ? source.signing : {};
+  const signed = signing.signed === true && signing.verified === true;
+  const lifecycle = normalizeInstallerLifecycleReport(source.installerLifecycle);
+
+  const runtime = levelStatusForScenarios(
+    evidence,
+    ['runtime', 'dpi', 'multi-monitor', 'reminders'],
+    claimed,
+    `runtime, DPI, multi-monitor and reminder records exist for ${claimed.join(', ')}`
+  );
+  const interactive = levelStatusForScenarios(
+    evidence,
+    ['runtime'],
+    claimed,
+    `a manual UI review record exists for ${claimed.join(', ')}`
+  );
+  const manual = levelStatusForScenarios(
+    evidence,
+    [...WINDOWS_EVIDENCE_SCENARIOS],
+    claimed,
+    `every Windows scenario has a record for ${claimed.join(', ')}`
+  );
+
+  const levels = [
+    {
+      id: 'nsis-compile',
+      status: lifecycle.compile ? 'pass' : 'not-run',
+      detail: lifecycle.compile
+        ? `${lifecycle.compile.tool}${lifecycle.compile.version ? ` ${lifecycle.compile.version}` : ''} produced ${lifecycle.compile.bytes} bytes (sha256 ${lifecycle.compile.sha256.slice(0, 12)}…)`
+        : 'no compiled Setup is recorded; a passing JS compile check alone is not recorded here'
+    },
+    {
+      id: 'installer-lifecycle-ci',
+      status: lifecycle.result === 'pass' ? 'pass' : lifecycle.result === 'fail' ? 'fail' : lifecycle.result,
+      detail: lifecycle.scenarios.length
+        ? lifecycle.scenarios.map((scenario) => `${scenario.id}=${scenario.status}`).join(', ')
+        : source.installerLifecycle == null
+          ? 'no installer lifecycle report in this checkout (artifacts/installer-lifecycle/report.json)'
+          : `installer lifecycle report unusable: ${lifecycle.problems.join(', ')}`
+    },
+    {
+      id: 'wpf-webview2-runtime',
+      status: runtime.status,
+      detail: runtime.status === 'pass'
+        ? runtime.detail
+        : `${runtime.detail}; the CI lifecycle job only runs Setup/Uninstall in a disposable folder and never launches the app`
+    },
+    { id: 'interactive-ui', status: interactive.status, detail: interactive.detail },
+    { id: 'manual-user-machine', status: manual.status, detail: manual.detail },
+    {
+      id: 'signing',
+      status: signed ? 'pass' : 'not-run',
+      detail: signed ? `signed by ${text(signing.certificate) || 'unknown certificate'}` : 'no verified Authenticode signature'
+    }
+  ];
+
+  return EVIDENCE_LEVELS.map((definition) => {
+    const measured = levels.find((item) => item.id === definition.id);
+    return { ...definition, status: measured.status, detail: measured.detail };
+  });
+}
+
 function suiteState(entry) {
   if (!isPlainObject(entry)) return 'not-run';
   if (entry.status === 'pass' || entry.status === 'fail') return entry.status;
