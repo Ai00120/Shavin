@@ -34,6 +34,9 @@ import {
 import { evaluateReleaseGates, evaluateEvidenceLevels, SUITE_KEYS } from '../src/ShavinCalendar.App/Web/js/core/release-gate.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// A checkout on Windows keeps CRLF, so every contract read is normalised first
+// and the anchored patterns below describe line structure, not platform endings.
+const readText = (file) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 const CLI = path.join(ROOT, 'scripts', 'release-gate.mjs');
 const WORKFLOW = path.join(ROOT, '.github', 'workflows', 'release-windows.yml');
 const PR_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'pr-validation.yml');
@@ -255,7 +258,7 @@ test('the -unsigned suffix follows verification only', () => {
 });
 
 test('the signing module stays pure: no filesystem, network, DOM, clock or logging', () => {
-  const source = readFileSync(path.join(ROOT, 'src', 'ShavinCalendar.App', 'Web', 'js', 'core', 'signing.js'), 'utf8');
+  const source = readText(path.join(ROOT, 'src', 'ShavinCalendar.App', 'Web', 'js', 'core', 'signing.js'));
   for (const token of ['fetch(', 'XMLHttpRequest', 'localStorage', 'document.', 'window.',
     'console.', 'node:', 'Date.now(', 'new Date(', 'Math.random(', 'process.', 'child_process']) {
     assert.equal(source.includes(token), false, `signing.js must not use ${token}`);
@@ -558,7 +561,7 @@ test('the collector verifies the record against the bytes on disk', () => {
 // ---------------------------------------------------------------------------
 
 test('the signing step is part of the release policy and nothing else', () => {
-  const source = readFileSync(SIGNING_SCRIPT, 'utf8');
+  const source = readText(SIGNING_SCRIPT);
   for (const expected of [
     'signtool', 'sign', '/fd', '/tr', '/td',
     'verify /pa /all',
@@ -583,7 +586,7 @@ test('the signing step is part of the release policy and nothing else', () => {
 });
 
 test('only the protected release packaging job can read the signing secrets', () => {
-  const release = readFileSync(WORKFLOW, 'utf8');
+  const release = readText(WORKFLOW);
   assert.match(release, /^permissions:\n  contents: read$/m, 'the workflow keeps read-only contents permission');
   assert.match(release, /environment: release-signing/, 'the package job must run in the protected environment');
   assert.equal((release.match(/\$\{\{\s*secrets\./g) || []).length, 2, 'exactly the two signing secrets are read');
@@ -600,7 +603,7 @@ test('only the protected release packaging job can read the signing secrets', ()
 });
 
 test('signing runs after validation and before the checksums are finalised', () => {
-  const release = readFileSync(WORKFLOW, 'utf8');
+  const release = readText(WORKFLOW);
   const index = (needle) => {
     const position = release.indexOf(needle);
     assert.notEqual(position, -1, `the workflow must contain ${needle}`);
@@ -621,11 +624,11 @@ test('signing runs after validation and before the checksums are finalised', () 
 });
 
 test('the manifest derives the signature instead of asserting it', () => {
-  const source = readFileSync(MANIFEST_SCRIPT, 'utf8');
+  const source = readText(MANIFEST_SCRIPT);
   assert.ok(source.includes('release_signing'), 'make_manifest.py reads the verification record');
   assert.ok(source.includes('SIGNED'), 'the manifest writes a derived signed value');
   assert.equal(/"signed":\s*False/.test(source), false, 'the manifest must not hard-code signed: false');
-  const mirror = readFileSync(RELEASE_SIGNING_PY, 'utf8');
+  const mirror = readText(RELEASE_SIGNING_PY);
   assert.ok(mirror.includes(SIGNATURE_EVIDENCE_FORMAT));
   assert.ok(mirror.includes('artifacts') && mirror.includes('signature-verification.json'),
     'the mirror reads the documented evidence path');
@@ -633,7 +636,7 @@ test('the manifest derives the signature instead of asserting it', () => {
 });
 
 test('the signing document names the secrets, the policy and the NOT RUN state', () => {
-  const doc = readFileSync(DOC, 'utf8');
+  const doc = readText(DOC);
   for (const expected of [
     SIGNING_SECRETS.pfxBase64, SIGNING_SECRETS.pfxPassword, 'release-signing',
     'signtool verify', TIMESTAMP_AUTHORITY, SIGNATURE_EVIDENCE_PATH, 'NOT RUN', 'developer-preview-unsigned'
