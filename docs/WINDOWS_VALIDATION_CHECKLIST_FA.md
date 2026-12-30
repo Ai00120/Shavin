@@ -17,6 +17,7 @@
 | `LINUX-CHROMIUM` | سوئیت‌های مرورگر | `node scripts/run-browser-suites.mjs` | GitHub Actions `ubuntu-24.04`، job `browser` در `pr-validation` | [run 51610324962](https://github.com/Ai00120/Shavin/actions/runs/51610324962)، artifact `pr-browser-suite-summary` (۵۸/۵۸) | PASS (Chromium در Linux؛ شاهد Windows نیست) |
 | `INSTALLER-COMPILED` | کامپایل NSIS | `makensis installer/ShavinCalendar.nsi` | Linux cross-build | `docs/evidence/installer-build.log` (خروجی تاریخی ۲۰۲۶-۱۲-۱۳) | PASS (فقط کامپایل؛ به این commit گره نخورده) |
 | `INSTALLER-COMPILED-WINDOWS` | کامپایل NSIS روی Windows | `node --test tests-js/installer-contract.test.js` با `makensis` نصب‌شده در nightly | GitHub Actions `windows-latest`، job `full-validation`، `workflow_dispatch` روی همین branch | [run 51608188714](https://github.com/Ai00120/Shavin/actions/runs/51608188714) + artifact `full-validation-windows-evidence` (`makensis=v3.13`) | PASS (کامپایل با NSIS 3.13 و ۰ warning؛ اجرای Setup همچنان NOT RUN) |
+| `INSTALLER-LIFECYCLE-CI` | اجرای چرخهٔ نصب/ارتقا/repair/rollback/uninstall در پوشهٔ یک‌بارمصرف | `installer/tests/Invoke-InstallerSmoke.ps1` در job `installer-lifecycle` | GitHub Actions `windows-latest`، nightly | artifact `installer-lifecycle-report` (`report.json`، `report.txt`، `logs/`)؛ جزئیات در `docs/INSTALLER_LIFECYCLE_FA.md` بخش ۸-الف | NOT RUN (job و هارنس اضافه شده‌اند؛ اولین اجرای ویندوزی هنوز به این commit گره نخورده) |
 | `INSTALLER-EXECUTED` | اجرای واقعی Setup (نصب تازه) | `installer/tests/Invoke-InstallerScenarios.ps1` | Windows 10/11 x64، VM تمیز، کاربر استاندارد | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
 | `UPGRADE-TESTED` | ارتقا از نسخه قبلی | همان هارنس، بخش upgrade + مقایسه hash داده | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
 | `REPAIR-TESTED` | Repair از Apps & features و `Setup.exe /repair` | همان هارنس، بخش repair | Windows 10/11 x64، VM تمیز | `docs/evidence/windows/` (رکورد `scenario: installer`) | NOT RUN |
@@ -63,14 +64,25 @@
 
 | Workflow / job | Runner | اجرا می‌کند | اجرا نمی‌کند |
 |---|---|---|---|
-| `pr-validation` / `build` | `windows-latest` | restore، build اپ (compile)، تست .NET Core، تست واحد JS، syntax check، ثبت محیط runner | WPF/WebView2، DPI، Tray، نوتیفیکیشن، کامپایل/اجرای نصب‌کننده، امضا |
+| `PR` / `build` | `windows-latest` | restore، build اپ (compile)، تست .NET Core، تست واحد JS، syntax check، ثبت محیط runner | WPF/WebView2، DPI، Tray، نوتیفیکیشن، کامپایل/اجرای نصب‌کننده، امضا |
 | `pr-validation` / `browser` | `ubuntu-24.04` | Playwright Chromium و همهٔ سوئیت‌های `tests-js/browser/*.mjs` | هر چیز ویندوزی |
 | `nightly-validation` / `full-validation` | `windows-latest` | همه‌ی موارد PR + `npm ci` + Chromium + کامپایل NSIS با `makensis` + آپلود شاهد تست | اجرای Setup/Uninstall، WPF/WebView2، DPI، امضا |
-| `release-windows` / `validate` | `windows-latest` | همان nightly | همان محدودیت‌های nightly |
+| `nightly-validation` / `installer-lifecycle` | `windows-latest` | publish واقعی، ساخت Setup، اجرای چرخهٔ نصب/ارتقا/repair/rollback/uninstall در پوشهٔ یک‌بارمصرف، گزارش `report.json` و جدول سطوح شاهد | اجرای برنامه (WPF/WebView2)، UI تعاملی، DPI/چندمانیتور، امضا، ماتریس دستی Windows 10/11 |
+| `release-windows` / `validate` | `windows-latest` | همان nightly (شامل job `installer-lifecycle`) | همان محدودیت‌های nightly |
 | `release-windows` / `package` | `windows-latest` | publish self-contained، کامپایل NSIS، Portable ZIP، manifest، `release-gate --strict` | اجرای نصب‌کننده، اجرای اپ، امضا |
 
 اجرای Chromium روی runner ویندوزی همچنان Chromium است و رفتار WebView2 را تأیید
 نمی‌کند؛ این دو در جدول بالا جدا نگه داشته شده‌اند.
+
+job `installer-lifecycle` اولین لایه‌ای است که NSIS را **اجرا** می‌کند، اما فقط در
+یک پوشهٔ موقت روی runner: نصب، ارتقا، `Uninstall.exe /repair`، `Setup.exe /repair`،
+ارتقای رد‌شده (rollback) و حذف. این job برنامه را اجرا نمی‌کند، پنجره‌ای باز نمی‌کند،
+UI را بازبینی نمی‌کند و امضا نمی‌گیرد؛ بنابراین ردیف‌های `WEBVIEW2-RUNTIME`،
+`VISUAL-REDESIGN`، `DPI-MULTI-MONITOR`، `AUTHENTICODE-VERIFIED` و ردیف‌های دستی
+`INSTALLER-EXECUTED`/`UPGRADE-TESTED`/`REPAIR-TESTED`/`UNINSTALL-TESTED` همچنان
+`NOT RUN` می‌مانند و فقط با شاهد VM تمیز پر می‌شوند. سطح‌های شاهد در
+`docs/RELEASE_QA_GATES_FA.md` و بخش ۸-الف `docs/INSTALLER_LIFECYCLE_FA.md` فهرست
+شده‌اند.
 
 ## ۰-ج. روش اجرای دستی روی Windows
 

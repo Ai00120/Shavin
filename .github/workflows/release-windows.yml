@@ -95,7 +95,7 @@ jobs:
             '- portable ZIP, release manifest and `release-gate.mjs --strict` checksum verification',
             '',
             'NOT RUN — packaging does not execute what it packages:',
-            '- installer execution, fresh install, upgrade, repair, rollback, uninstall',
+            '- installer execution, fresh install, upgrade, repair, rollback, uninstall in this job (the installer-lifecycle job in the nightly validation tier does run the file transaction in a disposable folder; it is not runtime evidence)',
             '- WPF/WebView2 runtime, DPI/multi-monitor, reminders, accessibility, backup/restore, performance',
             '- Authenticode signing and SmartScreen; this workflow holds no signing certificate',
             '',

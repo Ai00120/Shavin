@@ -89,7 +89,8 @@ P8-08 فقط یک کار دارد: اجرای همه‌ی دروازه‌های 
 | Syntax check | `npm run check` | pass (exit 0) | خروجی ترمینال |
 | Release gate | `node scripts/release-gate.mjs` | `developer-preview-unsigned` | `docs/evidence/release-gate.json` |
 | Windows runtime (WPF/WebView2) | — | **NOT RUN** | `docs/evidence/windows/README_FA.md` |
-| Windows installer | `installer/tests/Invoke-InstallerScenarios.ps1` | **NOT RUN** | `docs/INSTALLER_LIFECYCLE_FA.md` |
+| Windows installer — lifecycle CI | `installer/tests/Invoke-InstallerSmoke.ps1` (job `installer-lifecycle`) | **NOT RUN** — job و هارنس اضافه شدند؛ اولین اجرای ویندوزی به این commit گره نخورده | artifact `installer-lifecycle-report`؛ `docs/INSTALLER_LIFECYCLE_FA.md` بخش ۸-الف |
+| Windows installer — VM تمیز (دستی) | `installer/tests/Invoke-InstallerScenarios.ps1` | **NOT RUN** | `docs/INSTALLER_LIFECYCLE_FA.md` |
 | Authenticode | — | **NOT RUN** — گواهی موجود نیست | `docs/SIGNING_FA.md` |
 | CI ویندوزی (snapshot ۲۰۲۶-۱۲-۱۸، `pr-validation` job `build`) | GitHub Actions، `windows-latest` | success — .NET ۳۵۸ pass / ۰ fail، JS ۸۸۰ تست (۸۷۹ pass، ۱ skip، ۰ fail)، syntax OK | run `50231787047` |
 | CI ویندوزی (آخرین اجرا ۲۰۲۶-۱۲-۲۳، `pr-validation`) | GitHub Actions، job `build` روی `windows-latest`؛ job `browser` روی `ubuntu-24.04` | success — .NET ۴۲۱/۴۲۱، JS ۱۰۳۷ تست (۱۰۳۶ pass، ۱ skip، ۰ fail)، syntax ۱۳۰ فایل، browser ۵۷/۵۷ سوئیت | run `51396768610` |
@@ -117,6 +118,32 @@ worktree تمیز از `HEAD` (`a561818`) بدون هیچ تغییری بازت�
 `docs/evidence/suites.json` تعهد نشده. اگر همان فایل با شواهد واقعی همین اجرا
 تولید شود، وضعیت این دروازه `fail` می‌شود (چون `browserIntegration` شکست خورده
 است) — و همین، تصویر صادقانه‌ی محیط فعلی است.
+
+### ۲-۲. سطوح شاهد (SHV-16)
+
+`release-gate` از یک شمارندهٔ واحد برای همه‌چیز استفاده نمی‌کند. `js/core/release-gate.js`
+شش سطح مستقل (`EVIDENCE_LEVELS`) تعریف می‌کند و `scripts/release-gate.mjs` هر سطح را
+فقط از رکورد خودش می‌سازد؛ گزارش با `--markdown` همین جدول را برای
+`GITHUB_STEP_SUMMARY` چاپ می‌کند:
+
+| سطح (`id`) | از چه رکوردی ساخته می‌شود | چه چیزی را ثابت می‌کند | وضعیت فعلی |
+|---|---|---|---|
+| `nsis-compile` | Setup ساخته‌شده در job `installer-lifecycle` (ابزار، نسخه، SHA-256، حجم) | اسکریپت NSIS معتبر است و Setup ساخته شد | NOT RUN تا اولین اجرا |
+| `installer-lifecycle-ci` | `artifacts/installer-lifecycle/report.json` (سناریوها + `isolation`) | تراکنش فایل نصب/ارتقا/repair/rollback/uninstall در پوشهٔ یک‌بارمصرف | NOT RUN تا اولین اجرا |
+| `wpf-webview2-runtime` | رکوردهای `docs/evidence/windows/` برای `runtime`/`dpi`/`multi-monitor`/`reminders` | پنجرهٔ WPF/WebView2، Tray، یادآور و ساعت روی ماشین کاربر | NOT RUN |
+| `interactive-ui` | رکورد دستی بازبینی بصری/تعاملی (`scenario: runtime`) | بازبینی چشمی Dock/Popup/Full روی ویندوز واقعی | NOT RUN |
+| `manual-user-machine` | ماتریس کامل Windows 10 و 11 | همهٔ سناریوهای چک‌لیست روی سخت‌افزار واقعی | NOT RUN |
+| `signing` | امضای Authenticode تأییدشده | باینری امضاشده و تأییدشده | NOT RUN (unsigned) |
+
+قواعد ثابت:
+
+1. یک `installer-lifecycle` سبز فقط سطح `installer-lifecycle-ci` را پاس می‌کند؛ چهار
+   سطح runtime/UI/دستی/امضا `not-run` می‌مانند و دروازهٔ `windows-installer` همچنان
+   فقط با رکورد دستی `scenario: installer` روی Windows 10/11 پاس می‌شود.
+2. گزارش lifecycle ای که `isolation.userDataTouched` یا `isolation.realInstallTouched`
+   را `true` اعلام کند، حتی اگر همهٔ سناریوها `pass` باشند، `fail` است.
+3. سناریوی `fail` سطح را `fail` و سناریوی `not-run` آن را `partial` می‌کند؛ هیچ‌کدام
+   به `pass` گرد نمی‌شوند.
 
 ---
 
@@ -189,10 +216,16 @@ docs/evidence/
 node scripts/release-gate.mjs            # گزارش انسانی + نوشتن docs/evidence/release-gate.json
 node scripts/release-gate.mjs --json     # خروجی ماشین‌خوان
 node scripts/release-gate.mjs --strict   # چک بسته‌بندی: artifact گم‌شده یا hash ناهمخوان = خروج ۱
+
+# گزارش job چرخهٔ نصب (روی runner ویندوزی) و جدول سطوح شاهد برای GITHUB_STEP_SUMMARY
+node scripts/release-gate.mjs --no-write --markdown \
+  --installer-lifecycle artifacts/installer-lifecycle/report.json
 ```
 
 `--strict` در `.github/workflows/release-windows.yml` بلافاصله پس از ساخت manifest
-اجرا می‌شود، بنابراین یک بسته‌ی ناهمخوان دیگر نمی‌تواند منتشر شود.
+اجرا می‌شود، بنابراین یک بسته‌‌ی ناهمخوان دیگر نمی‌تواند منتشر شود. `--installer-lifecycle`
+مسیر گزارش پیش‌فرض `artifacts/installer-lifecycle/report.json` را عوض می‌کند و
+`--markdown` فقط جدول سطوح شاهد را چاپ می‌کند. نبود گزارش یعنی `not-run`، نه `pass`.
 
 ---
 

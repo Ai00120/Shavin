@@ -9,9 +9,10 @@
 // Windows evidence and without a signature reports developer-preview-unsigned.
 //
 // Usage:
-//   node scripts/release-gate.mjs [--json] [--strict] [--no-write]
+//   node scripts/release-gate.mjs [--json] [--strict] [--no-write] [--markdown]
 //     [--manifest <path>] [--sums <path>] [--windows-dir <path>]
-//     [--suites <path>] [--blockers <path>] [--out <path>]
+//     [--installer-lifecycle <path>] [--suites <path>] [--blockers <path>]
+//     [--out <path>]
 //
 // `--strict` is the packaging check: it exits non-zero when a declared artifact
 // is missing or its SHA-256 does not match, or when a release label disagrees
@@ -23,6 +24,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   evaluateReleaseGates,
+  evaluateEvidenceLevels,
+  normalizeInstallerLifecycleReport,
   verifyChecksumInventory,
   normalizeBlockers
 } from '../src/ShavinCalendar.App/Web/js/core/release-gate.js';
@@ -37,19 +40,24 @@ function parseArgs(argv) {
     json: false,
     strict: false,
     write: true,
+    markdown: false,
     manifest: path.join(ROOT, 'docs', 'RELEASE_MANIFEST.json'),
     sums: path.join(ROOT, 'SHA256SUMS.txt'),
     windowsDir: path.join(ROOT, 'docs', 'evidence', 'windows'),
+    installerLifecycle: path.join(ROOT, 'artifacts', 'installer-lifecycle', 'report.json'),
     suites: path.join(ROOT, 'docs', 'evidence', 'suites.json'),
     blockers: path.join(ROOT, 'docs', 'RELEASE_BLOCKERS.json'),
     out: DEFAULT_OUT
   };
-  const valued = new Set(['manifest', 'sums', 'windows-dir', 'suites', 'blockers', 'out']);
+  const valued = new Set([
+    'manifest', 'sums', 'windows-dir', 'installer-lifecycle', 'suites', 'blockers', 'out'
+  ]);
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '--json') options.json = true;
     else if (argument === '--strict') options.strict = true;
     else if (argument === '--no-write') options.write = false;
+    else if (argument === '--markdown') options.markdown = true;
     else if (argument === '--help' || argument === '-h') options.help = true;
     else if (argument.startsWith('--') && valued.has(argument.slice(2))) {
       const value = argv[index + 1];
@@ -66,7 +74,8 @@ function parseArgs(argv) {
 
 function readJson(file) {
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    // Windows PowerShell 5.1 writes UTF-8 with a BOM; JSON.parse rejects it.
+    return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
   } catch {
     return null;
   }
@@ -254,6 +263,11 @@ function formatReport(report) {
     lines.push(`  [${gate.status.padEnd(7)}] ${gate.id.padEnd(24)} ${gate.detail}`);
   }
   lines.push('');
+  lines.push('Evidence levels (each from its own record):');
+  for (const level of report.evidenceLevels) {
+    lines.push(`  [${level.status.padEnd(7)}] ${level.id.padEnd(24)} ${level.detail}`);
+  }
+  lines.push('');
   lines.push(`Status: ${report.statusLabel}`);
   if (report.reasons.length) {
     lines.push('Not stable because:');
@@ -263,6 +277,24 @@ function formatReport(report) {
     lines.push('Consistency:');
     for (const check of report.consistency.filter((item) => !item.ok)) lines.push(`  - ${check.id}: ${check.detail}`);
   }
+  return lines.join('\n');
+}
+
+function formatMarkdown(report) {
+  const lines = [];
+  lines.push('### Evidence levels');
+  lines.push('');
+  lines.push('| Level | Status | What it proves | Measured |');
+  lines.push('|---|---|---|---|');
+  for (const level of report.evidenceLevels) {
+    lines.push(`| \`${level.id}\` | ${level.status.toUpperCase()} | ${level.proves} | ${level.detail} |`);
+  }
+  lines.push('');
+  lines.push(`Release status: \`${report.statusLabel}\` (schema v${report.schemaVersion ?? '?'}, commit \`${report.commit || 'unknown'}\`).`);
+  lines.push('');
+  lines.push('A passing installer lifecycle level is file-transaction evidence only: it does not');
+  lines.push('include a launched WPF/WebView2 window, an interactive UI review, a signature or the');
+  lines.push('manual Windows 10/11 matrix, which stay `NOT RUN` until their own records exist.');
   return lines.join('\n');
 }
 
@@ -290,6 +322,8 @@ function main() {
   const holidayDatasets = collectHolidayDatasets();
   const suites = collectSuites(options.suites, commit);
   const blockers = readBlockers(options.blockers);
+  const installerLifecycleRaw = readJson(options.installerLifecycle);
+  const installerLifecycle = normalizeInstallerLifecycleReport(installerLifecycleRaw);
 
   const evaluated = evaluateReleaseGates({
     version: versionFile.version || manifest?.version || null,
@@ -302,6 +336,12 @@ function main() {
     suites,
     blockers: blockers.blockers,
     blockersSupplied: blockers.supplied
+  });
+  const signing = collectSigning(manifest);
+  const evidenceLevels = evaluateEvidenceLevels({
+    installerLifecycle: installerLifecycleRaw,
+    windowsEvidence: windows.records,
+    signing
   });
 
   const consistency = consistencyChecks({ evaluated, versionFile, manifest, checksumLines, artifacts });
@@ -318,9 +358,20 @@ function main() {
       os: `${process.platform} ${process.arch}`,
       node: process.version,
       dotnetSdk: toolVersion('dotnet', ['--version']),
-      windowsRuntime: windows.records.length > 0
+      windowsRuntime: windows.records.length > 0,
+      installerLifecycleReport: fs.existsSync(options.installerLifecycle)
     },
     gates: evaluated.gates,
+    evidenceLevels,
+    installerLifecycle: {
+      path: path.relative(ROOT, options.installerLifecycle),
+      present: Boolean(installerLifecycleRaw),
+      result: installerLifecycle.result,
+      problems: installerLifecycle.problems,
+      scenarios: installerLifecycle.scenarios,
+      tally: installerLifecycle.tally,
+      isolation: installerLifecycle.isolation
+    },
     tally: evaluated.tally,
     reasons: evaluated.reasons,
     blockers: { supplied: blockers.supplied, declaredAt: blockers.declaredAt, declaredBy: blockers.declaredBy, entries: evaluated.blockers },
@@ -342,6 +393,7 @@ function main() {
   }
 
   if (options.json) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  else if (options.markdown) process.stdout.write(`${formatMarkdown(report)}\n`);
   else process.stdout.write(`${formatReport(report)}\n`);
 
   const labelBroken = consistency.some((check) => !check.ok);
