@@ -23,6 +23,7 @@
     "test:browser:hover": "node tests-js/browser/dock-hover.mjs",
     "test:browser:dismiss": "node tests-js/browser/popup-dismiss.mjs",
     "test:browser:drag": "node tests-js/browser/dock-drag.mjs",
+    "test:browser:tooltip": "node tests-js/browser/dock-tooltip.mjs",
     "test:browser:quickmenu": "node tests-js/browser/quick-menu.mjs",
     "test:browser:nownext": "node tests-js/browser/now-next.mjs",
     "test:browser:inbox": "node tests-js/browser/inbox.mjs",

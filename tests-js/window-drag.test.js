@@ -159,7 +159,7 @@ test('the window state reaches the page and paints the controls', () => {
   assert.match(mainWindow, /window\.ShavinHost && window\.ShavinHost\.windowStateChanged\(/);
   assert.match(mainWindow, /hostModeChanged\('\{_mode\}'\);[\s\S]*?NotifyWindowState\(\);/);
   assert.match(mainWindow, /fullscreen = _fullscreen,\s*maximized = WindowState == WindowState\.Maximized,\s*minimized = WindowState == WindowState\.Minimized/);
-  assert.match(appJs, /} else if \(type === 'window-state'\) \{\s*const previous = this\._mode;\s*this\.applyWindowState\(payload\);\s*if \(this\._mode !== previous\) this\.paintActiveSurface\(\);\s*this\.endSurfaceSwitch\(payload\?\.mode\);/);
+  assert.match(appJs, /} else if \(type === 'window-state'\) \{[\s\S]*?const previous = this\._mode;\s*this\.applyWindowState\(payload\);\s*if \(this\._mode !== previous\) this\.paintActiveSurface\(\);\s*this\.endSurfaceSwitch\(payload\?\.mode\);/);
   assert.match(appJs, /document\.body\.dataset\.fullscreen = this\._fullscreen \? 'true' : 'false';/);
   assert.match(appJs, /set\('fullFullscreen', this\._fullscreen \? 'exitFullscreen' : 'enterFullscreen', this\._fullscreen,\s*this\._fullscreen \? 'exit-fullscreen' : 'fullscreen'\);/);
   assert.match(appJs, /set\('fullMaximize', this\._maximized \? 'restoreWindow' : 'maximize', this\._maximized,\s*this\._maximized \? 'restore' : 'maximize'\);/);

@@ -35,7 +35,7 @@
 </svg>
 <div id="app">
   <section id="dockView" class="surface dock" aria-label="Shavin Calendar dock">
-    <button id="dockBtn" class="dock-orb" type="button" draggable="false" aria-label="باز کردن تقویم" title="باز کردن تقویم" aria-haspopup="dialog" aria-expanded="false">
+    <button id="dockBtn" class="dock-orb" type="button" draggable="false" aria-label="باز کردن تقویم" aria-haspopup="dialog" aria-expanded="false">
       <span class="dock-mark" aria-hidden="true">
         <svg class="icon dock-mark-icon" aria-hidden="true" focusable="false"><use href="#icon-dock-mark"></use></svg>
         <span id="dockBadge" class="dock-badge hidden" aria-hidden="true"></span>
@@ -207,6 +207,12 @@
 <div id="storageFailureBanner" class="storage-banner hidden" role="alert" aria-live="assertive"></div>
 <div id="emergencyRecoveryBanner" class="storage-banner recovery hidden" role="alert" aria-live="assertive"></div>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<!-- The dock hint is painted by the page (SHV-08). A native `title` is an
+     OS-level balloon that does not follow the capsule when the host moves or
+     resizes the one native window, so it could stay detached on screen. The
+     bubble is visual only: the control's aria-label is its accessible name. -->
+<div id="dockTooltip" class="dock-tooltip hidden" aria-hidden="true"></div>
+
 <div id="reminderTray" class="reminder-tray hidden" role="region" aria-label="یادآورها" aria-live="polite"></div>
 <div id="quickMenu" class="quick-menu hidden" role="menu" tabindex="-1" aria-label="منوی سریع"></div>
 <div id="modalRoot"></div>

@@ -3,6 +3,10 @@
 import { bridge } from './bridge.js';
 import { h, byId, replace, showToast, flushPendingToasts, debounce, openModal, fitTextarea } from './dom.js';
 import { createHoverOpenMachine, hoverOpenAllowed, hoverPointerAllowed } from './dock-hover.js';
+import {
+  createDockTooltipLifecycle, dockTooltipGate, placeDockTooltip,
+  TOOLTIP_GAP_PX, TOOLTIP_MARGIN_PX
+} from '../core/dock-tooltip.js';
 import { createDockDragTracker, DOCK_DRAG_THRESHOLD_DEFAULT_PX, DOCK_CLICK_SUPPRESS_MS } from './dock-drag.js';
 import { createPanelDrag, clampPanelBox } from './panel-drag.js';
 import { canStartWindowDrag } from './window-drag.js';
@@ -330,6 +334,12 @@ export class ShavinApp {
     this._surfaceSwitchTarget = null;
     this._surfaceSwitchTimer = null;
     this._viewMotionTimer = null;
+    // The dock hint is painted by the page (SHV-08): a native `title` balloon
+    // does not follow the capsule when the host moves or resizes the one
+    // window. The machine owns the delay and the invalidation, this class
+    // paints the clamped bubble.
+    this._dockPointerActive = false;
+    this._dockTooltip = createDockTooltipLifecycle({ onChange: () => this.syncDockTooltip() });
   }
 
   async init() {
@@ -1678,6 +1688,9 @@ export class ShavinApp {
       this.render(payload);
       this.endSurfaceSwitch(payload);
     } else if (type === 'window-state') {
+      // The host may have replaced the native surface box without a page
+      // resize reaching us yet, so the hint's anchor is invalid either way.
+      this._dockTooltip.invalidate();
       const previous = this._mode;
       this.applyWindowState(payload);
       if (this._mode !== previous) this.paintActiveSurface();
@@ -2517,6 +2530,9 @@ export class ShavinApp {
       if (el) el.classList.toggle('hidden', name !== next);
     }
     if (next !== 'dock') this._hoverOpen.cancel();
+    // A hint belongs to the dock box only: leaving it drops the bubble and any
+    // deadline still counting down, so a later transition cannot resurrect it.
+    this._dockTooltip.mode(next);
     // Safety net for a gesture whose release the host never reported: the dock
     // is the surface a hover approach starts from, so reaching it again ends
     // any Dragging state instead of locking hover out for the session.
@@ -3113,7 +3129,73 @@ export class ShavinApp {
     dockButton.setAttribute('aria-label', focusSession
       ? `${base} — ${when} · ${this.t(focusSession.state === 'running' ? 'focusStateRunning' : 'focusStatePaused')}`
       : `${base} — ${when}`);
-    dockButton.title = base;
+    // No native `title`: the page paints the hint, so it always matches the
+    // live capsule box (SHV-08). A repaint can move the anchor, so an open
+    // bubble is placed again instead of keeping the old screen position.
+    if (this._dockTooltip.visible) this.syncDockTooltip();
+  }
+
+  // ---------- dock hint (SHV-08) ----------
+  // Hover-open is a stronger affordance on the same control, so a pointer hint
+  // is only offered when that machine is off; keyboard focus never competes
+  // with it. Everything the gate needs comes from the one hover gate plus the
+  // persisted switch, so the two cannot disagree about the surface.
+  dockHintGate(source) {
+    const gate = this.hoverGate();
+    return dockTooltipGate({
+      mode: this._mode,
+      modalOpen: gate.modalOpen,
+      surfaceSwitching: gate.surfaceSwitching,
+      dragging: gate.dragging,
+      hoverOpenEnabled: this.prefs.hoverOpenEnabled !== false,
+      hoverOpening: Boolean(this._hoverOpening),
+      source
+    });
+  }
+
+  syncDockTooltip() {
+    const el = byId('dockTooltip');
+    if (!el) return;
+    if (!this._dockTooltip.visible) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.textContent = this.t('openCalendar');
+    el.classList.remove('hidden');
+    this.placeDockTooltip();
+  }
+
+  // The box is recomputed from the live anchor and the visible viewport every
+  // time it is painted, so a host resize can never leave the hint at an old
+  // screen position. `data-placement` reports below/above/inside (the native
+  // dock capsule has no room outside the capsule itself) and the box is always
+  // clamped inside the viewport.
+  placeDockTooltip() {
+    const el = byId('dockTooltip');
+    const orb = byId('dockBtn');
+    if (!el || !orb || el.classList.contains('hidden')) return;
+    const viewport = {
+      width: document.documentElement.clientWidth || window.innerWidth || 0,
+      height: document.documentElement.clientHeight || window.innerHeight || 0
+    };
+    // Measure off-screen first: a hint that wraps changes its height, and the
+    // placement needs the real box.
+    el.style.left = '-9999px';
+    el.style.top = '-9999px';
+    el.style.maxWidth = `${Math.max(0, viewport.width - TOOLTIP_MARGIN_PX * 2)}px`;
+    const tooltipBox = el.getBoundingClientRect();
+    const orbBox = orb.getBoundingClientRect();
+    const plan = placeDockTooltip({
+      anchor: { left: orbBox.left, top: orbBox.top, width: orbBox.width, height: orbBox.height },
+      tooltip: { width: tooltipBox.width, height: tooltipBox.height },
+      viewport,
+      gap: TOOLTIP_GAP_PX,
+      margin: TOOLTIP_MARGIN_PX
+    });
+    el.style.left = `${Math.round(plan.left)}px`;
+    el.style.top = `${Math.round(plan.top)}px`;
+    el.style.maxWidth = `${Math.round(plan.maxWidth)}px`;
+    el.dataset.placement = plan.placement;
   }
 
   renderDock() {
@@ -5817,6 +5899,10 @@ export class ShavinApp {
       };
       dockOrb.addEventListener('pointerdown', (event) => {
         if (this._mode !== 'dock' || event.button !== 0 || event.isPrimary === false) return;
+        // A press hides the hint and marks the gesture as pointer-driven, so
+        // the focus that follows it never paints a keyboard hint (SHV-08).
+        this._dockPointerActive = true;
+        this._dockTooltip.hide();
         // A press owns the pointer for the gesture: a pending hover deadline
         // is dropped and the machine records Dragging until the gesture ends,
         // so a drag can never be mistaken for a fresh hover approach.
@@ -5843,6 +5929,7 @@ export class ShavinApp {
         if (endDockGesture(event)) return;
         this.trackDockPointer(event);
       });
+      dockOrb.addEventListener('pointerup', () => { this._dockPointerActive = false; });
       dockOrb.addEventListener('pointerup', endDockGesture);
       dockOrb.addEventListener('pointercancel', cancelDockGesture);
       dockOrb.addEventListener('lostpointercapture', () => {
@@ -5851,6 +5938,13 @@ export class ShavinApp {
         if (this._dockDrag.dragging) cancelDockGesture();
       });
       dockOrb.addEventListener('dragstart', (event) => event.preventDefault());
+      // Keyboard focus is the same hint without the delay; a focus caused by a
+      // press is not a keyboard user, so it stays quiet.
+      dockOrb.addEventListener('focus', () => {
+        if (this._dockPointerActive) return;
+        if (this.dockHintGate('focus').allowed) this._dockTooltip.focus();
+      });
+      dockOrb.addEventListener('blur', () => this._dockTooltip.blur());
       dockOrb.addEventListener('pointerenter', (event) => {
         // After a hover-close the pointer can still be on the orb; a fresh
         // approach (leave first) is required so the popup cannot flap. A
@@ -5859,6 +5953,10 @@ export class ShavinApp {
         // tap itself is the immediate activation path.
         if (endDockGesture(event)) return;
         if (!hoverPointerAllowed(event.pointerType)) return;
+        // The hint arms after the pointer settles on the capsule, and only when
+        // hover-open (a stronger affordance on the same box) is off. Touch has
+        // no hover, so its boundary event arms nothing.
+        if (this.dockHintGate('pointer').allowed) this._dockTooltip.pointerEnter({ pointerType: event.pointerType });
         if (this._hoverReopenBlocked) return;
         this._hoverOpen.enter({ enabled: hoverOpenAllowed(this.hoverGate()) });
       });
@@ -5869,6 +5967,8 @@ export class ShavinApp {
         // The Dragging state is released by the gesture end (afterDockGesture),
         // never by the boundary event alone.
         endDockGesture(event);
+        this._dockPointerActive = false;
+        this._dockTooltip.pointerLeave();
         if (event && (event.buttons & 1) === 1) return;
         this._hoverReopenBlocked = false;
         this._hoverOpen.leave();
@@ -5876,6 +5976,11 @@ export class ShavinApp {
       if (!bridge.isHost) {
         window.addEventListener('resize', () => this.clampPreviewDock());
       }
+      // Escape always drops the hint, even while another surface owns the key
+      // handler; it is a transient visual, never a focus trap.
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') this._dockTooltip.escape();
+      });
     }
 
     // Crossing the dock -> popup gap: entering the popup cancels the grace
@@ -6122,6 +6227,8 @@ export class ShavinApp {
     // raises far more events than frames, so the layout reads are coalesced to
     // one run per animation frame instead of one forced reflow per event.
     const onResize = createResizeCoalescer(() => {
+      // The host resize moves the capsule, so an open hint's anchor is stale.
+      this._dockTooltip.invalidate();
       this.flushDeferredOverlays();
       this.fitNoteFields();
       this.updatePanelScrollAffordance();

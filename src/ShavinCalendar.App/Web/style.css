@@ -826,6 +826,12 @@ body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19p
 .dock-indicator{flex:none;align-self:center;width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.9;transition:width var(--motion-base) var(--motion-ease),border-radius var(--motion-base) var(--motion-ease)}
 .dock-orb:hover .dock-indicator,.dock-orb:focus-visible .dock-indicator{width:9px;border-radius:3px}
 .dock-badge{position:absolute;top:-3px;inset-inline-start:0;min-width:var(--dock-badge);height:var(--dock-badge);padding:0 4px;border-radius:999px;background:var(--red);color:var(--on-red);font-size:calc(var(--dock-badge)*.62);font-weight:700;display:grid;place-items:center;border:2px solid var(--card);box-shadow:0 1px 3px rgba(0,0,0,.24)}
+/* In-app dock hint (SHV-08). The page paints this bubble instead of a native
+   `title` balloon: an OS tooltip is positioned once and does not follow the
+   capsule when the host moves or resizes the one native window, so it could
+   stay detached on the desktop. It reads only theme tokens, never a pointer
+   event, and the placement script clamps it inside the visible viewport. */
+.dock-tooltip{position:fixed;left:0;top:0;z-index:55;max-width:calc(100vw - 12px);padding:4px 9px;border-radius:var(--control-radius);background:var(--glass-strong);border:1px solid var(--island-line);box-shadow:var(--island-shadow);color:var(--text);font-size:var(--fs-11);font-weight:var(--label-weight);line-height:var(--leading-snug);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;user-select:none;-webkit-user-select:none;backdrop-filter:var(--blur)}
 
 /* ---------- Shared controls ---------- */
 /* One icon language: 24x24 symbols, 1.8 stroke, no fill and currentColor, so a
@@ -1816,6 +1822,9 @@ body[data-theme="high-contrast"] *:active{transform:none!important}
      capsule outline visible with a system border instead. */
   .dock-orb{outline:2px solid ButtonText;outline-offset:-2px}
   .dock-mark{outline:1px solid ButtonText;outline-offset:-1px}
+  /* Forced colours own the palette; the hint keeps a system border so it is
+     still a readable box and not a transparent label over the desktop. */
+  .dock-tooltip{background:Canvas;color:CanvasText;border-color:CanvasText;box-shadow:none}
   .theme-option.on{outline:2px solid Highlight;outline-offset:2px}
   .day.selected,.tab.active,.mini-day.selected,.week-head .col-head.selected,.day-head .col-head.selected{outline:2px solid Highlight;outline-offset:2px}
   .day.today .num,.week-head .col-head.today .dnum,.day-head .col-head.today .dnum,.mini-day.today{background:Highlight;color:HighlightText}
