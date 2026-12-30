@@ -343,12 +343,14 @@
 - `holidays` (overrides)
 - `meta` (شامل `schemaMigrations`)
 
-`normalizeEvent` و `normalizeTask` مقادیر پیش‌فرض، UID، timestamp و اعتبارسنجی را اعمال می‌کنند. `upgradeData` زنجیره v2→v3→v4 را idempotent و pure اجرا می‌کند و هر گام را در `meta.schemaMigrations` ثبت می‌کند. `validateData` قبل از ذخیره اجرا می‌شود و سندِ مهاجرت‌شده‌ی نامعتبر هرگز نوشته نمی‌شود.
+`normalizeEvent` و `normalizeTask` مقادیر پیش‌فرض، UID، timestamp و اعتبارسنجی را اعمال می‌کنند. `upgradeData` زنجیره v2→v3→v4→v5 را idempotent و pure اجرا می‌کند و هر گام شکلی را در `meta.schemaMigrations` ثبت می‌کند؛ گام v4→v5 فقط نسخه را بالا می‌برد و ورودی دفتری اضافه نمی‌کند. `validateData` قبل از ذخیره اجرا می‌شود و سندِ مهاجرت‌شده‌ی نامعتبر هرگز نوشته نمی‌شود.
 
-> **برنامه‌ی رشد (ADR-016، هنوز پیاده نشده):** قرارداد نسخه ۵ برای `events` و
-> `trades` یک چیدمان فیزیکی سالانه اضافه می‌کند (`shards` در سند اصلی + پوشه‌ی
-> `shards/`). در این ساخت `schemaVersion` همان **۴** است و هیچ فایل shard نوشته
-> نمی‌شود؛ شکل رکوردها هم عوض نمی‌شود. جزئیات در `docs/STORAGE_GROWTH_FA.md`.
+> **رشد پیاده‌شده (ADR-016، SHV-07):** قرارداد نسخه ۵ برای `events` و `trades`
+> یک چیدمان فیزیکی سالانه دارد (`shards` در سند اصلی + پوشه‌ی `shards/`).
+> `ShardedDocumentStore` در Core این چیدمان را تراکنشی می‌نویسد: فایل‌های shard
+> ابتدا در پوشه‌ی نسل staging می‌شوند و سند اصلی با manifest به‌عنوان تنها نقطه‌ی
+> commit آخر نوشته می‌شود. UI همچنان یک سند منطقی با آرایه‌های inline می‌بیند و
+> `schemaVersion` برابر **۵** است. جزئیات در `docs/STORAGE_GROWTH_FA.md`.
 
 ---
 

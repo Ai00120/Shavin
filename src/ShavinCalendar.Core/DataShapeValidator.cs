@@ -10,12 +10,14 @@ namespace ShavinCalendar.Core;
 public static class DataShapeValidator
 {
     /// <summary>
-    /// Document contract this build writes (ADR-014).  The host does not migrate
-    /// and does not rewrite records: the UI owns `upgradeData`, so a document
-    /// from a newer schema is accepted here and opened read-only by the UI
-    /// instead of being rejected (or downgraded) by the storage layer.
+    /// Document contract this build writes (ADR-014, ADR-016).  The host does
+    /// not migrate and does not rewrite records: the UI owns `upgradeData`, so a
+    /// document from a newer schema is accepted here and opened read-only by the
+    /// UI instead of being rejected (or downgraded) by the storage layer.
+    /// Version 5 is the sharded layout (SHV-07); a v4 build must see it as
+    /// newer and open it read-only instead of an empty calendar.
     /// </summary>
-    public const int CurrentSchemaVersion = 4;
+    public const int CurrentSchemaVersion = ShardLayout.DocumentSchemaVersion;
 
     public static readonly JsonDocumentOptions ParseOptions = new()
     {
@@ -73,6 +75,12 @@ public static class DataShapeValidator
             meta.TryGetProperty("schemaMigrations", out var ledger) &&
             ledger.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Calendar meta.schemaMigrations must be an array.");
+
+        // The shard manifest (v5, ADR-016) is host-owned: the UI never builds
+        // it, but a document that carries one must have the right container
+        // type.  Its content is validated entry by entry by the shard store.
+        if (data.TryGetProperty("shards", out var shards) && shards.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Calendar shards must be an object.");
     }
 
     public static JsonElement Parse(string json)

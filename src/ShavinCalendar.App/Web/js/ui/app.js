@@ -35,7 +35,7 @@ import { createI18n, TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import { backupHealthView } from '../core/backup-health.js';
 import {
   createDefaultData, defaultPreferences, normalizePreferences, resetPreferences, upgradeData,
-  serializeData, exportDocument, importDocument, mergeEvents, parseDataJson, APP_VERSION,
+  serializeData, assertSavableDocument, exportDocument, importDocument, mergeEvents, parseDataJson, APP_VERSION,
   hasPendingMigrationBackup, confirmMigrationBackup,
   MAX_JSON_IMPORT_BYTES, MAX_ICS_IMPORT_BYTES, EMERGENCY_MAX_BYTES, SCHEMA_VERSION,
   measureDocumentBytes
@@ -994,9 +994,10 @@ export class ShavinApp {
       return result;
     };
     try {
-      // The local canonical/validation check is the one failure the emergency
-      // journal exists for: an over-cap document can never be saved normally.
-      serializeData(this.data);
+      // The local validation/budget check is the one failure the emergency
+      // journal exists for: a document over the aggregate storage budget can
+      // never be saved normally.
+      assertSavableDocument(this.data);
     } catch (error) {
       const failure = this.onSaveFailed({
         code: 'serialize-failed',
@@ -1635,7 +1636,9 @@ export class ShavinApp {
         this._saveDebounced();
       }
     } else if (type === 'warning') {
-      showToast(payload?.message || this.t('warning'), 'error');
+      // A host warning may carry an i18n key instead of a fixed sentence, so a
+      // host-side condition is still localized by the page.
+      showToast(payload?.key ? this.t(payload.key) : (payload?.message || this.t('warning')), 'error');
     } else if (type === 'notification-click') {
       if (payload?.date) this.select(payload.date);
       // The payload names the exact record, so a click opens that event or task

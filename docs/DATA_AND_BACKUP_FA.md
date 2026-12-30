@@ -370,11 +370,10 @@ node tests-js/browser/storage-safety.mjs
 
 ---
 
-## ۷.۷. اثر قرارداد رشد ذخیره‌سازی بر پشتیبان و ظرفیت (ADR-016، هنوز پیاده نشده)
+## ۷.۷. اثر قرارداد رشد ذخیره‌سازی بر پشتیبان و ظرفیت (ADR-016، پیاده‌شده در SHV-07)
 
-ADR-016 (SHV-06) تصمیم گرفته است `events` و `trades` در آینده به فایل‌های سالانه
-شکسته شوند. **این ساخت هنوز تک‌فایلی است**؛ آن‌چه در آینده تغییر می‌کند از الان
-قرارداد دارد:
+ADR-016 (SHV-06) تصمیم گرفت `events` و `trades` به فایل‌های سالانه شکسته شوند و
+SHV-07 آن را پیاده کرد؛ `BackupService` حالا یک **مجموعه** را پشتیبان می‌گیرد:
 
 - پشتیبان یک **مجموعه** می‌شود: سند اصلی + `shards/` + پیوست‌ها. متادیتای هر
   پشتیبان (`...bak.meta.json`) علاوه بر فیلدهای امروز، `rootSha256` و فهرست
@@ -427,8 +426,8 @@ ADR-016 (SHV-06) تصمیم گرفته است `events` و `trades` در آیند
 | فایل خروجی (JSON/ICS) | ۵.۵ مگابایت (سند + envelope) | `MAX_EXPORT_BYTES` / `AppPaths.MaxExportBytes` |
 | ژورنال اضطراری (SHV-03) | ۲۰ مگابایت | `EMERGENCY_MAX_BYTES` / `AppPaths.MaxEmergencyBytes` |
 | پیام پل میزبان | ۲۱ مگابایت (ژورنال + envelope) | `BridgeMessageValidator.MaxMessageBytes` |
-| مجموع سند + shardها (برنامه‌ی ADR-016، هنوز پیاده نشده) | ۲۰ مگابایت | `STORAGE_TOTAL_MAX_BYTES` (آینه‌ی `MAX_JSON_IMPORT_BYTES`) |
-| هر shard (برنامه‌ی ADR-016، هنوز پیاده نشده) | ۵ مگابایت | `SHARD_MAX_BYTES` (آینه‌ی `MAX_CANONICAL_BYTES`) |
+| مجموع سند + shardها (ADR-016، پیاده‌شده) | ۲۰ مگابایت | `STORAGE_TOTAL_MAX_BYTES` (آینه‌ی `MAX_JSON_IMPORT_BYTES`) |
+| هر shard (ADR-016، پیاده‌شده) | ۵ مگابایت | `SHARD_MAX_BYTES` (آینه‌ی `MAX_CANONICAL_BYTES`) |
 
 سقف ورودی JSON چهار برابر سقف canonical است چون فایل‌های قدیمی با `\uXXXX` ذخیره شده‌اند و هر کاراکتر غیر-ASCII به شش بایت ASCII تبدیل می‌شود. فایل قدیمی پس از parse به شکل canonical تبدیل و دوباره اعتبارسنجی می‌شود؛ اگر شکل canonical از ۵ مگابایت بیشتر شود، ورود با خطای صریح رد می‌شود. فایل بزرگ‌تر از سقف خام بدون parse رد می‌شود.
 

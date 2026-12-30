@@ -1,10 +1,10 @@
-// SHV-06: the storage-growth decision is a document contract, so the guard is
-// split in two.  The executable half proves that the rules the ADR fixes are
-// the rules the repository's own calendar engine produces (the Jalali year key
-// and the shard file name).  The static half proves that the ADR and the
-// contract document exist, keep the sections SHV-07 needs, and that no runtime
-// storage behaviour changed in this PR: schema 4, the 5 MiB per-file cap and a
-// single-file DataFileStore are all still the shipped contract.
+// SHV-06 fixed the storage-growth decision and SHV-07 implements it.  The
+// executable half proves that the rules the ADR fixes are the rules the
+// repository's own calendar engine produces (the Jalali year key and the shard
+// file name).  The static half proves that the ADR and the contract document
+// exist, keep the sections the implementation needs, and that the shipped
+// runtime now follows the decision: schema 5, the 5 MiB per-file cap, the
+// 20 MiB aggregate budget and the transactional shard store.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -172,21 +172,23 @@ test('the contract document keeps every section SHV-07 needs', () => {
   assert.ok(contract.includes('manifest از نو ساخته می‌شود'), 'the client manifest is never trusted');
 });
 
-test('this decision changes no runtime storage behaviour (schema 4, 5 MiB per file, one file)', () => {
-  assert.equal(SCHEMA_VERSION, 4, 'the shipped schema version is still 4');
+test('the shipped runtime follows the decision (schema 5, per-file caps, shards present)', () => {
+  assert.equal(SCHEMA_VERSION, 5, 'SHV-07 bumped the document to the sharded contract');
   assert.equal(MAX_CANONICAL_BYTES, 5 * MIB, 'the per-file cap is unchanged');
   assert.equal(EMERGENCY_MAX_BYTES, 20 * MIB, 'the emergency journal bound is unchanged');
   assert.equal(MAX_EXPORT_BYTES, MAX_CANONICAL_BYTES + 512 * 1024, 'the export cap is unchanged');
 
   const appPaths = read(APP_PATHS);
-  assert.match(appPaths, /MaxDataBytes = 5 \* 1024 \* 1024;/, 'the host mirrors the 5 MiB cap');
-  assert.doesNotMatch(appPaths, /shard/i, 'no shard path exists in the shipped host yet');
+  assert.match(appPaths, /MaxDataBytes = 5 \* 1024 \* 1024;/, 'the host mirrors the 5 MiB core cap');
+  assert.match(appPaths, /MaxShardBytes = MaxDataBytes;/, 'the host ties the shard cap to the 5 MiB core cap');
+  assert.match(appPaths, /StorageTotalMaxBytes = MaxJsonImportBytes;/, 'the host ties the aggregate budget to the 20 MiB import bound');
 
   const storage = read(STORAGE_JS);
-  assert.doesNotMatch(storage, /shard/i, 'no shard code exists in the shipped storage module yet');
+  assert.match(storage, /SHARD_MAX_BYTES = 5 \* 1024 \* 1024/, 'the page mirrors the shard cap');
+  assert.match(storage, /TOTAL_STORAGE_MAX_BYTES = 20 \* 1024 \* 1024/, 'the page mirrors the aggregate budget');
 
-  const dataStore = read(DATA_STORE);
-  assert.doesNotMatch(dataStore, /shard/i, 'DataFileStore is still the single-file writer');
+  assert.ok(existsSync(path.join(ROOT, 'src/ShavinCalendar.Core/ShardedDocumentStore.cs')), 'the transactional store exists');
+  assert.ok(existsSync(path.join(ROOT, 'src/ShavinCalendar.Core/ShardLayout.cs')), 'the shard layout exists');
 });
 
 test('the aggregate budget fits the existing bridge envelope', () => {
@@ -246,13 +248,13 @@ test('the measured trigger is real, so the decision is not hypothetical', () => 
   assert.ok(read(ARCHITECTURE).includes('۵٬۰۰۰ رویداد'), 'the ADR records the measured trigger');
 });
 
-test('every document touched by the decision says it is not implemented yet', () => {
-  assert.ok(read(ARCHITECTURE).includes('هنوز پیاده نشده'), 'the architecture note is explicit');
-  assert.ok(read(CONTRACT).includes('NOT RUN'), 'the Windows status is explicit');
-  assert.ok(read(CONTRACT).includes('هیچ رفتار زمان‌اجرایی تغییر نمی‌کند'), 'the PR scope is explicit');
-  assert.ok(read(SCHEMA_DOC).includes('هنوز پیاده نشده'), 'the schema document marks the layout as planned');
-  assert.ok(read(BACKUP_DOC).includes('هنوز پیاده نشده'), 'the backup document marks the set backup as planned');
-  assert.ok(read(MIGRATION_DOC).includes('هنوز اجرا نمی‌شود'), 'the migration guide marks v4 to v5 as planned');
+test('the implementation and its documentation agree', () => {
+  assert.ok(read(ARCHITECTURE).includes('ShardedDocumentStore'), 'the architecture note names the store');
+  assert.ok(read(CONTRACT).includes('schemaVersion: 5'), 'the contract states the shipped version');
+  assert.ok(read(CONTRACT).includes('NOT RUN'), 'the Windows status is still explicit');
+  assert.ok(read(SCHEMA_DOC).includes('ShardedDocumentStore'), 'the schema document describes the layout');
+  assert.ok(read(BACKUP_DOC).includes('shards'), 'the backup document describes the set backup');
+  assert.ok(read(MIGRATION_DOC).includes('v4 → v5'), 'the migration guide names the step');
   for (const file of [ARCHITECTURE, CONTRACT, SCHEMA_DOC, BACKUP_DOC, MIGRATION_DOC]) {
     assert.ok(read(file).includes('ADR-016'), `${file} points at the decision`);
   }

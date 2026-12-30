@@ -260,7 +260,7 @@ const meter = (page) => page.evaluate(() => {
   assert.equal(outcome.shutdown.ok, false, 'a failed flush must not report a clean exit');
   assert.ok(outcome.emergency, 'the failed flush writes the emergency journal');
   assert.equal(outcome.emergency.data.data.notes['1404/01/02'], 'یادداشت خروج');
-  assert.equal(outcome.emergency.data.schemaVersion, 4);
+  assert.equal(outcome.emergency.data.schemaVersion, 5);
   assert.deepEqual(consoleErrors, []);
   await context.close();
 }

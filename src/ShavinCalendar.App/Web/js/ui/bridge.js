@@ -508,6 +508,12 @@ export const bridge = {
   async backupHealth() {
     return HOST ? request('backupHealth', {}, 30000) : { ok: false, unsupported: true };
   },
+  // Aggregate usage across the core document, the shard set, Trash and the
+  // attachment copies (SHV-07).  The host measures the real files; the page
+  // never guesses a size.
+  async storageUsage() {
+    return HOST ? request('storageUsage', {}, 30000) : { ok: false, unsupported: true };
+  },
   async restoreBackup(name) {
     return HOST ? request('restoreBackup', { name }, 60000) : { ok: false, unsupported: true };
   },

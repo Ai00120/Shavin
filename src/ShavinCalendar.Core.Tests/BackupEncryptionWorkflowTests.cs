@@ -331,7 +331,7 @@ public sealed class BackupEncryptionWorkflowTests : IDisposable
     public async Task ARestoreRefusesANewerSchemaAndAnInvalidDocument()
     {
         var future = EncryptedBackupContainer.Seal(
-            Encoding.UTF8.GetBytes(DocumentJson("future", schemaVersion: 5)), Passphrase,
+            Encoding.UTF8.GetBytes(DocumentJson("future", schemaVersion: 6)), Passphrase,
             BackupEncryptionPolicy.MinIterations);
         var futurePath = WriteExport("future.enc", future);
         var fixture = await CreateContainerAsync();

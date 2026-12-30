@@ -172,7 +172,7 @@ test('AC-1: no host log line can carry calendar content', () => {
   // the writer sanitizes every line (profile paths, newlines, length).
   const window = read(HOST_WINDOW);
   assert.match(window, /var reason = BridgeMessageValidator\.ReadSaveReason\(message\.Root\);/);
-  assert.match(window, /AppLog\.Info\(\$"Data saved\. Reason=\{reason\}; Migration=\{migration\}"\)/);
+  assert.match(window, /AppLog\.Info\(\$"Data saved\. Reason=\{reason\}; Migration=\{migration\}; Layout=\{result\.Layout\}/);
   assert.match(read('src/ShavinCalendar.Core/LogWriter.cs'), /LogSanitizer\.Sanitize\(message\)/);
 
   // A support bundle says so explicitly and includes only sanitized logs.
@@ -210,7 +210,7 @@ test('AC-3: a hostile JSON document is refused before anything is written', () =
     assert.throws(() => importDocument(body), /Calendar/i, body);
   }
   // A legacy v2 document (events keyed by id) is still a valid import.
-  assert.equal(importDocument('{"version":2,"notes":{},"events":{}}').data.schemaVersion, 4);
+  assert.equal(importDocument('{"version":2,"notes":{},"events":{}}').data.schemaVersion, 5);
 
   // A valid document keeps a hostile title as text, byte for byte, so the UI
   // renders it with textContent and the next save cannot strip or execute it.

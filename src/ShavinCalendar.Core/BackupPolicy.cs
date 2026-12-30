@@ -41,6 +41,9 @@ public static partial class BackupPolicy
     /// <summary>Directory suffix of the attachment copies that belong to one backup.</summary>
     public const string AttachmentsSuffix = ".attachments";
 
+    /// <summary>Directory suffix of the shard copies that belong to one backup (SHV-07).</summary>
+    public const string ShardsSuffix = ".shards";
+
     public const string Scheduled = "scheduled";
     public const string Manual = "manual";
     public const string PreRestore = "pre-restore";

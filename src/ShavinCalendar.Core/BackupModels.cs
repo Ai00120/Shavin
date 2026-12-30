@@ -34,6 +34,26 @@ public static class BackupAttachmentState
     public const string Unsafe = "unsafe";
 }
 
+/// <summary>State of one shard copy inside a backup (SHV-07, ADR-016).</summary>
+public static class BackupShardState
+{
+    public const string Ok = "ok";
+    public const string Missing = "missing";
+    public const string Changed = "changed";
+    public const string Unsafe = "unsafe";
+}
+
+/// <summary>
+/// One shard file that belongs to a backup.  <see cref="Path"/> is the manifest's
+/// relative path (<c>shards/g000001/events-1405.json</c>), never an absolute one.
+/// </summary>
+public sealed record BackupShardRecord(
+    string Path,
+    string Sha256,
+    long Bytes,
+    int Records,
+    string State);
+
 /// <summary>One attachment copy that belongs to a backup (metadata only, never a path).</summary>
 public sealed record BackupAttachmentRecord(
     string StoredId,
@@ -59,6 +79,12 @@ public sealed class BackupRecord
     public bool Verified { get; init; }
     public string? Error { get; init; }
     public IReadOnlyList<BackupAttachmentRecord> Attachments { get; init; } = Array.Empty<BackupAttachmentRecord>();
+    /// <summary>
+    /// Shard files that belong to a v5 backup (SHV-07).  A backup is the complete
+    /// core document plus every referenced shard, so a missing or changed copy
+    /// makes the backup corrupt instead of "healthy with a warning".
+    /// </summary>
+    public IReadOnlyList<BackupShardRecord> Shards { get; init; } = Array.Empty<BackupShardRecord>();
 }
 
 public sealed record BackupCreateResult(bool Ok, bool Busy, BackupRecord? Record, string? Path, string? Error)
@@ -81,7 +107,9 @@ public sealed record BackupInventoryEntry(
     bool Managed,
     string? Error,
     int AttachmentCount,
-    int MissingAttachmentCount)
+    int MissingAttachmentCount,
+    int ShardCount = 0,
+    int MissingShardCount = 0)
 {
     public bool IsVerified => State == BackupFileState.Verified;
 }

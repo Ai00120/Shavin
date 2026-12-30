@@ -76,6 +76,14 @@ public sealed class BackupService
     public string DataPath { get; }
     public bool IsBusy => _gate.CurrentCount == 0;
 
+    /// <summary>
+    /// Live shard folder (SHV-07).  A backup copies every shard the core document
+    /// references from here, so the set is complete without the service needing
+    /// to understand the shard format.
+    /// </summary>
+    public string ShardsFolder =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(DataPath))!, ShardLayout.ShardsFolderName);
+
     // ---------------------------------------------------------------- create
 
     public async Task<BackupCreateResult> CreateAsync(
@@ -120,6 +128,7 @@ public sealed class BackupService
         var createdAt = _clock();
         string? partialPath = null;
         string? attachmentsPath = null;
+        string? shardsPath = null;
         var committed = false;
         try
         {
@@ -128,6 +137,7 @@ public sealed class BackupService
             var finalPath = Path.Combine(BackupsFolder, name);
             partialPath = finalPath + BackupPolicy.PartialExtension;
             attachmentsPath = finalPath + BackupPolicy.AttachmentsSuffix;
+            shardsPath = finalPath + BackupPolicy.ShardsSuffix;
 
             await _writer.WriteAsync(partialPath, source, cancellationToken);
 
@@ -141,6 +151,7 @@ public sealed class BackupService
             DataShapeValidator.Parse(Encoding.UTF8.GetString(staged));
 
             var attachments = await CopyAttachmentsAsync(attachmentsPath, source, cancellationToken);
+            var shards = await CopyShardsAsync(shardsPath, source, cancellationToken);
             var record = new BackupRecord
             {
                 Name = name,
@@ -150,7 +161,8 @@ public sealed class BackupService
                 Sha256 = stagedHash,
                 Status = BackupStatus.Complete,
                 Verified = true,
-                Attachments = attachments
+                Attachments = attachments,
+                Shards = shards
             };
             await WriteManifestAsync(finalPath, record, cancellationToken);
 
@@ -179,6 +191,7 @@ public sealed class BackupService
             {
                 if (partialPath is not null) TryDeleteFile(partialPath);
                 if (attachmentsPath is not null) TryDeleteDirectory(attachmentsPath);
+                if (shardsPath is not null) TryDeleteDirectory(shardsPath);
             }
         }
     }
@@ -251,6 +264,95 @@ public sealed class BackupService
         return results;
     }
 
+    /// <summary>
+    /// Path of one shard inside a backup's <c>.shards</c> folder.  The manifest
+    /// path always starts with <c>shards/</c>; the sidecar folder already carries
+    /// that role, so only <c>g…/collection-year.json</c> is repeated inside it.
+    /// </summary>
+    private static string SidecarRelative(string relative)
+    {
+        var prefix = ShardLayout.ShardsFolderName + Path.DirectorySeparatorChar;
+        return relative.StartsWith(prefix, StringComparison.Ordinal) ? relative[prefix.Length..] : relative;
+    }
+
+    /// <summary>
+    /// Copies every shard file the core document references into the backup set.
+    /// A missing or changed source is recorded per shard instead of failing the
+    /// whole backup (the core document is still complete), while a write failure
+    /// fails the backup: a half-copied shard set is not a backup.  A backup of a
+    /// sharded document is therefore the complete core document plus every shard.
+    /// </summary>
+    private async Task<IReadOnlyList<BackupShardRecord>> CopyShardsAsync(
+        string directory, byte[] documentBytes, CancellationToken cancellationToken)
+    {
+        JsonElement document;
+        try
+        {
+            document = DataShapeValidator.Parse(Encoding.UTF8.GetString(documentBytes));
+        }
+        catch (Exception error) when (error is JsonException or InvalidDataException)
+        {
+            return Array.Empty<BackupShardRecord>();
+        }
+        if (!ShardManifest.TryParse(document, out var manifest, out var manifestError) || manifest is null)
+        {
+            if (manifestError is not null) throw new BackupIntegrityException(manifestError);
+            return Array.Empty<BackupShardRecord>();
+        }
+        if (manifest.Files.Count == 0) return Array.Empty<BackupShardRecord>();
+
+        Directory.CreateDirectory(directory);
+        var results = new List<BackupShardRecord>(manifest.Files.Count);
+        foreach (var file in manifest.Sorted())
+        {
+            if (!ShardLayout.IsSafeRelativePath(file.Path))
+            {
+                results.Add(new(file.Path, string.Empty, 0, file.Records, BackupShardState.Unsafe));
+                continue;
+            }
+            var relative = SidecarRelative(file.Path.Replace('/', Path.DirectorySeparatorChar));
+            var sourcePath = Path.Combine(ShardsFolder, relative);
+            if (!IsInside(ShardsFolder, sourcePath))
+            {
+                results.Add(new(file.Path, string.Empty, 0, file.Records, BackupShardState.Unsafe));
+                continue;
+            }
+            if (!File.Exists(sourcePath))
+            {
+                results.Add(new(file.Path, string.Empty, 0, file.Records, BackupShardState.Missing));
+                continue;
+            }
+
+            var bytes = await File.ReadAllBytesAsync(sourcePath, cancellationToken);
+            var hash = Sha256Hex(bytes);
+            if (bytes.LongLength != file.Bytes ||
+                !string.Equals(hash, file.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                results.Add(new(file.Path, hash, bytes.LongLength, file.Records, BackupShardState.Changed));
+                continue;
+            }
+
+            var target = Path.Combine(directory, SidecarRelative(relative));
+            if (!IsInside(directory, target))
+            {
+                results.Add(new(file.Path, hash, bytes.LongLength, file.Records, BackupShardState.Unsafe));
+                continue;
+            }
+            var targetDirectory = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(targetDirectory)) Directory.CreateDirectory(targetDirectory);
+
+            await _writer.WriteAsync(target, bytes, cancellationToken);
+            var copied = await File.ReadAllBytesAsync(target, cancellationToken);
+            var copiedHash = Sha256Hex(copied);
+            if (copied.LongLength != bytes.LongLength ||
+                !string.Equals(copiedHash, hash, StringComparison.OrdinalIgnoreCase))
+                throw new BackupIntegrityException("shard-hash-mismatch");
+
+            results.Add(new(file.Path, copiedHash, copied.LongLength, file.Records, BackupShardState.Ok));
+        }
+        return results;
+    }
+
     private async Task WriteManifestAsync(string backupPath, BackupRecord record, CancellationToken cancellationToken)
     {
         var manifestPath = backupPath + BackupPolicy.ManifestExtension;
@@ -290,6 +392,8 @@ public sealed class BackupService
             if (!string.Equals(hash, record.Sha256, StringComparison.OrdinalIgnoreCase))
                 return new(false, "hash-mismatch", bytes.LongLength, hash);
             DataShapeValidator.Parse(Encoding.UTF8.GetString(bytes));
+            var shards = VerifyShards(record);
+            if (!shards.Ok) return new(false, shards.Error, bytes.LongLength, hash);
             return new(true, null, bytes.LongLength, hash);
         }
         catch (OperationCanceledException) { return new(false, "cancelled", 0, null); }
@@ -297,6 +401,32 @@ public sealed class BackupService
         catch (IOException) { return new(false, "unreadable", 0, null); }
         catch (JsonException) { return new(false, "invalid-document", 0, null); }
         catch (InvalidDataException) { return new(false, "invalid-document", 0, null); }
+    }
+
+    /// <summary>
+    /// Re-hashes every shard copy of a backup.  A missing, changed or unsafe
+    /// shard makes the backup corrupt: a backup of a sharded document is only
+    /// complete when the core document and every referenced shard verify.
+    /// </summary>
+    private (bool Ok, string? Error) VerifyShards(BackupRecord record)
+    {
+        if (record.Shards.Count == 0) return (true, null);
+        var directory = Path.Combine(BackupsFolder, record.Name + BackupPolicy.ShardsSuffix);
+        foreach (var shard in record.Shards)
+        {
+            if (shard.State != BackupShardState.Ok) return (false, "shard-" + shard.State);
+            if (!ShardLayout.IsSafeRelativePath(shard.Path)) return (false, "shard-path-invalid");
+            var path = Path.Combine(directory, SidecarRelative(shard.Path.Replace('/', Path.DirectorySeparatorChar)));
+            if (!IsInside(directory, path) || !File.Exists(path)) return (false, "shard-missing");
+            byte[] bytes;
+            try { bytes = File.ReadAllBytes(path); }
+            catch (IOException) { return (false, "shard-unreadable"); }
+            catch (UnauthorizedAccessException) { return (false, "shard-unreadable"); }
+            if (bytes.LongLength != shard.Bytes) return (false, "shard-size-mismatch");
+            if (!string.Equals(Sha256Hex(bytes), shard.Sha256, StringComparison.OrdinalIgnoreCase))
+                return (false, "shard-damaged");
+        }
+        return (true, null);
     }
 
     // ------------------------------------------------------------- inventory
@@ -379,9 +509,18 @@ public sealed class BackupService
                     name, path, createdAt, record.Reason, bytes.LongLength,
                     BackupFileState.Corrupt, hash, true, "hash-mismatch", attachmentCount, missing);
             DataShapeValidator.Parse(Encoding.UTF8.GetString(bytes));
+            var shards = VerifyShards(record);
+            var shardCount = record.Shards.Count;
+            var missingShards = record.Shards.Count(shard => shard.State != BackupShardState.Ok);
+            if (!shards.Ok)
+                return new BackupInventoryEntry(
+                    name, path, createdAt, record.Reason, bytes.LongLength,
+                    BackupFileState.Corrupt, hash, true, shards.Error,
+                    attachmentCount, missing, shardCount, missingShards);
             return new BackupInventoryEntry(
                 name, path, createdAt, record.Reason, bytes.LongLength,
-                BackupFileState.Verified, hash, true, null, attachmentCount, missing);
+                BackupFileState.Verified, hash, true, null, attachmentCount, missing,
+                shardCount, missingShards);
         }
         catch (UnauthorizedAccessException)
         {
@@ -496,6 +635,8 @@ public sealed class BackupService
             if (File.Exists(manifest)) File.Delete(manifest);
             var attachments = path + BackupPolicy.AttachmentsSuffix;
             if (Directory.Exists(attachments)) Directory.Delete(attachments, recursive: true);
+            var shards = path + BackupPolicy.ShardsSuffix;
+            if (Directory.Exists(shards)) Directory.Delete(shards, recursive: true);
             return true;
         }
         catch (UnauthorizedAccessException) { error = "access-denied"; return false; }
@@ -529,8 +670,13 @@ public sealed class BackupService
             foreach (var directory in Directory.EnumerateDirectories(BackupsFolder))
             {
                 var name = Path.GetFileName(directory);
-                if (!name.EndsWith(BackupPolicy.AttachmentsSuffix, StringComparison.Ordinal)) continue;
-                var backupName = name[..^BackupPolicy.AttachmentsSuffix.Length];
+                var suffix = name.EndsWith(BackupPolicy.AttachmentsSuffix, StringComparison.Ordinal)
+                    ? BackupPolicy.AttachmentsSuffix
+                    : name.EndsWith(BackupPolicy.ShardsSuffix, StringComparison.Ordinal)
+                        ? BackupPolicy.ShardsSuffix
+                        : null;
+                if (suffix is null) continue;
+                var backupName = name[..^suffix.Length];
                 if (File.Exists(Path.Combine(BackupsFolder, backupName))) continue;
                 if (Directory.GetLastWriteTimeUtc(directory) > staleBefore) continue;
                 if (TryDeleteDirectory(directory)) removed++;
@@ -620,6 +766,108 @@ public sealed class BackupService
     }
 
     /// <summary>
+    /// Turns a backup's core document plus its shard copies into the unified
+    /// logical document the UI restores.  The <c>shards</c> manifest is removed,
+    /// so the restored document is a plain inline v5 document that the next save
+    /// partitions again into a fresh generation.
+    /// </summary>
+    private async Task<(bool Ok, string? Error, JsonElement Data)> MergeBackupShardsAsync(
+        JsonElement document, BackupRecord? record, CancellationToken cancellationToken)
+    {
+        if (!ShardManifest.TryParse(document, out var manifest, out var manifestError))
+        {
+            if (manifestError is not null) return (false, manifestError, default);
+            return (true, null, document);
+        }
+        if (manifest is null || manifest.Files.Count == 0) return (true, null, StripManifest(document));
+        if (record is null) return (false, "shards-not-in-backup", default);
+
+        var directory = Path.Combine(BackupsFolder, record.Name + BackupPolicy.ShardsSuffix);
+        var events = new List<JsonElement>();
+        var trades = new List<JsonElement>();
+        foreach (var file in manifest.Sorted())
+        {
+            if (!ShardLayout.IsSafeRelativePath(file.Path)) return (false, "shard-path-invalid", default);
+            var path = Path.Combine(directory, SidecarRelative(file.Path.Replace('/', Path.DirectorySeparatorChar)));
+            if (!IsInside(directory, path) || !File.Exists(path)) return (false, "shard-missing", default);
+            byte[] bytes;
+            try { bytes = await File.ReadAllBytesAsync(path, cancellationToken); }
+            catch (OperationCanceledException) { throw; }
+            catch (IOException) { return (false, "shard-unreadable", default); }
+            catch (UnauthorizedAccessException) { return (false, "shard-unreadable", default); }
+            if (bytes.LongLength != file.Bytes ||
+                !string.Equals(Sha256Hex(bytes), file.Sha256, StringComparison.OrdinalIgnoreCase))
+                return (false, "shard-damaged", default);
+            var read = ShardFileReader.Read(bytes, file.Collection, file.Year, DataShapeValidator.CurrentSchemaVersion);
+            if (!read.Ok) return (false, read.Error, default);
+            (file.Collection == "events" ? events : trades).AddRange(read.Records);
+        }
+        return (true, null, BuildLogicalRestore(document, events, trades));
+    }
+
+    private static JsonElement StripManifest(JsonElement document) =>
+        BuildLogicalRestore(document, Array.Empty<JsonElement>(), Array.Empty<JsonElement>(), keepArrays: true);
+
+    private static JsonElement BuildLogicalRestore(
+        JsonElement document,
+        IReadOnlyList<JsonElement> events,
+        IReadOnlyList<JsonElement> trades,
+        bool keepArrays = false)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions
+               {
+                   Indented = true,
+                   Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+               }))
+        {
+            writer.WriteStartObject();
+            foreach (var property in document.EnumerateObject())
+            {
+                if (property.NameEquals("shards")) continue;
+                if (!keepArrays && (property.NameEquals("events") || property.NameEquals("trades"))) continue;
+                property.WriteTo(writer);
+            }
+            if (!keepArrays)
+            {
+                writer.WriteStartArray("events");
+                foreach (var record in events) record.WriteTo(writer);
+                writer.WriteEndArray();
+                writer.WriteStartArray("trades");
+                foreach (var record in trades) record.WriteTo(writer);
+                writer.WriteEndArray();
+            }
+            writer.WriteEndObject();
+        }
+        using var parsed = JsonDocument.Parse(buffer.ToArray());
+        return parsed.RootElement.Clone();
+    }
+
+    /// <summary>
+    /// Generation folders that at least one verified managed backup still needs.
+    /// Returns <c>null</c> when the inventory is not trusted, so the shard store
+    /// deletes nothing in that case (ADR-016 section 8.4).
+    /// </summary>
+    public IReadOnlySet<string>? ReferencedShardGenerations()
+    {
+        var inventory = Inspect();
+        if (!inventory.Trusted) return null;
+        var generations = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in inventory.Entries)
+        {
+            if (!entry.Managed || entry.Path is null) continue;
+            var record = ReadManifest(entry.Path);
+            if (record is null) return null;
+            foreach (var shard in record.Shards)
+            {
+                if (!ShardLayout.IsSafeRelativePath(shard.Path)) continue;
+                generations.Add(shard.Path.Split('/')[1]);
+            }
+        }
+        return generations;
+    }
+
+    /// <summary>
     /// Validates a candidate restore document, creates and verifies the safety
     /// backup of the live document when one exists, and only then returns the
     /// data.  The caller performs the single replace; nothing here writes over
@@ -641,6 +889,13 @@ public sealed class BackupService
             schema.TryGetInt32(out var version) &&
             version > DataShapeValidator.CurrentSchemaVersion)
             return BackupRestoreResult.Failure("future-schema");
+
+        // A sharded backup is restored all-or-nothing: every referenced shard
+        // copy is re-hashed and merged, and one missing or damaged shard refuses
+        // the whole restore instead of returning a partial calendar.
+        var merged = await MergeBackupShardsAsync(data, record, cancellationToken);
+        if (!merged.Ok) return BackupRestoreResult.Failure(merged.Error ?? "shard-restore-failed");
+        data = merged.Data;
 
         // The safety backup is the rollback point of the operation, so a
         // failure here stops the restore instead of risking the live data.
