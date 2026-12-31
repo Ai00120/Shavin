@@ -29,7 +29,7 @@ fs.mkdirSync(OUT, { recursive: true });
 
 const THEMES = ['dark', 'light', 'high-contrast'];
 const OUTSIDE_MIN = 3;
-const GREG_POPUP_PX = 9;
+const GREG_POPUP_PX = 10;
 const GREG_FULL_PX = 10;
 const GREG_WEIGHT_MIN = 500;
 const FULL_SIZES = [[960, 700], [1366, 768], [1920, 1080]];

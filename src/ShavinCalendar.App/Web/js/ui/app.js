@@ -32,6 +32,7 @@ import { openInboxAttachmentsDialog } from './attachments.js';
 import { openTradeOutcomeDialog } from './trade-outcome.js';
 import { openCaptureReview } from './capture-review.js';
 import { openSettings } from './settings.js';
+import { timelineScrollTop } from '../core/day-timeline.js';
 import {
   getCalendarSystem, CALENDAR_IDS, weekdayName, localizeDigits, toWesternDigits
 } from '../core/calendar-system.js';
@@ -806,6 +807,25 @@ export class ShavinApp {
     // (a selection, a save) must not replay it.
     if (changed) this.beginViewTransition();
     this.refresh();
+    // Only a view change opens the timeline at the clock; a refresh, a resize or
+    // a save never moves the scroll the user set (P2-1).
+    if (changed) this.scrollTimelineToNow();
+  }
+
+  // A day or week timeline opens on the current hour when it shows today. The
+  // offset comes from the same PX_PER_HOUR the day column draws with, and the
+  // browser clamps it to the real scroll range, so a late hour still shows the
+  // clock instead of scrolling past the end of the day.
+  scrollTimelineToNow() {
+    if (this.viewMode !== 'day' && this.viewMode !== 'week') return false;
+    if (this.selectedISO !== this.todayISO) return false;
+    const grid = document.querySelector('#calendarStage .time-grid');
+    // A hidden surface has no scroll box, so the dock and popup are skipped.
+    if (!grid || !grid.getClientRects().length) return false;
+    const [hour, minute] = String(this.referenceWallTime().time || '').split(':').map(Number);
+    if (!Number.isFinite(hour) || !Number.isFinite(minute)) return false;
+    grid.scrollTop = timelineScrollTop(hour * 60 + minute);
+    return true;
   }
 
   today() {
@@ -966,15 +986,18 @@ export class ShavinApp {
       .filter(Boolean).some((value) => String(value).toLocaleLowerCase().includes(q));
   }
 
+  // The real length of one occurrence, in minutes.  Nothing is rounded up: a
+  // 15-minute event is 15 minutes, and the drawing floors only its *height*
+  // (MIN_EVENT_HEIGHT_PX), never the duration (P2-3).
   occurrenceDuration(occurrence) {
     if (occurrence.allDay) return 1440;
     const [sh, sm] = (occurrence.time || '00:00').split(':').map(Number);
     const [eh, em] = (occurrence.endTime || occurrence.time || '00:00').split(':').map(Number);
     const diff = (eh * 60 + em) - (sh * 60 + sm);
     if (occurrence.endDate && compareISO(occurrence.endDate, occurrence.date) > 0) {
-      return Math.max(30, diff + daysBetweenISO(occurrence.date, occurrence.endDate) * 1440);
+      return Math.max(0, diff + daysBetweenISO(occurrence.date, occurrence.endDate) * 1440);
     }
-    return Math.max(30, diff || 60);
+    return Math.max(0, diff);
   }
 
   // ---------- persistence ----------
@@ -2486,13 +2509,33 @@ export class ShavinApp {
   paintActiveSurface() {
     const plan = renderPlan(this._mode);
     this.syncDockChrome();
+    // A repaint rebuilds the active tree, so the timeline would otherwise jump
+    // back to the top of the day on every save or background tick.  The
+    // reader's position is part of the view: capture it before the tree is
+    // replaced and restore it afterwards.  A real view change then opens on the
+    // clock (scrollTimelineToNow), which runs after this restore.
+    const scroll = this.timelineScroll();
     if (plan.dock) this.renderDock();
     if (plan.popup) this.renderPopup();
     if (plan.full) this.renderFull();
+    this.restoreTimelineScroll(scroll);
     // The storage banners are body-level and shared by the popup and the full
     // surface; they are cheap to paint and never re-measure the document.
     this.paintStorageBanners();
     this.paintStorageCapacity();
+  }
+
+  timelineScroll() {
+    const grid = document.querySelector('#calendarStage .time-grid');
+    return grid ? grid.scrollTop : null;
+  }
+
+  restoreTimelineScroll(value) {
+    if (!Number.isFinite(value) || value <= 0) return false;
+    const grid = document.querySelector('#calendarStage .time-grid');
+    if (!grid) return false;
+    grid.scrollTop = value;
+    return true;
   }
 
   refresh() {
@@ -3267,8 +3310,9 @@ export class ShavinApp {
     }
     replace(byId('popupWeekdays'), weekdayCells);
 
-    // The popup reuses the month grid markup via renderMonth for consistency.
-    const monthEl = renderMonth(this);
+    // The popup reuses the month grid markup via renderMonth for consistency;
+    // `compact` keeps the presence dot, because this grid hides the chips.
+    const monthEl = renderMonth(this, { compact: true });
     const newGrid = monthEl.querySelector('.days-grid');
     const oldGrid = byId('popupGrid');
     if (oldGrid && newGrid) {

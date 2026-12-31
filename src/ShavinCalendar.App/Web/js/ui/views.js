@@ -10,7 +10,7 @@ import { addDaysToISO, compareISO } from '../core/civil.js';
 import { describeDistance, REASON_KEYS } from '../core/now-next.js';
 import { ACTIVITY_MARKER_KEYS, ACTIVITY_MAX_ENTRIES } from '../core/activity.js';
 import { TRASH_KIND_LABEL_KEYS, TRASH_RETENTION_DAYS } from '../core/trash.js';
-import { buildDayTimeline, MIN_VISIBLE_GAP_MINUTES, PX_PER_HOUR } from '../core/day-timeline.js';
+import { buildDayTimeline, eventBox, layoutTimedBlocks, MIN_VISIBLE_GAP_MINUTES, occurrenceSpan, PX_PER_HOUR } from '../core/day-timeline.js';
 import { buildDayCapacity } from '../core/day-capacity.js';
 import { dayCapacityPanel } from './capacity.js';
 import {
@@ -40,23 +40,39 @@ import {
   REPORT_LOW_SAMPLE
 } from '../core/reports.js';
 
-function dots(entries) {
+// The presence dots say what the chips do not.  A day that already paints an
+// event chip does not repeat that fact as a dot (P2-6), so a cell never carries
+// two encodings of the same record.
+function dots(entries, { chips = 0 } = {}) {
   const wrap = h('span', { class: 'dots', 'aria-hidden': 'true' });
-  if (entries.hasEvent) wrap.append(h('i', { class: 'dot event' }));
+  if (entries.hasEvent && !chips) wrap.append(h('i', { class: 'dot event' }));
   if (entries.hasNote) wrap.append(h('i', { class: 'dot note' }));
   if (entries.hasTask) wrap.append(h('i', { class: 'dot task' }));
   return wrap.children.length ? wrap : null;
 }
 
-function eventChip(entry, state) {
-  const title = entry.occurrence.allDay ? entry.event.title : `${entry.occurrence.time} ${entry.event.title}`;
+// A month chip of a multi-day value is one cell of one event: the chip that
+// starts the value paints its title, a continuation is a bar with both ends
+// open, and the end closes the bar again.  The accessible name always carries
+// the whole title plus where the value continues, so nothing is lost when the
+// title is painted once (P2-2).
+function eventChip(entry, state, iso) {
+  const { occurrence, event } = entry;
+  const span = occurrenceSpan(occurrence, iso);
+  const title = occurrence.allDay ? event.title : `${occurrence.time} ${event.title}`;
+  const notes = [];
+  if (span.continuesBefore) notes.push(state.t('continuesFromPreviousDay'));
+  if (span.continuesAfter) notes.push(state.t('continuesToNextDay'));
+  const classes = ['event-chip'];
+  if (span.continuesBefore) classes.push('continues-before');
+  if (span.continuesAfter) classes.push('continues-after');
   return h('span', {
-    class: 'event-chip',
-    title: title,
-    style: entry.event.color ? { borderInlineStart: `3px solid ${entry.event.color}` } : {}
+    class: classes.join(' '),
+    'aria-label': labelJoin(state, [title, ...notes]),
+    style: event.color ? { borderInlineStart: `3px solid ${event.color}` } : {}
   }, [
-    h('i', { class: 'swatch', style: { background: entry.event.color || state.categoryColor(entry.event.category) } }),
-    h('span', { class: 'chip-text' }, title)
+    h('i', { class: 'swatch', 'aria-hidden': 'true', style: { background: event.color || state.categoryColor(event.category) } }),
+    span.continuesBefore ? null : h('span', { class: 'chip-text' }, title)
   ]);
 }
 
@@ -76,8 +92,12 @@ function dayAccessibleLabel(state, iso, info) {
 
 const labelJoin = (state, parts) => parts.filter(Boolean).join(state.locale === 'fa' ? '، ' : ', ');
 
-export function renderMonth(state) {
+export function renderMonth(state, options = {}) {
   const { prefs, system, selectedISO, todayISO } = state;
+  // The compact popup grid paints no chip (`.popup .day-events` is hidden), so
+  // a day's only event cue there is the presence dot.  The full month paints
+  // the chip and drops the dot that would say the same thing twice (P2-6).
+  const compact = options.compact === true;
   const order = weekdayOrder(prefs.firstDayOfWeek);
   const grid = monthGrid(system, state.viewYear, state.viewMonth, { firstDayOfWeek: prefs.firstDayOfWeek, todayISO, weeks: 6 });
   const head = h('div', { class: 'weekdays' });
@@ -88,10 +108,10 @@ export function renderMonth(state) {
   grid.weeks.forEach((cell, index) => {
     if (index % 7 === 0 && prefs.weekNumbers) body.append(h('span', { class: 'weeknum-col weeknum' }, state.localize(grid.weekNumbers[index / 7])));
     const info = state.dayInfo(cell.iso);
+    const chips = compact ? [] : info.events.slice(0, 2);
     const day = h('button', {
       type: 'button',
       class: ['day', cell.inMonth ? '' : 'outside', state.isWeekend(cell.iso) ? 'weekend' : '', cell.iso === todayISO ? 'today' : '', cell.iso === selectedISO ? 'selected' : '', info.isHoliday ? 'holiday' : ''].filter(Boolean).join(' '),
-      title: `${state.formatDate(cell.iso)} — ${state.formatSecondary(cell.iso)}`,
       'aria-label': dayAccessibleLabel(state, cell.iso, info),
       onclick: () => state.select(cell.iso),
       ondblclick: () => state.addEvent(cell.iso),
@@ -107,9 +127,11 @@ export function renderMonth(state) {
       info.isHoliday ? h('span', { class: 'day-mark', 'aria-hidden': 'true' }, '◆') : null,
       h('span', { class: 'num' }, state.localize(cell.day)),
       h('span', { class: 'greg' }, state.localize(state.secondaryDay(cell.iso))),
-      h('span', { class: 'day-events' }, info.events.slice(0, 2).map((entry) => eventChip(entry, state))),
-      info.events.length > 2 ? h('span', { class: 'day-count', title: state.t('eventCountLabel', { n: state.localize(info.events.length) }) }, `+${state.localize(info.events.length - 2)}`) : null,
-      dots(info)
+      h('span', { class: 'day-events' }, chips.map((entry) => eventChip(entry, state, cell.iso))),
+      // The hidden-event count is already part of the day's accessible name, so
+      // the pill is a visual remainder and carries no native tooltip.
+      info.events.length > 2 ? h('span', { class: 'day-count', 'aria-hidden': 'true' }, `+${state.localize(info.events.length - 2)}`) : null,
+      dots(info, { chips: chips.length })
     ]);
     body.append(day);
   });
@@ -133,7 +155,7 @@ export function renderWeek(state) {
       class: `col-head${iso === todayISO ? ' today' : ''}${iso === state.selectedISO ? ' selected' : ''}${state.isWeekend(iso) ? ' weekend' : ''}`,
       onclick: () => state.select(iso),
       ondblclick: () => state.addEvent(iso),
-      title: state.formatDate(iso)
+      'aria-label': labelJoin(state, [weekdayName(state.weekdayIndex(iso), state.locale), state.formatDate(iso)])
     }, [h('span', {}, weekdayName(state.weekdayIndex(iso), state.locale, true)), h('span', { class: 'dnum' }, state.localize(parts.day))]));
   }
 
@@ -144,7 +166,6 @@ export function renderWeek(state) {
       type: 'button',
       class: 'all-day-cell',
       'aria-label': `${state.t('addEvent')} — ${state.formatDate(iso)}`,
-      title: state.t('addEvent'),
       onclick: () => state.addEvent(iso)
     }, allDay.map((entry) => entry.event.title).join(' · ')));
   }
@@ -154,35 +175,50 @@ export function renderWeek(state) {
   for (const iso of ordered) {
     const col = h('div', { class: 'day-col', dataset: { date: iso } });
     for (let hour = 0; hour < 24; hour += 1) {
-      col.append(h('div', { class: 'hour-line', style: { top: `${hour * 44}px` }, onclick: (event) => { event.stopPropagation(); state.addEvent(iso, `${String(hour).padStart(2, '0')}:00`); } }));
+      col.append(h('div', { class: 'hour-line', style: { top: `${hour * PX_PER_HOUR}px` }, onclick: (event) => { event.stopPropagation(); state.addEvent(iso, `${String(hour).padStart(2, '0')}:00`); } }));
     }
-    for (const entry of state.dayInfo(iso).events.filter((item) => !item.occurrence.allDay)) {
-      col.append(timedEvent(entry, state, iso));
-    }
+    const timed = state.dayInfo(iso).events.filter((item) => !item.occurrence.allDay);
+    // The same geometry the day column uses: the real start, the real duration
+    // and a painted floor, so two short values never hide each other (P2-3).
+    const spans = timed.map((entry) => occurrenceMinutes(entry.occurrence, state));
+    const layout = layoutTimedBlocks(spans);
+    timed.forEach((entry, index) => col.append(timedEvent(entry, state, iso, eventBox(layout[index].start, layout[index].end), layout[index])));
     grid.append(col);
   }
   return h('div', { class: 'week-view' }, [head, allDayRow, grid]);
 }
 
-function timedEvent(entry, state, iso) {
+// The minutes axis of one occurrence inside its own day: the start it is drawn
+// at and the real end the layout needs.
+function occurrenceMinutes(occurrence, state) {
+  const [hour, minute] = String(occurrence.time || '00:00').split(':').map(Number);
+  const start = (Number.isFinite(hour) ? hour : 0) * 60 + (Number.isFinite(minute) ? minute : 0);
+  return { start, end: start + state.occurrenceDuration(occurrence) };
+}
+
+function timedEvent(entry, state, iso, box, layout) {
   const occurrence = entry.occurrence;
   const start = occurrence.date === iso ? occurrence.time : '00:00';
-  const [hour, minute] = (start || '00:00').split(':').map(Number);
-  const startMinutes = hour * 60 + minute;
-  const duration = Math.max(30, state.occurrenceDuration(occurrence));
-  const height = Math.max(18, (duration / 60) * 44);
-  const top = (startMinutes / 60) * 44;
-  const label = `${occurrence.time || state.t('allDay')} ${entry.event.title}`;
+  const span = occurrenceSpan(occurrence, iso);
+  const columns = Math.max(1, layout.columns);
+  const width = 100 / columns;
+  const notes = [];
+  if (layout.concurrent > 0) notes.push(state.t('overlapsOtherEvents', { n: state.localize(layout.concurrent) }));
+  if (span.continuesBefore) notes.push(state.t('continuesFromPreviousDay'));
+  if (span.continuesAfter) notes.push(state.t('continuesToNextDay'));
+  const label = `${start || state.t('allDay')} ${entry.event.title}`;
   return h('button', {
     type: 'button',
-    class: 'timed-event',
+    class: `timed-event${layout.concurrent > 0 ? ' overlapping' : ''}${span.continuesBefore ? ' continues-before' : ''}${span.continuesAfter ? ' continues-after' : ''}`,
     style: {
-      top: `${top}px`,
-      height: `${height}px`,
+      top: `${box.top}px`,
+      height: `${box.height}px`,
+      ...(columns > 1
+        ? { insetInlineStart: `${layout.column * width}%`, inlineSize: `calc(${width}% - 2px)`, insetInlineEnd: 'auto' }
+        : {}),
       background: entry.event.color ? `linear-gradient(135deg, ${entry.event.color}, ${entry.event.color}bb)` : ''
     },
-    title: label,
-    'aria-label': label,
+    'aria-label': labelJoin(state, [label, ...notes]),
     onclick: (event) => { event.stopPropagation(); state.openEvent(entry.event, occurrence); }
   }, [h('span', { class: 't' }, occurrence.time || ''), entry.event.title]);
 }
@@ -204,14 +240,13 @@ function dayAllDayCell(state, iso, allDay) {
       type: 'button',
       class: 'all-day-cell',
       'aria-label': `${state.t('addEvent')} — ${state.formatDate(iso)}`,
-      onclick: () => state.addEvent(iso),
-      title: state.t('addEvent')
+      onclick: () => state.addEvent(iso)
     });
   for (const entry of allDay) {
     cell.append(h('button', {
       type: 'button',
       class: 'all-day-chip',
-      title: entry.event.title,
+      'aria-label': entry.event.title,
       onclick: (event) => {
         event.stopPropagation();
         state.openEvent(entry.event, entry.occurrence);
@@ -238,12 +273,11 @@ function dayEventBlock(state, block) {
     class: `timed-event${block.concurrent > 0 ? ' overlapping' : ''}${block.continuesBefore ? ' continues-before' : ''}${block.continuesAfter ? ' continues-after' : ''}`,
     style: {
       top: `${pxOfMinutes(block.startMinute)}px`,
-      height: `${pxOfMinutes(block.endMinute - block.startMinute)}px`,
+      height: `${pxOfMinutes((block.paintedEndMinute ?? block.endMinute) - block.startMinute)}px`,
       insetInlineStart: `${block.column * width}%`,
       inlineSize: `calc(${width}% - 2px)`,
       background: event.color ? `linear-gradient(135deg, ${event.color}, ${event.color}bb)` : ''
     },
-    title: [label, ...notes].join(' · '),
     'aria-label': labelJoin(state, [label, ...notes]),
     onclick: (event_) => {
       event_.stopPropagation();
@@ -264,7 +298,6 @@ function dayTaskMarker(state, marker) {
     type: 'button',
     class: 'timeline-task',
     style: { top: `${pxOfMinutes(marker.minute)}px` },
-    title: [label, state.t('durationUnknown')].join(' · '),
     'aria-label': labelJoin(state, [label, state.t('durationUnknown')]),
     onclick: (event) => {
       event.stopPropagation();
@@ -300,7 +333,6 @@ function daySessionBand(state, band) {
       height: `${pxOfMinutes(band.endMinute - band.startMinute)}px`
     },
     dataset: { session: band.sessionId },
-    title: [label, ...notes].join(' · '),
     'aria-label': labelJoin(state, [label, ...notes])
   }, h('span', { class: 'session-band-label' }, [
     h('span', {}, band.label),
@@ -325,7 +357,7 @@ function daySessionLegend(state, bands) {
       ? unique.map((band) => h('span', {
         class: 'session-band-chip',
         dataset: { session: band.sessionId },
-        title: `${band.timeZoneId} · ${band.startDate}${band.endDate === band.startDate ? '' : ` → ${band.endDate}`}`
+        'aria-label': `${band.label} · ${band.timeZoneId} · ${band.startDate}${band.endDate === band.startDate ? '' : ` → ${band.endDate}`}`
       }, [
         h('span', { class: 'session-band-name' }, band.label),
         h('span', { class: 'session-band-hours', dir: 'ltr' }, `${state.formatTime(band.start)}–${state.formatTime(band.end)}`),
@@ -374,9 +406,10 @@ export function renderDay(state) {
       .filter((mark) => mark.exists)
       .map((mark) => h('span', {
         class: mark.ambiguous ? 'ambiguous' : '',
-        style: { top: `${pxOfMinutes(mark.offsetMinutes)}px` },
-        title: mark.ambiguous ? state.t('timezoneAmbiguous') : null
-      }, state.localize(mark.wall.slice(0, 2))))));
+        style: { top: `${pxOfMinutes(mark.offsetMinutes)}px` }
+      }, mark.ambiguous
+        ? [state.localize(mark.wall.slice(0, 2)), h('span', { class: 'sr-only' }, ` — ${state.t('timezoneAmbiguous')}`)]
+        : state.localize(mark.wall.slice(0, 2))))));
 
   const col = h('div', { class: 'day-col', dataset: { date: iso }, style: { height: `${dayHeight}px` } });
   for (const mark of model.hourMarks.filter((item) => item.exists)) {
@@ -412,7 +445,6 @@ export function renderYear(state) {
       mini.append(h('button', {
         type: 'button',
         class: ['mini-day', cell.inMonth ? '' : 'outside', state.isWeekend(cell.iso) ? 'weekend' : '', cell.iso === state.todayISO ? 'today' : '', cell.iso === state.selectedISO ? 'selected' : '', info.isHoliday ? 'holiday' : ''].filter(Boolean).join(' '),
-        title: state.formatDate(cell.iso),
         'aria-label': dayAccessibleLabel(state, cell.iso, info),
         onclick: () => { state.select(cell.iso); state.setView('month'); }
       }, state.localize(cell.day)));
