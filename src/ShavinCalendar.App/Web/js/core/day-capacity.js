@@ -11,7 +11,10 @@
 // counted as zero: it is reported as unknown and the whole figure is marked as
 // an estimate.  All-day values are date-only (ADR-005), so they never consume
 // clock time on the axis.  An overlap is counted once because the reserved time
-// is the union of the event intervals.
+// is the union of the event intervals.  There is no minimum block either: a
+// 15-minute event reserves 15 minutes.  The painted height floor
+// (MIN_EVENT_HEIGHT_PX in day-timeline.js) is a click target for the drawing
+// layer and never reaches this metric.
 import { isValidISO } from './civil.js';
 import { isValidTimeZone, wallTimeToInstant } from './timezone.js';
 import { eventDurationMinutes } from './recurrence.js';

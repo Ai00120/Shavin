@@ -390,9 +390,13 @@ python3 scripts/make_manifest.py --final
   `Escape`, any mode change away from dock, every window resize and every
   `window-state` message, and `style.css` paints it from theme tokens with
   `pointer-events:none`, a `forced-colors` `Canvas`/`CanvasText` rule and no
-  animation. Other `title` attributes are out of scope and untouched. Guarded
-  by `tests-js/dock-tooltip.test.js` and `tests-js/browser/dock-tooltip.mjs`
-  (which fails with the native-title implementation); docs live in
+  animation. The calendar surface (day cells, event chips, all-day cells, timed
+  blocks, column heads, mini-days and the capacity meter) carries no `title` at
+  all: its information lives in the accessible name, so a moving native window
+  cannot leave a balloon behind (P2-5). `title` attributes elsewhere are out of
+  scope and untouched. Guarded by `tests-js/dock-tooltip.test.js`,
+  `tests-js/browser/dock-tooltip.mjs` (which fails with the native-title
+  implementation) and `tests-js/calendar-geometry.test.js`; docs live in
   `docs/DOCK_TOOLTIP_FA.md`. Real WPF/WebView2 rendering stays NOT RUN.
 - Dock drag is the UI gesture in `ui/dock-drag.js`: a primary press on the island
   takes pointer capture and stays a click until it travels 5 px, then posts one
@@ -708,6 +712,54 @@ python3 scripts/make_manifest.py --final
   `PX_PER_HOUR` mirrors `--hour-h` in `style.css`, so change them together.
   Guarded by `tests-js/day-timeline.test.js` and
   `tests-js/browser/day-timeline.mjs`; docs live in `docs/DAY_TIMELINE_FA.md`.
+- Timed blocks are drawn from their real duration and floored only in height
+  (P2-3): `eventBox(startMinute, endMinute)` returns the real `top` and a
+  `height` raised to `MIN_EVENT_HEIGHT_PX` (14) only when the value is shorter
+  than the floor, and `layoutTimedBlocks(intervals)` lays the columns out from
+  those painted spans while `concurrent` still counts a real time overlap, so
+  two adjacent 15-minute values sit side by side (10:00 and 10:15 in the week
+  view used to cover each other by 11 px) and neither is labelled
+  `overlapping` unless the times really overlap. `MIN_EVENT_HEIGHT_MINUTES`
+  carries the same floor on a minutes axis for `buildDayTimeline`, which
+  reports `paintedEndMinute` beside the untouched `startMinute`/`endMinute`
+  (the free gaps stay the exact complement of the real intervals), and
+  `occurrenceDuration` in `app.js` returns the real length instead of rounding
+  to 30 minutes. The floor is a click target, never a duration: the record, the
+  capacity metric and every label keep the stored minutes, so a 15-minute value
+  reserves 15 minutes of `buildDayCapacity` (`reservedMinutes`).
+- A day or week timeline opens on the clock and stays where the reader put it
+  (P2-1): `timelineScrollTop(minuteOfDay)` is
+  `max(0, minute/60 × PX_PER_HOUR − TIMELINE_SCROLL_LEAD_PX(80))`,
+  `setView` calls `scrollTimelineToNow()` only on a real view change and only
+  when `selectedISO` is today and the timeline is visible, so a refresh, a
+  resize, a save and a selection never move it, and `paintActiveSurface()`
+  captures and restores the timeline scroll across a repaint because a
+  re-render would otherwise jump back to midnight. The browser clamps the
+  offset at the end of the day, so a late hour shows the clock instead of
+  scrolling past it.
+- A multi-day value reads as one event in the month grid (P2-2): `eventChip`
+  takes the cell's own `iso` and `occurrenceSpan` gives it
+  `continues-before`/`continues-after`, the chip opens the inline edge that
+  continues (`border-start-*-radius:0` plus a dashed edge) and paints the title
+  once, on the starting chip, while every chip's accessible name carries the
+  full title plus `continuesFromPreviousDay`/`continuesToNextDay`. A continuous
+  `grid-column: span n` bar was rejected without implementing it: the grid is
+  one button per day, so a spanning bar needs a second positioned layer over
+  the cells, which the 42-cell layout, the RTL mirroring, the roving selection
+  and the pointer targets all key on — a layout risk the audit explicitly
+  allows to be avoided. Guarded, with the popup density below, by
+  `tests-js/calendar-geometry.test.js` and
+  `tests-js/browser/calendar-surface.mjs` (a three-day value paints one title
+  and two open edges). Real WPF/WebView2 rendering is NOT RUN.
+- The compact popup cell keeps one number and one secondary date (P2-6): the
+  renderer paints no event dot when it already paints an event chip, and the
+  compact popup grid paints no chip at all (`renderMonth(state,
+  { compact: true })`), so there the dot stays the only event cue; the popup
+  hides the 8px `.day-mark` glyph and states a holiday with a dotted underline
+  on the number plus the day's accessible name, and the secondary Gregorian
+  number is `--fs-10` in both grids (the popup used 9px), so no visible text in
+  a compact cell is under 10px and a cell carries at most three encodings. The
+  cell size, the 42-cell grid and the day/week headers are unchanged.
 - The day capacity metric (P3-05 / CAL-09, BUF-01) is the pure
   `buildDayCapacity` in `js/core/day-capacity.js` and the read-only panel
   `js/ui/capacity.js` above the day timeline: `available = base window − break`

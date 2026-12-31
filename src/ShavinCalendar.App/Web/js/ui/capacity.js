@@ -24,13 +24,13 @@ function signedMinutesText(state, minutes) {
   return `${value < 0 ? '−' : ''}${minutesText(state, value)}`;
 }
 
-function capacitySegment(state, kind, labelKey, minutes, total) {
+function capacitySegment(kind, minutes, total) {
   if (!(minutes > 0)) return null;
-  const text = `${state.t(labelKey)} · ${minutesText(state, minutes)}`;
+  // The bar is decorative: the meter's own accessible name carries the formula,
+  // so a segment neither repeats it in text nor in a native balloon (P2-5).
   return h('span', {
     class: `capacity-seg capacity-${kind}`,
     style: { inlineSize: `${Math.min(100, (minutes / total) * 100)}%` },
-    title: text,
     'aria-hidden': 'true'
   });
 }
@@ -115,11 +115,11 @@ export function dayCapacityPanel(state, model) {
   // runs past its own frame instead of hiding the overflow.
   const total = Math.max(1, model.window.minutes, model.breakMinutes + model.usedMinutes);
   const segments = [
-    capacitySegment(state, 'break', 'capacityBreak', model.breakMinutes, total),
-    capacitySegment(state, 'events', 'capacityEvents', model.reservedMinutes, total),
-    capacitySegment(state, 'tasks', 'capacityTasks', model.taskMinutes, total),
-    capacitySegment(state, 'buffers', 'capacityBuffers', model.bufferMinutes, total),
-    capacitySegment(state, 'free', 'capacityRemaining', Math.max(0, remaining), total)
+    capacitySegment('break', model.breakMinutes, total),
+    capacitySegment('events', model.reservedMinutes, total),
+    capacitySegment('tasks', model.taskMinutes, total),
+    capacitySegment('buffers', model.bufferMinutes, total),
+    capacitySegment('free', Math.max(0, remaining), total)
   ].filter(Boolean);
 
   const notes = [];
@@ -149,8 +149,7 @@ export function dayCapacityPanel(state, model) {
     h('div', {
       class: 'capacity-meter',
       role: 'img',
-      'aria-label': `${t('capacityMeterLabel')}: ${formula}`,
-      title: formula
+      'aria-label': `${t('capacityMeterLabel')}: ${formula}`
     }, segments),
     h('p', { class: 'capacity-formula' }, formula),
     notes.length ? h('div', { class: 'capacity-notes' }, notes) : null,

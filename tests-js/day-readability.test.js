@@ -47,14 +47,24 @@ const THEME_BLOCKS = [
 
 test('the secondary number is a token-based readable line in both grids', () => {
   const base = rule('.day .greg');
-  assert.match(base, /font-size:var\(--fs-9\)/, 'the popup Gregorian number reads the 9px token');
   assert.match(base, /font-weight:500/, 'the Gregorian number keeps a 500 weight');
   assert.match(base, /color:var\(--muted\)/, 'the Gregorian number uses the readable muted token');
-  assert.doesNotMatch(base, /--fs-7|--fs-8/, 'the old 7/8px caption is gone');
+  assert.doesNotMatch(base, /--fs-7|--fs-8|--fs-9/, 'the old 7/8/9px caption is gone');
 
   const full = rule('.month-view .day .greg');
   assert.match(full, /font-size:var\(--fs-10\)/, 'the full month Gregorian number reads the 10px token');
-  assert.match(rule('.popup .day .greg'), /font-size:var\(--fs-9\)/, 'the popup keeps its own declaration');
+  // P2-6: the compact cell keeps every line at or above the 10px floor.
+  assert.match(rule('.popup .day .greg'), /font-size:var\(--fs-10\)/, 'the popup reaches the 10px floor instead of 9px');
+});
+
+test('the compact cell carries no sub-10px holiday glyph', () => {
+  // P2-6: an 8px mark under the number was the last sub-10px text in a 49px
+  // cell.  The popup states a holiday with a dotted underline on the number
+  // (a non-colour cue, like the weekend) and the day's accessible name; the
+  // full month keeps the mark.
+  assert.match(rule('.popup .day-mark'), /display:none/, 'the compact cell paints no holiday glyph');
+  assert.match(rule('.popup .day.holiday .num'), /text-decoration:underline/, 'the holiday stays a shape cue on the number');
+  assert.match(rule('.day-mark'), /font-size:var\(--fs-8\)/, 'the full month still paints the token-based mark');
 });
 
 test('an outside day is de-emphasised by colour, never by fading the whole cell', () => {

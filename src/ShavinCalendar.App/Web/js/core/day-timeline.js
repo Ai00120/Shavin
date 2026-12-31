@@ -18,6 +18,15 @@ export const MINUTES_PER_DAY = 1440;
 export const PX_PER_HOUR = 44;
 // A shorter gap is not worth a label in the day column.
 export const MIN_VISIBLE_GAP_MINUTES = 15;
+// The painted floor of a timed block.  It is a *height*, never a duration: a
+// 15-minute event stays 15 minutes long and is only tall enough to click.
+export const MIN_EVENT_HEIGHT_PX = 14;
+// The same floor on a minutes axis, so a day column and a week column can lay
+// out their blocks with one rule.
+export const MIN_EVENT_HEIGHT_MINUTES = (MIN_EVENT_HEIGHT_PX / PX_PER_HOUR) * 60;
+// How much of the hour before the current one a timeline keeps above the fold
+// when it opens on today.
+export const TIMELINE_SCROLL_LEAD_PX = 80;
 
 function wallInstant(dateISO, timeHHMM, timeZoneId) {
   return wallTimeToInstant(dateISO, timeHHMM, timeZoneId).instant.getTime();
@@ -67,6 +76,72 @@ export function layoutColumns(intervals = []) {
   }
   flush();
   return result;
+}
+
+// The drawn box of a timed block.  `top` comes from the real start and the
+// height from the real duration; only a value shorter than MIN_EVENT_HEIGHT_PX
+// is raised to the floor, so the geometry never claims a duration the record
+// does not have.  `real` keeps the unfloored height for a caller that needs it.
+export function eventBox(startMinute, endMinute, options = {}) {
+  const pxPerHour = options.pxPerHour ?? PX_PER_HOUR;
+  const minHeightPx = options.minHeightPx ?? MIN_EVENT_HEIGHT_PX;
+  const start = Number(startMinute);
+  const end = Number(endMinute);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return { top: 0, height: minHeightPx, real: 0 };
+  const top = (start / 60) * pxPerHour;
+  const real = Math.max(0, ((end - start) / 60) * pxPerHour);
+  return { top, height: Math.max(minHeightPx, real), real };
+}
+
+// Index-aligned layout for one day column.  The columns come from the painted
+// intervals, so the floor above can never make two blocks cover each other,
+// while `concurrent` still counts a real time overlap: a side-by-side pair is
+// never labelled as an overlap it does not have (P2-3).
+export function layoutTimedBlocks(intervals = [], options = {}) {
+  const minSpan = options.minSpan ?? MIN_EVENT_HEIGHT_MINUTES;
+  const painted = intervals.map((interval) => ({
+    start: interval.start,
+    end: Math.max(interval.end, interval.start + minSpan)
+  }));
+  const byPaint = layoutColumns(painted);
+  const byTime = layoutColumns(intervals);
+  return painted.map((box, index) => ({
+    start: box.start,
+    end: box.end,
+    column: byPaint[index].column,
+    columns: byPaint[index].columns,
+    concurrent: byTime[index].concurrent
+  }));
+}
+
+// Where a timeline scrolls to when it opens on today: the current hour with one
+// leading hour of context above it.  A caller clamps the result to the real
+// scroll range, so a late hour still shows the clock instead of scrolling past
+// the end of the day.
+export function timelineScrollTop(minuteOfDay, options = {}) {
+  const pxPerHour = options.pxPerHour ?? PX_PER_HOUR;
+  const leadPx = options.leadPx ?? TIMELINE_SCROLL_LEAD_PX;
+  const minutes = Number(minuteOfDay);
+  if (!Number.isFinite(minutes)) return 0;
+  return Math.max(0, (minutes / 60) * pxPerHour - leadPx);
+}
+
+// Which day of a multi-day value a month cell shows.  A three-day event is one
+// event with three cells, so the chip has to say where it starts, continues and
+// ends; the day view draws the same distinction from absolute instants.
+export function occurrenceSpan(occurrence, iso) {
+  const start = occurrence?.date;
+  const stored = occurrence?.endDate;
+  // A damaged record whose end precedes its start is drawn as a single day
+  // instead of a bar that continues on both sides at once.
+  const end = stored && stored >= start ? stored : start;
+  if (!start || !iso) return { starts: true, ends: true, continuesBefore: false, continuesAfter: false };
+  return {
+    starts: iso === start,
+    ends: iso === end,
+    continuesBefore: iso > start,
+    continuesAfter: iso < end
+  };
 }
 
 // Complement of the busy intervals inside [0, totalMinutes].  No padding and no
@@ -163,8 +238,16 @@ export function buildDayTimeline({ occurrences = [], tasks = [], sessions = [], 
 
   const blocks = eventWindows(occurrences, timeZoneId, dayStartMs, dayEndMs, dayMinutes);
   const intervals = blocks.map((block) => ({ start: block.startMinute, end: block.endMinute }));
-  const columns = layoutColumns(intervals);
-  blocks.forEach((block, index) => Object.assign(block, columns[index]));
+  // The layout uses the painted intervals and the label uses the real ones, so
+  // a floored 15-minute block is never drawn over its neighbour and is never
+  // reported as concurrent with a value it does not overlap.
+  const columns = layoutTimedBlocks(intervals);
+  blocks.forEach((block, index) => Object.assign(block, {
+    column: columns[index].column,
+    columns: columns[index].columns,
+    concurrent: columns[index].concurrent,
+    paintedEndMinute: columns[index].end
+  }));
 
   const markers = [];
   let untimedTaskCount = 0;
