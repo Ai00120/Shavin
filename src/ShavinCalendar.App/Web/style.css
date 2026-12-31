@@ -1125,8 +1125,14 @@ body[data-fullscreen="true"] .drag-zone{cursor:default}
 .task-filters{display:flex;gap:4px;padding-top:2px;flex:none}
 .task-filter{flex:1;min-width:0;min-height:var(--control-h-sm);font-size:var(--fs-11);line-height:var(--leading-snug);padding:2px 5px;border-radius:var(--control-radius-sm);background:var(--surface);border:1px solid var(--line);color:var(--text)}
 .note-editor{display:flex;flex-direction:column;gap:5px;flex:none;min-height:0;margin-top:3px;padding-top:8px;border-top:1px solid var(--line)}
-.note-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.note-head label{font-size:var(--fs-11);font-weight:var(--label-weight);line-height:var(--leading-snug);color:var(--text)}
+.note-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0;flex-wrap:nowrap}
+.note-head label{flex:0 0 auto;white-space:nowrap;font-size:var(--fs-11);font-weight:var(--label-weight);line-height:var(--leading-snug);color:var(--text)}
+/* The 257px day panel used to wrap the label and the save state onto two
+   misaligned lines. Every item stays on the single header line: the label and
+   the save state keep their words, and the byte meter (already carrying the
+   full reading and its advice in `title` and `aria-label`) truncates instead. */
+.note-head>#fullSaveState{flex:0 0 auto;white-space:nowrap}
+.note-head>.storage-state{flex:1 1 auto;min-inline-size:0;text-align:end}
 .note-editor textarea{flex:none;height:64px;min-height:64px;max-height:168px;overflow-y:hidden;resize:none;border-radius:var(--control-radius);background:var(--field);border:1px solid var(--line);padding:9px;line-height:var(--leading-relaxed);user-select:text;unicode-bidi:plaintext}
 /* A bottom fade marks that the panel continues below the fold; it is only
    painted while the body can still scroll down. */
@@ -1359,7 +1365,7 @@ body.show-week-numbers .popup .weekdays,body.show-week-numbers .popup .days-grid
 .trash-count{margin-inline-start:auto;font-size:var(--fs-10-5);color:var(--faint);font-variant-numeric:tabular-nums}
 .trash-intro{margin:0;font-size:var(--fs-10-5);line-height:var(--leading-body)}
 .trash-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.trash-retention{flex:1 1 240px;min-width:0;flex-wrap:wrap;row-gap:2px}
+.trash-retention{flex:0 1 auto;inline-size:fit-content;max-inline-size:100%;min-width:0;flex-wrap:wrap;row-gap:2px}
 .trash-retention .hint{flex:1 1 100%}
 .trash-controls .danger-btn{margin-inline-start:auto}
 .trash-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
@@ -1479,6 +1485,10 @@ input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed;
 .check-row span{min-width:0;overflow-wrap:anywhere}
 .check-row input{accent-color:var(--accent)}
 .check-row:hover input[type="checkbox"]:not(:checked):not(:disabled){border-color:var(--accent);background-color:var(--surface-hover)}
+/* The holiday category switches are three chips, not three full-width rows:
+   each one hugs its own label so the section never paints a 714px empty strip. */
+#holidayCategoryToggles{display:flex;flex-wrap:wrap;gap:8px 14px}
+#holidayCategoryToggles>.check-row{flex:0 0 auto;inline-size:fit-content;min-height:var(--control-h-sm)}
 .modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap;row-gap:8px}
 .modal-actions .left{margin-inline-end:auto}
 .weekday-picker{display:flex;gap:4px;flex-wrap:wrap}
@@ -1535,9 +1545,15 @@ body[data-capture-open="true"] .reminder-tray{visibility:hidden}
 .settings-section h4{margin:0 0 8px;font-size:var(--fs-13);font-weight:var(--heading-weight);line-height:var(--leading-tight);letter-spacing:var(--heading-tracking);color:var(--accent)}
 .settings-section>.hint{margin:0 0 6px}
 /* A checkbox setting is one full-width line: as a half-column cell the box
-   floated away from its label and never sat level with the select beside it. */
-.settings-grid>.form-row:has(.check-row){grid-column:1/-1}
-.settings-grid>.form-row:has(.check-row)>.check-row{min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:var(--control-radius);background:var(--surface);transition:background .15s,border-color .15s}
+   floated away from its label and never sat level with the select beside it.
+   The card itself hugs its own content, so a short label no longer paints a
+   700px empty clickable strip across the dialog. */
+.settings-grid>.form-row:has(.check-row){grid-column:1/-1;justify-self:start;max-inline-size:100%}
+.settings-grid>.form-row:has(.check-row)>.check-row{inline-size:fit-content;max-inline-size:100%;min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:var(--control-radius);background:var(--surface);transition:background .15s,border-color .15s}
+/* The same blank strip appeared on a check row placed straight in a settings
+   section (the Trash retention switch), so that row hugs its label too. */
+.settings-section>.form-row:has(>.check-row){inline-size:fit-content;max-inline-size:100%}
+.settings-section>.form-row:has(>.check-row)>.check-row{inline-size:fit-content;max-inline-size:100%}
 .settings-grid>.form-row:has(.check-row)>.check-row:hover{background:var(--surface-hover);border-color:var(--line-strong)}
 .settings-grid>.form-row:has(.check-row)>.hint{padding-inline:2px}
 .settings-preview-banner{margin:8px 0 0;padding:7px 9px;border:1px solid var(--orange-line);border-radius:10px;background:var(--orange-soft);color:var(--orange);font-size:var(--fs-11)}

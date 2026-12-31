@@ -301,6 +301,7 @@ export class ShavinApp {
     this._quickMenuOpen = false;
     this._quickMenuIndex = -1;
     this._quickMenuIso = this.selectedISO;
+    this._quickMenuMode = 'popup';
     this._quickMenuReturnFocus = null;
     this._wheelMonth = createWheelMonthStepper();
     // Quick capture (P4-02): the panel is a transient view inside the popup and
@@ -2990,16 +2991,21 @@ export class ShavinApp {
   }
 
   // ---------- quick context menu (DCK-06) ----------
-  // The menu only exists on the popup surface; the full surface keeps its own
-  // toolbar and the direct "add event" shortcut on a day cell.
+  // One context menu for both calendar surfaces; a mode without a day cell
+  // (the dock) makes the caller fall back to its own shortcut.
   openQuickMenu(event, iso = this.selectedISO) {
-    if ((document.body.dataset.mode || 'dock') !== 'popup') return false;
+    // The popup and the full surface share one month grid and one menu: a
+    // right-click means the same thing on both, and only a mode without a
+    // calendar (dock) or a missing menu falls back to the caller's shortcut.
+    const mode = document.body.dataset.mode || 'dock';
+    if (mode !== 'popup' && mode !== 'full') return false;
     const menu = byId('quickMenu');
     if (!menu) return false;
     event?.preventDefault?.();
     this._quickMenuReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (iso && iso !== this.selectedISO) this.select(iso);
     this._quickMenuIso = this.selectedISO;
+    this._quickMenuMode = mode;
     this.renderQuickMenu();
     menu.classList.remove('hidden');
     const box = menu.getBoundingClientRect();
@@ -3025,15 +3031,23 @@ export class ShavinApp {
     const hasPointer = event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
       && (event.clientX !== 0 || event.clientY !== 0);
     if (hasPointer) return { x: event.clientX, y: event.clientY };
-    const rect = document.querySelector('#popupGrid .day.selected')?.getBoundingClientRect?.();
+    const rect = document.querySelector(this.quickMenuFocusSelector())?.getBoundingClientRect?.();
     const rtl = (document.body.dir || document.documentElement.dir) === 'rtl';
     return rect ? { x: rtl ? rect.right : rect.left, y: rect.bottom + 2 } : { x: 0, y: 0 };
+  }
+
+  // The selected day is the stable focus target in both surfaces; the popup
+  // grid is replaced on every selection, so a detached cell is never reused.
+  quickMenuFocusSelector() {
+    return this._quickMenuMode === 'full'
+      ? '.month-view .day.selected, .week-head .col-head.selected, .day-head .col-head.selected'
+      : '#popupGrid .day.selected';
   }
 
   renderQuickMenu() {
     const menu = byId('quickMenu');
     if (!menu) return;
-    const items = quickMenuItems({ pinned: this._dismiss.pinned !== 'none', t: this.t });
+    const items = quickMenuItems({ pinned: this._dismiss.pinned !== 'none', t: this.t, surface: this._quickMenuMode === 'full' ? 'full' : 'popup' });
     menu.setAttribute('aria-label', this.t('quickMenu'));
     replace(menu, items.map((item) => h('button', {
       type: 'button',
@@ -3064,9 +3078,13 @@ export class ShavinApp {
     if (wasOpen) this.setContextMenuOpen(false);
     if (!restoreFocus || !wasOpen) return;
     // The grid is re-rendered when a day is selected, so the previously focused
-    // cell may be gone; the selected cell is the stable focus target.
+    // cell may be gone — and a detached-then-replaced popup cell stays connected
+    // while another surface is shown. The selected day of the surface that owns
+    // the menu is therefore the target, and the remembered element is only the
+    // fallback for a surface without one (agenda, reports, ...).
     const previous = this._quickMenuReturnFocus;
-    const target = previous?.isConnected ? previous : document.querySelector('#popupGrid .day.selected');
+    const target = document.querySelector(this.quickMenuFocusSelector())
+      || (previous?.isConnected ? previous : null);
     target?.focus?.();
   }
 

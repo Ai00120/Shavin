@@ -4,7 +4,7 @@ import { COMMON_TIME_ZONES } from '../core/timezone.js';
 import { PRIORITIES, STATUSES, TASK_LINK_KINDS, TASK_NEXT_ACTION_MAX, TASK_ESTIMATE_MAX_MINUTES,
   TASK_WAITING_REASON_MAX,
   allowedTaskTransitions, normalizeEvent, normalizeTask, eventEditInitial, buildEventEditPayload,
-  isRecordDeleted } from '../core/model.js';
+  validateEvent, isRecordDeleted } from '../core/model.js';
 import { taskDueHistoryAfterChange, taskPostponeStats, wouldCreateTaskDependencyCycle } from '../core/task-graph.js';
 import { TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import { WEEKDAY_TOKENS } from '../core/recurrence.js';
@@ -154,15 +154,23 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
         return;
       }
       const scope = scopeRow ? scopeRow.querySelector('select').value : 'series';
+      const requestedDuration = durationEdited
+        ? Math.round((Number(durationInput.value) || 1) * 60)
+        : initial.durationMinutes;
+      // An event whose end is not after its start is refused here instead of
+      // being stored as a silent zero-minute value.
+      if (!allDayInput.checked && !(requestedDuration > 0)) {
+        durationInput.focus();
+        showToast(t('eventEndBeforeStart'), 'error');
+        return;
+      }
       const values = {
         title: titleInput.value,
         allDay: allDayInput.checked,
         startDate: dateInput.value,
         startTime: allDayInput.checked ? null : timeInput.value,
         tz: tzSelect.value,
-        durationMinutes: durationEdited
-          ? Math.round((Number(durationInput.value) || 1) * 60)
-          : initial.durationMinutes,
+        durationMinutes: requestedDuration,
         recurrence: freqSelect.value ? {
           freq: freqSelect.value,
           interval: Math.max(1, Number(intervalInput.value) || 1),
@@ -186,6 +194,10 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
         scope,
         values
       });
+      if (validateEvent(payload).errors.includes('event-end-before-start')) {
+        showToast(t('eventEndBeforeStart'), 'error');
+        return;
+      }
       modal.close();
       state.saveEvent(payload, { scope, original: event, occurrence, editingOccurrence });
     } catch (error) {

@@ -16,81 +16,124 @@ python3 scripts/make_manifest.py --final
 ```
 
 ## CI tiers
+- Three workflow files own CI: `.github/workflows/pr-validation.yml`,
+  `.github/workflows/nightly-validation.yml` and
+  `.github/workflows/release-windows.yml`. This section is a static reading of
+  those YAML files (line numbers are 1-based in the cited file); no workflow run
+  has been observed from this checkout, so it maps declarations and is never run
+  evidence.
 - PR (`.github/workflows/pr-validation.yml`) runs once per head commit
-  (`opened`, `synchronize`), one concurrency group per PR number with
-  `cancel-in-progress: true`. `ready_for_review`/`reopened` are not triggers on
-  purpose, because a second run for an unchanged commit makes the group cancel
-  one of the two and GitHub keeps the cancelled `build` check on that commit.
-  Re-run the current run of a commit, never a superseded one. Two jobs:
-  - `build` (`windows-latest`, 15 min) is the required status check and keeps
-    that name for branch protection: restore the solution once, build the app
-    `-c Release --no-restore`, `dotnet test` the Core test project
-    `--no-restore` (TRX into `artifacts/dotnet-tests`), `node --test
-    tests-js/*.test.js`, then `npm run check`.
+  (`types: [opened, synchronize]`, lines 3-12), one concurrency group per PR
+  number with `cancel-in-progress: true` (17-19), `permissions: contents: read`
+  (14-15). `ready_for_review`/`reopened` are not triggers on purpose, because a
+  second run for an unchanged commit makes the group cancel one of the two and
+  GitHub keeps the cancelled `build` check on that commit. Re-run the current
+  run of a commit, never a superseded one. Three jobs:
+  - `build` (`windows-latest`, 15 min, 22-27) is the required status check and
+    keeps that name for branch protection: restore the solution once (50),
+    build the app `-c Release --no-restore` (53), `dotnet test` the Core test
+    project `--no-restore` with the TRX in `artifacts/dotnet-tests` (56),
+    `node --test tests-js/*.test.js` (59), then `npm run check` (62).
     `check` is `scripts/check-syntax.mjs`, which discovers every `*.js`/`*.mjs`
     under `src/ShavinCalendar.App/Web/js`, `scripts/` and `tests-js/browser` and
     runs `node --check` on each, failing with the offending path, so a new
     module is covered without editing a list. It records the runner environment
-    in `artifacts/ci/windows-environment.txt`, writes a `Validation scope` step
-    summary that names every check it does **not** run, and uploads both paths as
-    `pr-windows-test-evidence` with `if: always()`. No step uses
-    `continue-on-error`, so a build or test failure fails the required check. This
-    job has no npm ci, no Chromium, no publish, no NSIS and no installer
+    in `artifacts/ci/windows-environment.txt` (65-83), writes a `Validation
+    scope` step summary that names every check it does **not** run (85-118,
+    including the conditional Umm al-Qura hijri test at 105-111), and uploads
+    `artifacts/dotnet-tests/**` plus `artifacts/ci/**` as
+    `pr-windows-test-evidence` with `if: always()` (120-129). No step uses
+    `continue-on-error`, so a build or test failure fails the required check.
+    This job has no npm ci, no Chromium, no publish, no NSIS and no installer
     execution.
-  - `browser` (`ubuntu-24.04`, 15 min; pinned because Playwright 1.56 does not
-    support the 26.04 image behind `ubuntu-latest`) runs `npm ci`,
-    `npx playwright install --with-deps chromium` and
-    `node scripts/run-browser-suites.mjs`, then uploads
-    `artifacts/browser-suites/summary.json` as `pr-browser-suite-summary` with
-    `if: always()`. It is a separate check context, so branch protection can
-    require it without touching `build`.
-- `push` to main runs nothing; nightly covers main.
-- Heavy tier (`.github/workflows/nightly-validation.yml`, cron `0 2 * * *` +
-  `workflow_dispatch` + `workflow_call`): one `full-validation` job on
-  `windows-latest` (60 min) re-runs the whole PR set (restore, build, .NET
-  tests, `npm ci`, Playwright Chromium, `node --test tests-js/*.test.js`,
-  `npm run check`) and then the browser suites through
-  `node scripts/run-browser-suites.mjs` (`npm run test:browser:all`). It also
-  installs NSIS with Chocolatey and fails if `makensis` is not on `PATH`, so the
-  existing `tests-js/installer-contract.test.js` performs its real compile on
-  Windows instead of skipping. That is a **compile** check: the Setup file is
-  never executed, upgraded, repaired or uninstalled by CI. The runner starts its
-  own static server on 127.0.0.1:8099, discovers every `tests-js/browser/*.mjs`,
-  keeps going after a failure, prints a pass/fail table and exits non-zero on
-  any failure. It writes `artifacts/browser-suites/summary.json`, uploaded by
-  the job as `browser-suite-summary` with `if: always()`, and uploads
-  `artifacts/dotnet-tests/**` plus `artifacts/ci/**` as
-  `full-validation-windows-evidence` with `if: always()`. A `Validation scope`
-  summary states that the Chromium suites are not WebView2 and that runtime,
-  installer execution and signing are NOT RUN.
+  - `browser-shards` (`ubuntu-24.04`, 15 min, 131-140) is a
+    `strategy.matrix.shard: [1, 2, 3, 4]` with `fail-fast: false`: each shard
+    runs `npm ci` (152-153), `npx playwright install --with-deps chromium`
+    (163-164) and `node scripts/run-browser-suites.mjs --shard-index N
+    --shard-count 4 --json artifacts/browser-suites/shard-N.json` (166-171),
+    then uploads that file as `pr-browser-suite-shard-N` with `if: always()`
+    (173-180). The image is pinned to `ubuntu-24.04` rather than
+    `ubuntu-latest` (135); the workflow comment there explains the sharding,
+    not the pin, so the pin's reason is not recorded in the checkout and a
+    Playwright/26.04 support gap is only a plausible cause, NOT a verified one
+    (`playwright` is `^1.56.1` in `package.json:78`).
+  - `browser` (`ubuntu-24.04`, 5 min, 182-189, `needs: [browser-shards]`,
+    `if: always()`) runs no test: it fails unless the matrix result is `success`
+    (191-206), which keeps the former single `browser` check context available
+    to branch protection.
+- `push` to main runs nothing: PR validation is `pull_request` only (3-12), the
+  nightly workflow is `schedule`/`workflow_dispatch`/`workflow_call` (3-7) and
+  the release workflow is `v*` tags or manual (3-11).
+- Heavy tier (`.github/workflows/nightly-validation.yml`, cron `0 2 * * *` on
+  line 5, plus `workflow_dispatch` and `workflow_call`, 6-7), four jobs:
+  - `full-validation` (`windows-latest`, 60 min, 13-16) re-runs the Windows PR
+    set: install NSIS with Chocolatey and fail when `makensis` is not on `PATH`
+    (33-46), so `tests-js/installer-contract.test.js` performs its real
+    **compile** on Windows instead of skipping — a compile check only, the Setup
+    file is never executed, upgraded, repaired or uninstalled there; restore
+    (56), build (59), .NET tests (62), `npm ci` (65), `node --test
+    tests-js/*.test.js` (68), `npm run check` (71), the runner record (74-95), a
+    `Validation scope` summary that states the Chromium suites are not WebView2
+    and that runtime, installer execution and signing are NOT RUN (97-129), and
+    the upload of `artifacts/dotnet-tests/**` plus `artifacts/ci/**` as
+    `full-validation-windows-evidence` with `if: always()` (131-139). It does
+    not run the browser suites.
+  - `installer-lifecycle` (`windows-latest`, 30 min, 142-149) publishes
+    win-x64 (175-180), builds the Setup (182-197), runs
+    `installer/tests/Invoke-InstallerSmoke.ps1` in a disposable directory
+    (199-207), prints the report and the evidence levels (209-243) and uploads
+    `artifacts/installer-lifecycle/**` as `installer-lifecycle-report`
+    (245-252). File-transaction evidence only: it never launches the app.
+  - `browser-shards` (255-264) and `browser` (306-311) are the same four-shard
+    Chromium matrix as PR, with the `nightly-browser-suite-shard-N` artifacts
+    (297-303) and the same aggregate gate (313-328).
+  - The process that executes a shard owns the static server on
+    `127.0.0.1:8099` (`scripts/run-browser-suites.mjs`, `HOST`/`PORT` at 23-25,
+    `listen` at 144), discovers every `tests-js/browser/*.mjs`, keeps going
+    after a failure, prints a pass/fail table and exits non-zero on any failure
+    (same file, 224-292).
 - Packaging tier (`.github/workflows/release-windows.yml`, tags `v*` or manual,
-  concurrency group per ref without cancel) has a `validate` job that calls the
-  heavy tier (`uses: ./.github/workflows/nightly-validation.yml`) and a
-  `package` job (`windows-latest`, 60 min, `needs: validate`) that restores the
-  win-x64 graph, publishes self-contained, installs NSIS with Chocolatey, builds
-  the installer, writes the portable ZIP and the manifest, runs
-  `node scripts/release-gate.mjs --strict`, writes a `Packaging scope` summary
-  (compiled, not executed; no certificate or signing secret) and uploads the
-  installer, portable ZIP, publish tree, `docs/evidence/`, `docs/screenshots/`,
-  `SHA256SUMS.txt` and `docs/RELEASE_MANIFEST.json`. The workflow holds only
-  `contents: read` and reads no `secrets`.
+  3-11, concurrency group per ref without cancel, 16-18, `contents: read`,
+  13-15). Two jobs:
+  - `validate` (21-24) calls the heavy tier with
+    `uses: ./.github/workflows/nightly-validation.yml`, so a release tag also
+    runs `installer-lifecycle` and the browser matrix.
+  - `package` (`windows-latest`, 60 min, needs `validate`, 26-30) is the only
+    job that can read a certificate: it runs in the protected `release-signing`
+    environment (38) and reads exactly the two secrets `AUTHENTICODE_PFX_BASE64`
+    and `AUTHENTICODE_PFX_PASSWORD` (40-41); with neither it writes an unsigned
+    record and the build stays a developer preview (89-100). It restores the
+    win-x64 graph (66-67), publishes self-contained (69-74), installs NSIS (76),
+    builds the installer (79-87), signs and verifies (89-100), builds the
+    portable ZIP (102) and the manifest (106), runs
+    `node scripts/release-gate.mjs --strict` (111), writes a `Packaging scope`
+    summary (120-159) and uploads the installer, portable ZIP, publish tree,
+    `artifacts/signing/signature-verification.json`, `docs/evidence/`,
+    `docs/screenshots/`, `SHA256SUMS.txt` and `docs/RELEASE_MANIFEST.json` as
+    `ShavinCalendar-<ref_name>-windows` (161-174). PR validation and the nightly
+    workflow read no secret at all.
 
-- Schema v4 (P8-02 / DAT-02, DAT-04, DAT-09, ADR-014) is the current document
-  contract: `SCHEMA_VERSION` is 4, `inbox`/`trades`/`focus` are explicit sections
-  and `meta.schemaMigrations` is the append-only ledger
-  (`{ key, from, to, at, backup, unknownTopLevelKeys, unknownRecordKeys }`).
-  `migrateV3ToV4` in `storage.js` is pure and a fixed point (a second run changes
-  no byte), `upgradeData` chains v2→v3→v4 one step at a time, an unknown
-  top-level key is carried through verbatim with its name reported (values are
-  never copied into the report), an unsupported RRULE part is re-emitted, and a
-  damaged record is quarantined in `meta.invalid*` with its raw form. The first
-  write after a migration goes out with `reason=migration` so the host creates
-  the verified `pre-migration` backup before replacing the file;
-  `hasPendingMigrationBackup`/`confirmMigrationBackup` drive that state and are
-  idempotent. A document newer than v4 stays read-only and gets no ledger entry.
-  Guarded by `tests-js/schema-migration.test.js`, `tests-js/fixtures/schema/`
-  and the Core `DataFileStore`/`DataShapeValidator` tests; docs live in
-  `docs/DATA_SCHEMA_FA.md`, `docs/MIGRATION_GUIDE_FA.md` and ADR-014.
+- The document schema (P8-02 / DAT-02, DAT-04, DAT-09, ADR-014) is at
+  `SCHEMA_VERSION` **5** in `js/core/storage.js`: v4 is the section contract
+  (`inbox`/`trades`/`focus` are explicit sections and `meta.schemaMigrations` is
+  the append-only ledger
+  `{ key, from, to, at, backup, unknownTopLevelKeys, unknownRecordKeys }`) and
+  v5 is ADR-016's annual-sharding bump (storage-growth bullet at the end of this
+  file), which migrated no record: v4→v5 is a version bump only and a fixed
+  point. `migrateV3ToV4`/`migrateV4ToV5` in `storage.js` are pure and a fixed
+  point (a second run changes no byte), `upgradeData` chains v2→v3→v4→v5 one
+  step at a time, an unknown top-level key is carried through verbatim with its
+  name reported (values are never copied into the report), an unsupported RRULE
+  part is re-emitted, and a damaged record is quarantined in `meta.invalid*`
+  with its raw form. The first write after a migration goes out with
+  `reason=migration` so the host creates the verified `pre-migration` backup
+  before replacing the file; `hasPendingMigrationBackup`/
+  `confirmMigrationBackup` drive that state and are idempotent. A document newer
+  than `SCHEMA_VERSION` stays read-only and gets no ledger entry.
+  Guarded by `tests-js/schema-migration.test.js`, `tests-js/fixtures/schema/`,
+  `tests-js/storage-sharding.test.js` and the Core `DataFileStore`/
+  `DataShapeValidator` tests; docs live in `docs/DATA_SCHEMA_FA.md`,
+  `docs/MIGRATION_GUIDE_FA.md`, `docs/STORAGE_GROWTH_FA.md` and ADR-014/ADR-016.
 
 ## Layout
 - `src/ShavinCalendar.App` — WPF host, WebView2 bridge, window modes.
@@ -447,8 +490,17 @@ python3 scripts/make_manifest.py --final
 - Event edits must only rewrite what the editor shows: build the payload with
   `buildEventEditPayload` from `model.js` so duration, every reminder, RRULE
   details (`byMonth`/`byMonthDay`/`wkst`/`unsupported` raw parts), `exdates`,
-  `rdates` and `overrides` come from the stored event. Guarded by
-  `tests-js/event-edit.test.js` and `tests-js/browser/edit-preservation.mjs`.
+  `rdates` and `overrides` come from the stored event. An event whose end is not
+  after its start is refused instead of stored as a silent zero-minute value:
+  `eventEndBeforeStart` (pure, in `model.js`) compares dates for an all-day
+  value and the wall time on the same date for a timed one, so an overnight
+  `23:00 → 01:00` is still valid, `validateEvent` reports
+  `event-end-before-start`, and the editor refuses the save with the localized
+  `eventEndBeforeStart` message before it closes. `normalizeEvent` still clamps
+  such a legacy record to `0` so an older file loads and is never blocked by
+  `upgradeData`; only the save path reports it. No schema change and no document
+  content in any log. Guarded by `tests-js/event-edit.test.js` and
+  `tests-js/browser/edit-preservation.mjs`.
 - Exit paths flush pending debounced saves: the host posts
   `prepareForShutdown`, the UI runs one idempotent `flushForShutdown` (note
   debounce replayed, document debounce cancelled, save only when dirty) and
@@ -458,7 +510,7 @@ python3 scripts/make_manifest.py --final
   `tests-js/browser/shutdown-flush.mjs`.
 - Storage capacity visibility and the emergency journal (SHV-03) are one
   storage-safety layer, not a new document shape: `MAX_CANONICAL_BYTES` stays
-  5 MB and `schemaVersion` stays 4 (no migration). `js/core/storage-health.js` is
+  5 MB and `schemaVersion` stays 5 (no migration). `js/core/storage-health.js` is
   pure and owns the 70/85/95 % thresholds, the `X MB / 5 MB (%)` reading, the
   save-failure episode reducer (`nextSaveFailure`, one announcement per episode),
   the emergency envelope (`format`/`version`/`schemaVersion`/`createdAt`/`data`)
@@ -550,7 +602,7 @@ python3 scripts/make_manifest.py --final
   `TRASH_RETENTION_DAYS` (30) and the kind label keys. The view is the
   `#trashSection` at the top of the History page (not a new tab, not a Settings
   page), and Settings shows the same count/bytes beside the storage meter with
-  the retention switch. `schemaVersion` stays 4 and no migration runs; the only
+  the retention switch. `schemaVersion` stays 5 and no migration runs; the only
   new key is the additive `preferences.trashRetentionEnabled` (default `true`,
   normalised per key). A restore drops only the deletion marker and keeps the
   stored id, the recurrence rule with `overrides`/`exdates`/`rdates`, task
@@ -586,15 +638,26 @@ python3 scripts/make_manifest.py --final
   newer than `SCHEMA_VERSION` opens read-only (`meta.readOnlyReason`) and is
   never written back. Guarded by `tests-js/preferences-recovery.test.js`,
   `tests-js/browser/preferences-recovery.mjs` and the Core tests.
-- The quick menu is the popup's context surface (`ui/quick-menu.js`): a
-  right-click on a mini-calendar day opens it, `Shift+F10`/the Menu key opens it
-  for the selected day, and it lists only destinations that exist (event/task
-  editor, search, settings, pin toggle, close). The menu is a `body` child with
-  a clamped fixed box because `.popup` clips its overflow, it keeps
-  `_contextMenuOpen` set while open, and `Escape`/`Tab` return focus to the
-  selected day. The popup chrome and the full surface keep the platform menu and
-  the direct "add event" shortcut. Guarded by `tests-js/quick-menu.test.js` and
-  `tests-js/browser/quick-menu.mjs`.
+- The quick menu is the context surface of both calendar surfaces
+  (`ui/quick-menu.js`): the popup and the full month grid share one `renderMonth`
+  handler, so a right-click on a day calls `state.openQuickMenu(event, iso)` in
+  either surface and only an unavailable menu (the dock, or a missing
+  `#quickMenu`) falls back to the direct "add event" shortcut. `Shift+F10`/the
+  Menu key opens the same menu for the selected day. `quickMenuItems` lists only
+  destinations that exist: the event and task editors, search and settings on
+  both surfaces, plus the popup pin toggle and close in the popup only
+  (`surface: 'full'` returns four entries). The menu is a `body` child with a
+  clamped fixed box (`z-index` 60, above the full surface chrome) because
+  `.popup` clips its overflow, it keeps `_contextMenuOpen` set while open, and
+  `Escape`/`Tab` return focus to the selected day of the surface that owns the
+  menu through `quickMenuFocusSelector()` (`.month-view .day.selected` in full,
+  `#popupGrid .day.selected` in the popup); the element that had focus when the
+  menu opened is only the fallback, because a replaced popup cell stays
+  connected while another surface is shown. A press outside closes it without
+  moving focus. The popup chrome keeps the platform menu, and the
+  full-surface double-click still opens the event editor directly. Guarded by
+  `tests-js/quick-menu.test.js` and `tests-js/browser/quick-menu.mjs`; real
+  WPF/WebView2 pointer behaviour is NOT RUN.
 - The wheel pages the mini-calendar one month per gesture (40 px threshold,
   150 ms cooldown in `createWheelMonthStepper`) and only when the event target is
   inside `#popupGrid`; text fields, `[data-wheel-scroll]` areas and `Ctrl`+wheel
@@ -1164,7 +1227,7 @@ python3 scripts/make_manifest.py --final
   `tests-js/ics.test.js`, `tests-js/ics-roundtrip.test.js`,
   `tests-js/fixtures/ics/` and `tests-js/browser/ics-import.mjs`; docs live in
   `docs/ICALENDAR_COMPATIBILITY_FA.md`. No schema change (`schemaVersion` stays
-  4, ADR-014).
+  5, ADR-014/ADR-016).
 - Scheduled backups, verified retention, backup health and restore safety
   (P8-03) live in Core. `BackupService` writes
   `%LOCALAPPDATA%\ShavinCalendar\Backups\<name>.bak` from a staged `.partial`
@@ -1192,7 +1255,7 @@ python3 scripts/make_manifest.py --final
   temporary fixture (never user data). The settings surface shows the health
   snapshot (`js/core/backup-health.js` is pure, bridge action `backupHealth`,
   host push `backupHealthChanged`) through `textContent`. No schema change
-  (`schemaVersion` stays 4). Guarded by `tests-js/backup-health.test.js`,
+  (`schemaVersion` stays 5). Guarded by `tests-js/backup-health.test.js`,
   `tests-js/browser/backup-health.mjs`, the Core `BackupServiceTests`,
   `BackupSchedulerTests`, `BackupRetentionTests` and `BackupHealthTests`; docs
   live in `docs/DATA_AND_BACKUP_FA.md`. Windows runtime validation (startup
@@ -1200,7 +1263,7 @@ python3 scripts/make_manifest.py --final
 - Optional encrypted backups (P8-05 / SEC-04, ADR-015) are additive and **off by
   default**: `BackupEncryptionService` only reads a verified plaintext backup and
   writes a separate `Backups/<name>.bak.enc` container plus its sidecar, so the
-  live document, `schemaVersion` (4), the plaintext backup set and retention are
+  live document, `schemaVersion` (5), the plaintext backup set and retention are
   untouched. `EncryptedBackupContainer` is the pure v1 format: 64-byte header
   (magic/version/KDF id/cipher id/iterations/salt/nonce/key check/plaintext
   length) used as GCM AAD, PBKDF2-HMAC-SHA256 at 600 000 iterations with a fresh
@@ -1355,11 +1418,19 @@ python3 scripts/make_manifest.py --final
   priority filters → note → companion clocks → trading sessions, with 70px
   minimum list heights and a bottom fade (`.day-panel-fade`, cleared at
   `at-end`) that only appears while more content remains. At 1366×768 the task
-  filters and the note are inside the panel without scrolling. Guarded by
-  `tests-js/browser/layout-polish.mjs`, `tests-js/responsive-layout.test.js` and
-  `tests-js/browser/ui-polish.mjs`; screenshots live in
-  `docs/screenshots/ui-polish/`; docs live in `docs/RESPONSIVE_LAYOUT_FA.md`.
-  Real WPF/WebView2 window states and system DPI are still NOT RUN.
+  filters and the note are inside the panel without scrolling. The note header
+  (`.note-head`) is one stable one-line header (measured 19.2px, asserted at
+  ≤22px) at the 257px panel width: the label
+  and the save state keep their words (`white-space: nowrap`), and the byte
+  meter — which already carries the full `X MB / 5 MB (%)` reading plus its
+  85/95 % advice in `title` and `aria-label` — takes the remaining width and
+  truncates, so the three items never land on two misaligned rows. Guarded by
+  `tests-js/browser/layout-polish.mjs` (which measures the header height in
+  every full-surface state, including the 1100px month panel) and
+  `tests-js/browser/ui-polish.mjs` (the panel body order); screenshots live in
+  `docs/screenshots/ui-polish/`; docs live in
+  `docs/RESPONSIVE_LAYOUT_FA.md`. Real WPF/WebView2 window states and system
+  DPI are still NOT RUN.
 
 - Header and toolbar icons are one inline SVG set, not font glyphs or colour
   emoji: `index.html` declares every `#icon-<name>` symbol once in a 24×24
@@ -1651,9 +1722,16 @@ python3 scripts/make_manifest.py --final
   box; unchecked stays translucent and quiet. Hover, `:focus-visible`, disabled
   and `:indeterminate` states exist, `.form-row` excludes checkbox/radio from
   its text-field padding, and the label-less row toggles are wrapped in a
-  `.check-hit` label for a comfortable target. Guarded by
-  `tests-js/checkbox-visibility.test.js` and
-  `tests-js/browser/checkbox-visibility.mjs`; before/after reference images
+  `.check-hit` label for a comfortable target. A checkbox setting row is a card
+  that hugs its own content (`.settings-grid > .form-row > .check-row`,
+  `.settings-section > .form-row > .check-row` and the
+  `#holidayCategoryToggles` chips use `inline-size: fit-content` with a
+  `max-inline-size: 100%` bound), so a short label never paints a full-width
+  empty clickable strip across the settings dialog; the 20px box and every id
+  and handler stay unchanged. Guarded by
+  `tests-js/checkbox-visibility.test.js`,
+  `tests-js/browser/checkbox-visibility.mjs` and the checkbox-card width check
+  in `tests-js/browser/ui-polish.mjs`; before/after reference images
   live in `docs/screenshots/ui-polish/checkbox-*.png`.
 - Interaction states are shared tokens, not per-surface patches (UI-07):
   `--surface-hover`/`--surface-pressed` carry the perceivable hover and press
@@ -1809,3 +1887,13 @@ python3 scripts/make_manifest.py --final
   the Core `ShardLayoutTests`/`ShardedDocumentStoreTests`/`ShardedBackupTests`.
   Real Windows/WPF/WebView2 sharding, disk-full and interrupted-migration
   evidence is still NOT RUN.
+- Two P3 audit follow-ups are **documents only** and change no code, so neither
+  is a behaviour contract yet: `docs/SCREENSHOT_STORAGE_PLAN_FA.md` compares Git
+  LFS, an artifact-only image set and a reduced reference set for the ~60 MB
+  `docs/screenshots` tree, and names the one test that would have to move with
+  the images (`tests-js/visual-redesign.test.js` reads the exact 84 theme frames
+  and their `README.md` index); `docs/VIEW_NAVIGATION_PROPOSAL_FA.md` proposes
+  grouping the 13 view tabs into calendar/work/analysis and lists the shortcut,
+  deep-link (`data-view` stays untouched) and browser-suite consequences. Both
+  stay proposals until an owner approves them; no image was deleted and no tab,
+  shortcut or `data-view` id changed.

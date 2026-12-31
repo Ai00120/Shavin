@@ -179,6 +179,8 @@ try {
         filters: box(document.getElementById('taskFilters')),
         note: box(document.querySelector('.note-editor')),
         noteField: box(document.getElementById('fullNote')),
+        noteHead: box(document.querySelector('.note-head')),
+        noteHeadWidth: document.getElementById('dayPanel').getBoundingClientRect().width,
         events: box(document.getElementById('eventList')),
         tasks: box(document.getElementById('taskList')),
         companion: box(document.getElementById('companionClocks')),
@@ -198,6 +200,10 @@ try {
     assert.ok((panel.order.note & 4) !== 0, `${state.label}: the note comes before the companion clocks`);
     assert.ok(panel.events.height >= 60, `${state.label}: the event list keeps a usable height (${panel.events.height})`);
     assert.ok(panel.tasks.height >= 60, `${state.label}: the task list keeps a usable height (${panel.tasks.height})`);
+    // The note header is one stable line (label, save state, byte meter) even in
+    // the narrowest month panel, so nothing lands on a second, misaligned row.
+    assert.ok(panel.noteHead.height <= 22,
+      `${state.label}: the note header stays one ${panel.noteHeadWidth}px row (${panel.noteHead.height})`);
 
     if (state.aboveFold) {
       assert.ok(panel.filters.top >= panel.body.top - 1 && panel.filters.bottom <= panel.body.bottom + 1,

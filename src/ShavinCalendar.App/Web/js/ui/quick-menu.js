@@ -12,18 +12,23 @@ export const WHEEL_LINE_HEIGHT_PX = 16;
 export const WHEEL_PAGE_HEIGHT_PX = 100;
 
 // Only destinations that already exist in this build are listed: the event and
-// task editors, search, settings, the pin toggle and closing the popup. A menu
-// entry without a target would be a silent failure, so none is invented here.
-export function quickMenuItems({ pinned = false, t = null } = {}) {
+// task editors, search, settings, and — in the popup only — the pin toggle and
+// closing it. A menu entry without a target would be a silent failure, so none
+// is invented here. The full surface has no popup pin or close, so it offers
+// the four destinations it really owns.
+export function quickMenuItems({ pinned = false, t = null, surface = 'popup' } = {}) {
   const label = (key, fallback) => (typeof t === 'function' ? t(key) : fallback);
-  return [
+  const items = [
     { id: 'add-event', label: label('addEvent', 'Add event'), icon: 'plus' },
     { id: 'add-task', label: label('addTask', 'Add task'), icon: 'check' },
     { id: 'search', label: label('search', 'Search'), icon: 'search' },
-    { id: 'settings', label: label('settings', 'Settings'), icon: 'settings' },
-    { id: 'pin', label: pinned ? label('unpin', 'Unpin popup') : label('pin', 'Pin popup'), icon: 'pin', separatorBefore: true },
-    { id: 'close', label: label('close', 'Close'), icon: 'close' }
+    { id: 'settings', label: label('settings', 'Settings'), icon: 'settings' }
   ];
+  if (surface === 'popup') {
+    items.push({ id: 'pin', label: pinned ? label('unpin', 'Unpin popup') : label('pin', 'Pin popup'), icon: 'pin', separatorBefore: true });
+    items.push({ id: 'close', label: label('close', 'Close'), icon: 'close' });
+  }
+  return items;
 }
 
 // Vertical menu navigation. A menu is a single column in both writing
