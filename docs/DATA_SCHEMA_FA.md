@@ -1,5 +1,11 @@
 # طرح داده نسخه ۴ — Shavin Calendar 4.0
 
+> **به‌روزرسانی (ADR-016):** `SCHEMA_VERSION` فعلی **۵** است. نسخهٔ ۴ همان طرح
+> بخش‌های این سند است؛ نسخهٔ ۵ فقط برای شارد‌بندی سالانهٔ `events`/`trades`
+> اضافه شد و هیچ رکوردی را مهاجرت نداد (migrateV4ToV5 یک گام نسخه‌ای و
+> fixed point است). جزئیات در `docs/STORAGE_GROWTH_FA.md` و ADR-016؛
+> نمونه‌های `"schemaVersion": 4` در این سند نمونه‌های تاریخی‌اند.
+
 سند داده یک فایل JSON UTF-8 با سقف ۵ مگابایت (بایت UTF-8 شکل canonical) است. مسیر اصلی:
 
 `%LOCALAPPDATA%\ShavinCalendar\ShavinCalendar.data.json`

@@ -97,8 +97,8 @@ export function renderMonth(state) {
       ondblclick: () => state.addEvent(cell.iso),
       oncontextmenu: (event) => {
         event.preventDefault();
-        // The popup owns a quick menu (DCK-06); the full surface keeps its
-        // direct "add event" shortcut.
+        // One quick menu for both surfaces (DCK-06); the direct "add event"
+        // shortcut stays only as the fallback when the menu is unavailable.
         if (state.openQuickMenu?.(event, cell.iso)) return;
         state.select(cell.iso);
         state.addEvent(cell.iso);

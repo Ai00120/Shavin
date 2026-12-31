@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normalizeEvent, eventEditInitial, buildEventEditPayload, mergeReminderEdit
+  normalizeEvent, validateEvent, eventEditInitial, buildEventEditPayload, mergeReminderEdit
 } from '../src/ShavinCalendar.App/Web/js/core/model.js';
 import { buildRRule, expandOccurrences } from '../src/ShavinCalendar.App/Web/js/core/recurrence.js';
 import { upgradeData, createDefaultData, serializeData } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
@@ -271,4 +271,52 @@ test('editing a duration on purpose is still applied', () => {
   });
   assert.equal(edited.durationMinutes, 90);
   assert.equal(edited.end.time, '10:30');
+});
+
+test('an event whose end is not after its start is refused, not flattened', () => {
+  const good = normalizeEvent({
+    title: 'جلسه',
+    start: { date: '2026-03-10', time: '09:00', tz: 'Asia/Tehran' },
+    durationMinutes: 60
+  });
+  assert.equal(validateEvent(good).ok, true);
+
+  const reversed = { ...good, end: { date: '2026-03-10', time: '09:00', tz: null } };
+  const result = validateEvent(reversed);
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.includes('event-end-before-start'), result.errors.join(','));
+
+  // An overnight event is not a mistake: the end date is the next day.
+  const overnight = { ...good, start: { ...good.start, time: '23:00' }, end: { date: '2026-03-11', time: '01:00', tz: null } };
+  assert.equal(validateEvent(overnight).ok, true);
+
+  // An end on an earlier date is reversed too, even when its hour is later.
+  const earlierDate = { ...good, end: { date: '2026-03-09', time: '11:00', tz: null } };
+  assert.ok(validateEvent(earlierDate).errors.includes('event-end-before-start'),
+    'a timed event that ends on an earlier date is refused');
+
+  // An all-day value compares dates only, and a one-day value ends on its start date.
+  const allDay = normalizeEvent({ title: 'سفر', allDay: true, start: { date: '2026-03-10', tz: 'Asia/Tehran' }, durationMinutes: 1440 });
+  assert.equal(validateEvent(allDay).ok, true);
+  const reversedAllDay = { ...allDay, end: { date: '2026-03-09', time: null, tz: null } };
+  assert.ok(validateEvent(reversedAllDay).errors.includes('event-end-before-start'));
+});
+
+test('an imported event with no duration still loads as a zero-minute record', () => {
+  // Backwards compatibility: the legacy shape carries start and end only, and
+  // an end at or before the start is clamped to 0 instead of throwing.
+  const imported = normalizeEvent({
+    id: 'evt_legacy_end_before_start',
+    title: 'قدیمی',
+    start: { date: '2026-03-10', time: '10:00', tz: 'Asia/Tehran' },
+    end: { date: '2026-03-10', time: '09:00', tz: null }
+  });
+  assert.equal(imported.durationMinutes, 0);
+  assert.equal(imported.end.time, '10:00');
+
+  const data = createDefaultData();
+  data.events.push(imported);
+  const upgraded = upgradeData(JSON.parse(serializeData(data)));
+  assert.equal(upgraded.events.some((event) => event.id === imported.id), true);
+  assert.equal(validateEvent(upgraded.events.find((event) => event.id === imported.id)).errors.includes('event-end-before-start'), true);
 });

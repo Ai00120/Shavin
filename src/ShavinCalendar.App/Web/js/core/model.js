@@ -155,6 +155,22 @@ export function normalizeReminders(reminders) {
   return reminderOffsets(reminders);
 }
 
+// All-day values compare dates only. A timed value is compared on its own day,
+// so an overnight event (23:00 → 01:00 on the next date) is not a mistake.
+export function eventEndBeforeStart(event) {
+  const startDate = event?.start?.date;
+  const endDate = event?.end?.date;
+  if (!isValidISO(startDate) || !isValidISO(endDate)) return false;
+  const dateOrder = compareISO(endDate, startDate);
+  if (event?.allDay) return dateOrder < 0;
+  if (!isTime(event?.start?.time) || !isTime(event?.end?.time)) return false;
+  // A timed value that ends on an earlier date is just as reversed as one that
+  // ends at an earlier hour on the same day; only a later date is an overnight
+  // event and therefore valid.
+  if (dateOrder !== 0) return dateOrder < 0;
+  return event.end.time <= event.start.time;
+}
+
 export function validateEvent(event) {
   const errors = [];
   if (!event || typeof event !== 'object') return { ok: false, errors: ['event'] };
@@ -163,6 +179,10 @@ export function validateEvent(event) {
   if (!event.allDay && !isTime(event.start?.time)) errors.push('start.time');
   if (!isValidTimeZone(event.start?.tz || 'UTC')) errors.push('start.tz');
   if (!Number.isFinite(event.durationMinutes) || event.durationMinutes < 0) errors.push('durationMinutes');
+  // A value whose end is not after its start used to be flattened to a
+  // zero-minute event without a word. `normalizeEvent` still clamps such a
+  // record so an older file keeps loading, but a save path must report it.
+  if (eventEndBeforeStart(event)) errors.push('event-end-before-start');
   if (event.recurrence && !event.recurrence.freq) errors.push('recurrence');
   if (event.deletedAt != null && !isRecordDeleted(event)) errors.push('deletedAt');
   return { ok: errors.length === 0, errors };

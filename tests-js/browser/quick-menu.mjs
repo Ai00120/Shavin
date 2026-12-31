@@ -300,7 +300,7 @@ const dockMenu = await page.evaluate(() => {
 });
 assert.deepEqual(dockMenu, { prevented: false, hidden: true }, 'the dock keeps its platform context menu');
 
-// The full surface keeps its direct right-click shortcut (no quick menu there).
+// The full surface opens the same quick menu, not the direct "add event".
 await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForTimeout(250);
 const fullContext = await page.evaluate(() => {
@@ -310,10 +310,56 @@ const fullContext = await page.evaluate(() => {
   return {
     prevented: event.defaultPrevented,
     hidden: document.getElementById('quickMenu').classList.contains('hidden'),
-    modal: Boolean(document.querySelector('#modalRoot .modal-card'))
+    modal: Boolean(document.querySelector('#modalRoot .modal-card')),
+    items: [...document.querySelectorAll('#quickMenu .quick-menu-item')].map((el) => el.dataset.action)
   };
 });
-assert.deepEqual(fullContext, { prevented: true, hidden: true, modal: true }, 'the full surface still opens the event editor on right-click');
+assert.deepEqual(fullContext, {
+  prevented: true,
+  hidden: false,
+  modal: false,
+  items: ['add-event', 'add-task', 'search', 'settings']
+}, 'a right-click in the full surface opens the quick menu with its own destinations');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(180);
+const fullAfterEscape = await page.evaluate(() => ({
+  hidden: document.getElementById('quickMenu').classList.contains('hidden'),
+  focusOnSelectedDay: Boolean(document.activeElement?.classList?.contains('day')
+    && document.activeElement.classList.contains('selected')
+    && document.activeElement.closest('.month-view'))
+}));
+assert.deepEqual(fullAfterEscape, { hidden: true, focusOnSelectedDay: true },
+  'Escape closes the full-surface menu and returns focus to the selected day');
+
+// An outside press closes it as well, and the menu's own entry still works.
+await page.evaluate(() => {
+  const day = document.querySelector('#calendarStage .day');
+  day.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 320, clientY: 320 }));
+});
+await page.waitForTimeout(150);
+assert.equal((await menuState()).hidden, false, 'the full-surface menu reopens');
+await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+await page.waitForTimeout(150);
+assert.equal((await menuState()).hidden, true, 'a press outside the menu closes it');
+await page.evaluate(() => {
+  const day = document.querySelector('#calendarStage .day');
+  day.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 320, clientY: 320 }));
+});
+await page.waitForTimeout(150);
+await menuItem('add-task').click();
+await page.waitForTimeout(220);
+assert.equal(await modalTitle(), 'افزودن وظیفه', 'a full-surface menu entry reaches its editor');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(180);
+assert.equal(await mode(), 'full', 'the full surface stays open after its editor closes');
+
+// The full surface keeps the double-click shortcut for a fast add.
+const doubleClick = await page.evaluate(() => {
+  const day = document.querySelector('#calendarStage .day');
+  day.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+  return Boolean(document.querySelector('#modalRoot .modal-card'));
+});
+assert.equal(doubleClick, true, 'a double-click still opens the event editor directly');
 await page.keyboard.press('Escape');
 await page.waitForTimeout(150);
 

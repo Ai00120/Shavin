@@ -385,6 +385,32 @@ try {
     await page.locator('#appearanceSection').scrollIntoViewIfNeeded();
     await page.waitForTimeout(200);
     await page.screenshot({ path: path.join(OUT, 'ui-polish-light-settings.png') });
+
+    // A checkbox setting card is as wide as its own content, so a short label
+    // never paints a full-width empty clickable strip across the dialog — and
+    // the row that carries it must hug that card instead of stretching to the
+    // full dialog width (the audit's 714px row over a 31px label).
+    const checkCards = await page.evaluate(() => [...document.querySelectorAll('.modal-card .check-row')].map((card) => {
+      const style = getComputedStyle(card);
+      const parts = [...card.children].map((child) => child.getBoundingClientRect());
+      const row = card.closest('.form-row');
+      const rowParts = row ? [...row.children].map((child) => child.getBoundingClientRect()) : [];
+      return {
+        card: card.getBoundingClientRect().width,
+        content: Math.max(...parts.map((box) => box.right)) - Math.min(...parts.map((box) => box.left)),
+        padding: parseFloat(style.paddingLeft) + parseFloat(style.paddingRight),
+        rowBlank: row && rowParts.length
+          ? row.getBoundingClientRect().width - (Math.max(...rowParts.map((box) => box.right)) - Math.min(...rowParts.map((box) => box.left)))
+          : 0,
+        label: (card.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 28)
+      };
+    }));
+    assert.ok(checkCards.length >= 10, `settings renders ${checkCards.length} checkbox cards to measure`);
+    for (const card of checkCards) {
+      const empty = card.card - card.content - card.padding;
+      assert.ok(empty <= 40, `a checkbox card leaves at most 40px unfilled (${empty.toFixed(1)}px of ${card.card}px)`);
+      assert.ok(card.rowBlank <= 40, `the row of "${card.label}" leaves at most 40px unfilled (${card.rowBlank.toFixed(1)}px)`);
+    }
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('#modalRoot .modal-card'));
 

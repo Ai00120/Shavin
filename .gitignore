@@ -28,3 +28,7 @@ ShavinCalendar.log
 # OS noise
 Thumbs.db
 .DS_Store
+
+# Python bytecode caches
+__pycache__/
+*.pyc

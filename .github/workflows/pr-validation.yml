@@ -102,6 +102,14 @@ jobs:
           - NSIS installer compile (nightly/release only), execution, upgrade, repair, rollback, uninstall
           - Authenticode signature and SmartScreen
 
+          Conditional — reported as NOT RUN when the condition is not met:
+          - the Umm al-Qura hijri test (`tests-js/hijri.test.js`, "Umm al-Qura provider
+            matches published Ramadan and Eid dates") is guarded by `UMALQURA_AVAILABLE`
+            (`src/ShavinCalendar.App/Web/js/core/hijri.js`). It runs only when the runner's
+            ICU exposes `islamic-umalqura`; otherwise `node --test` reports it as skipped,
+            so a green run is not proof that it executed. It is never asserted from a
+            non-WebView2 engine: real Hijri rendering inside WebView2 stays NOT RUN.
+
           A green `build` check means the code compiles and the automated tests pass on a
           Windows runner. It is not a manual Windows validation and does not satisfy the
           windows-runtime, windows-installer, windows-accessibility, windows-backup-restore
@@ -123,7 +131,7 @@ jobs:
   browser-shards:
     name: browser-shard-${{ matrix.shard }}
     # Each shard runs on its own VM: this avoids browser-process contention and
-    # shared-port collisions while cutting the 62-suite wall time substantially.
+    # shared-port collisions while cutting the browser-suite wall time substantially.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:

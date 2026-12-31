@@ -129,18 +129,27 @@ test('the stepper keeps its documented defaults', () => {
   assert.ok(WHEEL_MONTH_COOLDOWN_MS >= 80 && WHEEL_MONTH_COOLDOWN_MS <= 400);
 });
 
-test('the popup owns the menu and the wheel, the full surface keeps its shortcut', () => {
+test('both calendar surfaces own the same menu, the dock keeps the shortcut', () => {
   assert.match(indexHtml, /<div id="quickMenu" class="quick-menu hidden" role="menu"/);
   assert.match(indexHtml, /id="popupEvents" data-wheel-scroll/);
   assert.match(styleCss, /\.quick-menu\{position:fixed/);
   assert.match(appJs, /openQuickMenu\(event, iso = this\.selectedISO\)/);
-  assert.match(appJs, /if \(\(document\.body\.dataset\.mode \|\| 'dock'\) !== 'popup'\) return false;/);
+  assert.match(appJs, /if \(mode !== 'popup' && mode !== 'full'\) return false;/, 'the dock still has no menu');
   assert.match(appJs, /popupView\.addEventListener\('wheel', \(event\) => this\.onPopupWheel\(event\), \{ passive: false \}\)/);
   assert.match(appJs, /inCalendar: Boolean\(target\?\.closest\?\.\('#popupGrid'\)\)/);
   assert.match(appJs, /scrollable: Boolean\(target\?\.closest\?\.\('\[data-wheel-scroll\]'\)\)/);
   assert.match(appJs, /event\.key === 'ContextMenu' \|\| \(event\.shiftKey && event\.key === 'F10'\)/);
   assert.match(viewsJs, /if \(state\.openQuickMenu\?\.\(event, cell\.iso\)\) return;/);
-  assert.match(viewsJs, /state\.select\(cell\.iso\);\s*state\.addEvent\(cell\.iso\);/, 'the full surface keeps its direct shortcut');
+  assert.match(viewsJs, /state\.select\(cell\.iso\);\s*state\.addEvent\(cell\.iso\);/, 'the direct add is only the fallback');
+});
+
+test('the full surface offers only the destinations it owns', () => {
+  const full = quickMenuItems({ surface: 'full' });
+  assert.deepEqual(full.map((item) => item.id), ['add-event', 'add-task', 'search', 'settings']);
+  assert.equal(full.filter((item) => item.separatorBefore).length, 0, 'no pin group without a pin');
+  // The popup keeps its pin and close, so the default surface is unchanged.
+  assert.equal(quickMenuItems().length, 6);
+  assert.equal(quickMenuItems({ surface: 'popup' }).length, 6);
 });
 
 test('the wheel pages a month, never a week or a year', () => {

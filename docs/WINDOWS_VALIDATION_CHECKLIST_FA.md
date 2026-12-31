@@ -65,14 +65,23 @@
 | Workflow / job | Runner | اجرا می‌کند | اجرا نمی‌کند |
 |---|---|---|---|
 | `PR` / `build` | `windows-latest` | restore، build اپ (compile)، تست .NET Core، تست واحد JS، syntax check، ثبت محیط runner | WPF/WebView2، DPI، Tray، نوتیفیکیشن، کامپایل/اجرای نصب‌کننده، امضا |
-| `pr-validation` / `browser` | `ubuntu-24.04` | Playwright Chromium و همهٔ سوئیت‌های `tests-js/browser/*.mjs` | هر چیز ویندوزی |
-| `nightly-validation` / `full-validation` | `windows-latest` | همه‌ی موارد PR + `npm ci` + Chromium + کامپایل NSIS با `makensis` + آپلود شاهد تست | اجرای Setup/Uninstall، WPF/WebView2، DPI، امضا |
+| `pr-validation` / `browser-shards` + `browser` | `ubuntu-24.04` | چهار shard مستقل Playwright Chromium روی همهٔ `tests-js/browser/*.mjs` (هر shard یک‌چهارم) و job تجمیعی `browser` که فقط سبز بودن هر چهار shard را می‌سنجد | هر چیز ویندوزی |
+| `nightly-validation` / `full-validation` | `windows-latest` | همه‌ی موارد PR + `npm ci` + کامپایل NSIS با `makensis` + آپلود شاهد تست | اجرای Setup/Uninstall، WPF/WebView2، DPI، امضا، سوئیت‌های مرورگر (در `browser-shards` جدا اجرا می‌شوند) |
 | `nightly-validation` / `installer-lifecycle` | `windows-latest` | publish واقعی، ساخت Setup، اجرای چرخهٔ نصب/ارتقا/repair/rollback/uninstall در پوشهٔ یک‌بارمصرف، گزارش `report.json` و جدول سطوح شاهد | اجرای برنامه (WPF/WebView2)، UI تعاملی، DPI/چندمانیتور، امضا، ماتریس دستی Windows 10/11 |
 | `release-windows` / `validate` | `windows-latest` | همان nightly (شامل job `installer-lifecycle`) | همان محدودیت‌های nightly |
 | `release-windows` / `package` | `windows-latest` | publish self-contained، کامپایل NSIS، Portable ZIP، manifest، `release-gate --strict` | اجرای نصب‌کننده، اجرای اپ، امضا |
 
 اجرای Chromium روی runner ویندوزی همچنان Chromium است و رفتار WebView2 را تأیید
 نمی‌کند؛ این دو در جدول بالا جدا نگه داشته شده‌اند.
+
+آزمون Umm al-Qura و دادهٔ ICU: تست «Umm al-Qura provider matches published Ramadan
+and Eid dates» در `tests-js/hijri.test.js` با `UMALQURA_AVAILABLE` محافظت شده است
+(`src/ShavinCalendar.App/Web/js/core/hijri.js`) و فقط وقتی اجرا می‌شود که ICU همان
+runtime تقویم `islamic-umalqura` را داشته باشد؛ در غیر این صورت `node --test` آن را
+`skipped` گزارش می‌کند. بنابراین سبز بودن job `build` در PR اثبات اجرای این آزمون
+نیست و این آزمون در چنین runner‌هایی **NOT RUN** است؛ همین جمله در خلاصهٔ
+«Validation scope» همان job نوشته شده است. حتی وقتی این آزمون اجرا شود، شاهد
+رندر هجری در WebView2 نیست و ردیف‌های ویندوزی همچنان `NOT RUN` می‌مانند.
 
 job `installer-lifecycle` اولین لایه‌ای است که NSIS را **اجرا** می‌کند، اما فقط در
 یک پوشهٔ موقت روی runner: نصب، ارتقا، `Uninstall.exe /repair`، `Setup.exe /repair`،
