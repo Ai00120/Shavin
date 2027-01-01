@@ -1999,3 +1999,29 @@ python3 scripts/make_manifest.py --final
   deep-link (`data-view` stays untouched) and browser-suite consequences. Both
   stay proposals until an owner approves them; no image was deleted and no tab,
   shortcut or `data-view` id changed.
+- Updates are manual and offline (ADR-017): the app performs no network request
+  at runtime, so the only update path is Settings → About, where one button asks
+  the host to open the release page in the default browser. The address is the
+  compiled `ReleaseInfo.ReleasesUrl`/`ReleasesHost` in
+  `src/ShavinCalendar.Core/ReleaseInfo.cs`, mirrored by `RELEASES_URL`/
+  `VERIFY_COMMAND_HINT` in `js/core/updates.js` and compared by
+  `tests-js/updates.test.js`; the bridge allow-list gains only
+  `openReleasesPage` and `appInfo`, and `MainWindow` re-checks
+  `ReleaseInfo.IsCanonicalReleasesUrl` before
+  `Process.Start(new ProcessStartInfo(ReleaseInfo.ReleasesUrl) { UseShellExecute = true })`
+  (code-only log, `open-failed` on failure, no WebView2 navigation). The About
+  panel shows the installed version (`version.generated.js`), build date and
+  architecture (`appInfo`, read from the executable itself) and the data path,
+  plus the explicit "this app does not connect to the internet" sentence and the
+  `certutil -hashfile <file> SHA256` guidance; the browser build has no button
+  and shows the address as selectable text. No new preference key, no schema
+  change, no release-gate gate, and no startup/timer/retry check — an automatic
+  background check is an ADR change, not a setting.
+  `tests-js/privacy-audit.test.js` keeps `connect-src 'self'`/`worker-src
+  'none'`, the single local holiday `fetch`, and the documented absolute-URL
+  allow-list (SVG xmlns, link placeholder, `sourceUrl` check, signing timestamp
+  mirror, release page). Docs live in `docs/UPDATES_FA.md` and ADR-017 of
+  `docs/ARCHITECTURE_FA.md`, and the measured no-foreign-request capture
+  (81 requests, all on the app origin) is
+  `docs/evidence/adr-017-network-free.md`; the default browser, a manual install
+  and a real SHA-256 check are NOT RUN on Windows.

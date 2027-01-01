@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -1855,6 +1858,12 @@ public partial class MainWindow : Window
                 case "dataPath":
                     await RespondAsync(requestId, new { ok = true, path = AppPaths.DataPath });
                     break;
+                case "openReleasesPage":
+                    await HandleOpenReleasesPageAsync(requestId);
+                    break;
+                case "appInfo":
+                    await RespondAsync(requestId, BuildAppInfoPayload());
+                    break;
                 default:
                     await RespondAsync(requestId, new { ok = false, error = "unsupported-action" });
                     break;
@@ -2509,6 +2518,69 @@ public partial class MainWindow : Window
             AppLog.Exception("ListBackups", error);
             await RespondAsync(requestId, new { ok = false, backups = Array.Empty<object>(), error = "list-failed" });
         }
+    }
+
+    /// <summary>
+    /// Opens the fixed release page in the default browser (ADR-017).  The
+    /// address is the compiled <see cref="ReleaseInfo.ReleasesUrl"/> constant and
+    /// it is re-checked here, so no caller can hand the shell a different
+    /// address; the log carries a code, never the URL.
+    /// </summary>
+    private async Task HandleOpenReleasesPageAsync(string? requestId)
+    {
+        if (!ReleaseInfo.IsCanonicalReleasesUrl(ReleaseInfo.ReleasesUrl))
+        {
+            AppLog.Warning("Release page refused. Reason=not-canonical");
+            await RespondAsync(requestId, new { ok = false, error = "open-failed" });
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(ReleaseInfo.ReleasesUrl) { UseShellExecute = true });
+            AppLog.Info("Release page opened.");
+            await RespondAsync(requestId, new { ok = true });
+        }
+        catch (Exception error)
+        {
+            AppLog.Warning($"Release page failed. Code={error.GetType().Name}");
+            await RespondAsync(requestId, new { ok = false, error = "open-failed" });
+        }
+    }
+
+    /// <summary>
+    /// Read-only build identity for the About panel.  The version is the
+    /// compiled assembly metadata (derived from VERSION.txt), the architecture
+    /// is the running process and the build date is the timestamp of the
+    /// installed executable; nothing here comes from the document or from a
+    /// preference.
+    /// </summary>
+    private static object BuildAppInfoPayload()
+    {
+        var assembly = typeof(App).Assembly;
+        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? assembly.GetName().Version?.ToString()
+            ?? string.Empty;
+        string? buildDate = null;
+        try
+        {
+            var path = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) path = assembly.Location;
+            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                buildDate = File.GetLastWriteTimeUtc(path).ToString("O", CultureInfo.InvariantCulture);
+        }
+        catch (Exception error)
+        {
+            AppLog.Warning($"Build date unavailable. Code={error.GetType().Name}");
+        }
+
+        return new
+        {
+            ok = true,
+            version,
+            buildDate,
+            architecture = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()
+        };
     }
 
     private async Task HandleRestoreAsync(BridgeMessage message, string? requestId)

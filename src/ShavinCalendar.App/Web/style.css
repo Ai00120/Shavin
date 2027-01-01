@@ -1573,6 +1573,22 @@ body[data-capture-open="true"] .reminder-tray{visibility:hidden}
 .settings-grid>.form-row:has(.check-row)>.check-row:hover{background:var(--surface-hover);border-color:var(--line-strong)}
 .settings-grid>.form-row:has(.check-row)>.hint{padding-inline:2px}
 .settings-preview-banner{margin:8px 0 0;padding:7px 9px;border:1px solid var(--orange-line);border-radius:10px;background:var(--orange-soft);color:var(--orange);font-size:var(--fs-11)}
+/* About (ADR-017): installed identity, the one manual update path and the
+   SHA-256 instruction.  The address and the command are selectable text so a
+   reader can copy them, and the URL keeps its own left-to-right direction
+   inside a Persian panel. */
+.about-facts{display:flex;flex-direction:column;gap:4px;margin:10px 0 0;font-size:var(--fs-11)}
+.about-fact{display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+.about-fact dt{margin:0;color:var(--faint);font-weight:var(--label-weight)}
+.about-fact dd{margin:0;color:var(--text);font-weight:600;text-align:end;word-break:break-word}
+.about-value{unicode-bidi:plaintext}
+.about-block{margin-top:12px}
+.updates-address{margin:6px 0 0;font-size:var(--fs-11);line-height:var(--leading-body);overflow-wrap:anywhere}
+.updates-url,.verify-command{display:inline-block;padding:3px 6px;border:1px solid var(--line);border-radius:var(--control-radius-sm);background:var(--field);color:var(--text);font-family:ui-monospace,Consolas,monospace;direction:ltr;unicode-bidi:plaintext;user-select:text;-webkit-user-select:text;word-break:break-all}
+.about-verify{margin-top:12px;font-size:var(--fs-11);color:var(--muted)}
+.about-verify>summary{cursor:pointer;color:var(--text);font-weight:var(--label-weight);padding-block:6px}
+.about-verify>summary:hover{color:var(--accent)}
+.about-verify>.hint{margin:2px 0 0}
 .settings-preview-actions{align-items:center}
 /* The settings dialog is a shell: a section list, one panel at a time and a
    fixed action row.  Only the panel scrolls, so the navigation, the search and
