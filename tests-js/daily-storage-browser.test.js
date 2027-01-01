@@ -13,6 +13,7 @@
 // controller objects the other contract tests already use.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { ShavinApp } from '../src/ShavinCalendar.App/Web/js/ui/app.js';
 import { bridge } from '../src/ShavinCalendar.App/Web/js/ui/bridge.js';
@@ -159,4 +160,39 @@ test('a host with no store leaves the editor on the document path, guard intact'
   const flush = await daily.flush('2027-01-01', { text: 'متن' });
   assert.equal(flush.ok, false, 'a store that is not available never reports a successful flush');
   assert.equal(flush.code, 'unsupported');
+});
+
+test('the note editor debounce takes the same document path as setNote', async () => {
+  // The editor autosave must go through `setNote`, which is the one place that
+  // decides the home of a note (the day folder when the host provides the store,
+  // the document otherwise).  Routing the debounce straight to the folder store
+  // would leave a browser build with no note anywhere: the folder write answers
+  // `unsupported` and the document is never touched.
+  const data = createDefaultData();
+  const app = {
+    data,
+    version: 0,
+    _dirty: false,
+    _changeSeq: 0,
+    _dayCache: new Map(),
+    _visibleIndex: null,
+    _visibleRange: null,
+    _saveDebounced: debounce(() => {}, 350),
+    noteKey: ShavinApp.prototype.noteKey,
+    invalidate: ShavinApp.prototype.invalidate,
+    getNote: ShavinApp.prototype.getNote,
+    setNote: ShavinApp.prototype.setNote,
+    renderDock() {},
+    renderPopupSummaryOnly() {}
+  };
+  globalThis.showToast = () => {};
+
+  await app.setNote('2027-02-01', 'یادداشت با تأخیر');
+  assert.equal(app.data.notes[app.noteKey('2027-02-01')], 'یادداشت با تأخیر',
+    'the debounced path lands in the document when there is no folder store');
+
+  const source = readFileSync('src/ShavinCalendar.App/Web/js/ui/app.js', 'utf8');
+  assert.match(source, /this\._noteDebounced = debounce\(\(iso, text\) => this\.setNote\(iso, text\), 500\)/,
+    'the editor debounce delegates the home decision to setNote');
+  await Promise.resolve();
 });

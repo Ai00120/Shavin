@@ -330,7 +330,7 @@ test('the two note editors use the one daily store and keep their save state vis
   assert.match(app, /async loadDailyNote\(iso\) \{/);
   assert.match(app, /void this\.loadDailyNote\(popupIso\)/);
   // The daily note is written on the debounce, never on a keystroke.
-  assert.match(app, /this\._noteDebounced = debounce\(\(iso, text\) => \{ void this\.saveDailyNote\(iso, text\); \}, 500\)/);
+  assert.match(app, /this\._noteDebounced = debounce\(\(iso, text\) => this\.setNote\(iso, text\), 500\)/);
   // A failed save offers retry and a location change, and keeps the text.
   assert.match(app, /async retryDailyNote\(\) \{/);
   // The daily note's state never writes the document's own autosave indicator:

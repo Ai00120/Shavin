@@ -1409,6 +1409,10 @@ export function openSettings(state, sectionId = '') {
   // goes through the host's own validation.  Nothing here creates a folder: the
   // host creates the root the user just chose, and a day folder only appears
   // when a note or an attachment is really saved.
+  // Assigned where the row is built (below) and called from `refreshDailyPath`,
+  // which also runs once before that point: a `let` keeps the early call a
+  // no-op instead of a temporal-dead-zone error.
+  let syncDailyRootRow = null;
   const dailyStoreLine = h('div', { class: 'hint daily-root-path', id: 'dailyRootPath', role: 'status', 'aria-live': 'polite' }, '—');
   // The layout line states the one deterministic structure and the documented
   // retention rule, so the documented policy is visible where the root is set.
@@ -1448,6 +1452,7 @@ export function openSettings(state, sectionId = '') {
     const state_ = problem ? t(dailyRootErrorKey(problem)) : (custom ? t('dailyStorageCustom') : t('dailyStorageDefault'));
     dailyStoreLine.textContent = path ? `${path} · ${state_}` : '—';
     dailyStoreLine.dataset.dailyState = problem ? 'error' : 'ok';
+    if (syncDailyRootRow) syncDailyRootRow();
   };
   refreshDailyPath();
   if (bridge.isHost && state.refreshDailyStore) {
@@ -1474,13 +1479,35 @@ export function openSettings(state, sectionId = '') {
       if (result?.ok) showToast(t('dailyRootReset'), 'success');
     }, { dataset: { dailyResetRoot: '' } })
   ]);
+  // The path and its three actions share one line: the storage section has to
+  // fit one panel without a scroll of its own (NAV-07) and the actions belong
+  // beside the value they change.
+  const dailyRootTop = h('div', { class: 'daily-root-top' }, [
+    dailyRootPathInput,
+    dailyRootActions
+  ]);
   const dailyRootBox = h('div', { class: 'daily-root-settings', id: 'dailyRootSettings' }, [
     dailyStoreLine,
-    dailyRootPathInput,
-    dailyRootActions,
+    dailyRootTop,
     dailyStoreRule
   ]);
-  row('storage.dailyRoot', formRow(t('dailyStorageRoot'), dailyRootBox, { full: true, hint: t('dailyStorageRootHint') }));
+  // The daily-root row is the whole point of P2 only where the host really
+  // provides the day-folder store: choosing a folder, creating it and writing a
+  // note are all host actions.  A browser build (no host) or a host that predates
+  // P2 answers `dailyStatus` without a root, so the row would be four controls
+  // that can only say "unsupported" and it would push the storage section past
+  // its one-panel budget.  The row stays registered and searchable in every
+  // build (one row table, one search index) and is only hidden until the store
+  // is confirmed, which is discovered asynchronously after the page starts.
+  // No second hint line: `dailyStoreRule` inside the box already states the
+  // folder layout and the empty-folder policy in full, and the storage section
+  // has to fit one panel without a scroll of its own (NAV-07).
+  const dailyRootRow = row('storage.dailyRoot', formRow(t('dailyStorageRoot'), dailyRootBox, { full: true }));
+  syncDailyRootRow = () => {
+    const supported = bridge.hasDailyStorage === true;
+    if (dailyRootRow) dailyRootRow.hidden = !supported;
+  };
+  syncDailyRootRow();
 
   row('storage.capacity', formRow(t('storageCapacity'), storageBox, { full: true }));
   row('storage.usage', formRow(t('storageUsageTitle'), usageBox, { full: true }));

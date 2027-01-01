@@ -200,10 +200,12 @@ export class ShavinApp {
     });
     this._migrationPending = hasPendingMigrationBackup(this.data);
     this._saveDebounced = debounce(() => this.persist(), 350);
-    // The daily note editor autosave: one debounced write per day through the
-    // daily storage service, so a keystroke never becomes one folder or one
-    // file write (P2).
-    this._noteDebounced = debounce((iso, text) => { void this.saveDailyNote(iso, text); }, 500);
+    // The daily note editor autosave: one debounced write per day, routed
+    // through `setNote`, so it takes exactly the same home decision every other
+    // note write takes (the day folder when the host provides the store, the
+    // document otherwise) and the note index the derived views read is written
+    // in the same step.  A keystroke never becomes one file write (P2).
+    this._noteDebounced = debounce((iso, text) => this.setNote(iso, text), 500);
     // The one authoritative home of daily notes and day attachments (P2).  Both
     // surfaces read and write this store, so the visible note and the visible
     // save state agree by construction.
@@ -1942,7 +1944,11 @@ export class ShavinApp {
     if (this._flushPromise) return this._flushPromise;
     this._flushPromise = (async () => {
       try {
-        // Commit a pending note edit first; it schedules a save of the latest state.
+        // Commit a pending note edit first, through `setNote`, so the same home
+        // decision and the same index write happen here as anywhere else.  The
+        // call returns a promise (a folder write); it is awaited below through
+        // the store's pending days, so the document save is never taken before a
+        // folder-backed note has settled.
         this._noteDebounced.flush();
         this._saveDebounced.cancel();
         // A daily note that is still unwritten (a failed write, or a keystroke
@@ -2634,6 +2640,13 @@ export class ShavinApp {
   renderDailyStoreState() {
     const state = this.daily?.state || {};
     const kind = this.daily?.statusKind?.() || 'unknown';
+    // The whole row (attach action, retry, save state, location) only means
+    // something when the host really provides the day-folder store.  With no
+    // store — the browser build, or a host that predates P2 — the row is hidden
+    // so the note editor keeps exactly its pre-P2 height: a row that could only
+    // answer "unsupported" must not take space above the task filters.
+    const rowVisible = this.daily?.available?.() === true;
+    for (const row of document.querySelectorAll('.daily-store-row')) row.hidden = !rowVisible;
     for (const id of ['popupDailyStore', 'fullDailyStore']) {
       const el = byId(id);
       if (!el) continue;
