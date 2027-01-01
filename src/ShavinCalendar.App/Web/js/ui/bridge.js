@@ -31,6 +31,31 @@ const listeners = new Set();
 const pending = new Map();
 let requestSeq = 0;
 
+// Daily storage (P2) is a host capability, not a page assumption.  The page
+// cannot tell from `window.chrome.webview` alone whether the host answers the
+// day-folder actions: the browser build has no host at all, and a host older
+// than P2 answers `unsupported-action`.  A note must never be written into a
+// store that is not there — that would take the text out of the document while
+// search, the day dots, the review and the emergency journal still read the
+// document.  So support is probed once and the answer drives one decision: does
+// the document or the day folder own the note text?
+let dailyStorageSupported = false;
+let dailyStorageProbe = null;
+
+// A host that predates P2 answers an unknown action with `unsupported-action`,
+// but a mock/test host may answer `{ ok: true }` for anything it does not know.
+// A bare `ok` therefore proves nothing: support is only accepted when the host
+// answers `dailyStatus` with the store's own shape (a `root` string plus the
+// `rootExists` flag).  That is the one thing a host that really has the store
+// always sends, and a host that merely echoed `ok` never does.
+function looksLikeDailyStatus(payload) {
+  return Boolean(payload)
+    && payload.ok === true
+    && typeof payload.root === 'string'
+    && payload.root.length > 0
+    && (typeof payload.rootExists === 'boolean' || typeof payload.isCustom === 'boolean');
+}
+
 function notifyListeners(type, payload) {
   for (const listener of listeners) {
     try { listener(type, payload); } catch { /* listener errors must not break the bridge */ }
@@ -240,8 +265,33 @@ function readBrowserData() {
 export const bridge = {
   isHost: HOST,
   initialData,
+  // True only after the host proved it answers the daily-folder actions with the
+  // store's own shape.  Until then (and in the browser build, where there is no
+  // host at all) the document's own `notes` map stays the one home of the note
+  // text, exactly as it was before P2, so search, the day dots, the review, the
+  // activity view and the save path all keep working.
+  get hasDailyStorage() {
+    return dailyStorageSupported === true;
+  },
   get isReady() {
     return handshake.state === 'ready';
+  },
+  // Asks the host once whether it provides the daily-folder store.  The answer
+  // is a capability flag, never a note write: nothing is created and no note is
+  // read by this call.  Concurrent callers share one probe.
+  probeDailyStorage() {
+    if (!HOST) return Promise.resolve(false);
+    if (dailyStorageSupported === true) return Promise.resolve(true);
+    if (dailyStorageProbe) return dailyStorageProbe;
+    dailyStorageProbe = request('dailyStatus', {}, 8000)
+      .then((payload) => {
+        dailyStorageSupported = looksLikeDailyStatus(payload);
+        if (dailyStorageSupported) notifyListeners('daily-storage-ready', payload);
+        return dailyStorageSupported;
+      })
+      .catch(() => false)
+      .finally(() => { dailyStorageProbe = null; });
+    return dailyStorageProbe;
   },
   handshakeState() {
     return {

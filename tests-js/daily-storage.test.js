@@ -314,9 +314,12 @@ test('the two note editors use the one daily store and keep their save state vis
   const app = read('src/ShavinCalendar.App/Web/js/ui/app.js');
   const html = read('src/ShavinCalendar.App/Web/index.html');
   // Both editors write through the same controller path.
-  assert.match(app, /this\.daily\.draft\(iso, value\)/);
+  // The editor drafts the text and saves it through the one store.
+  assert.match(app, /this\.daily\.draft\(day, value\)/);
   assert.match(app, /saveDailyNote\(iso, text = null\)/);
-  assert.match(app, /paintDailyNoteState\(iso\)/);
+  assert.match(app, /paintDailyNoteState\(day\)/);
+  assert.match(app, /this\.daily\?\.available\?\.\(\) && day/ ,
+    'the folder store owns the note text only when the host proved it has it');
   // Both surfaces show the note's save state and the store location.
   for (const id of ['popupSaveState', 'fullSaveState', 'popupDailyStore', 'fullDailyStore',
     'popupDailyNoteState', 'fullDailyNoteState', 'popupDailyRetry', 'fullDailyRetry',

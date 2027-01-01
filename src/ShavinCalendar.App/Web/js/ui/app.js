@@ -208,7 +208,10 @@ export class ShavinApp {
     // surfaces read and write this store, so the visible note and the visible
     // save state agree by construction.
     this.daily = createDailyStore({
-      hostAvailable: bridge.isHost,
+      // Support is probed from the host (P2); until it answers with the store's
+      // own shape the document's `notes` map stays the home of the text, so a
+      // browser build or an older host keeps working exactly as before.
+      hostAvailable: () => bridge.hasDailyStorage,
       root: '',
       codec: {
         readNote: (iso) => bridge.dailyReadNote(iso),
@@ -453,7 +456,20 @@ export class ShavinApp {
     // folder: reading the state only reports it, and the migration writes only
     // for days that actually hold a note.
     if (bridge.isHost) {
-      void this.refreshDailyStore().then(() => this.migrateDailyNotes());
+      // The capability comes first: support decides whether the day folder or
+      // the document owns the note text.  Nothing is written by the probe, and
+      // a host without the store leaves the document as the one home.
+      void bridge.probeDailyStorage().then(async (supported) => {
+        if (!supported) return;
+        await this.refreshDailyStore();
+        await this.migrateDailyNotes();
+        // The day folder is the one home of a migrated note, but search, the
+        // review, the activity view, the note dot and the counter all read the
+        // document's `notes` map: refill that index from the folder store so a
+        // note never disappears from the views that show it.
+        await this.syncDailyNoteIndex();
+        this.refresh();
+      });
     }
     this.announceRecoveredState();
     // A journal from a previous run is offered as soon as the host answers.
@@ -863,11 +879,102 @@ export class ShavinApp {
   // confirms a write, and a legacy document note (Jalali key) is only the
   // starting seed until the one controlled migration moves it to its folder.
   getNote(iso) {
-    if (this.daily && dayFolderName(iso)) {
+    if (this.daily?.available?.() && dayFolderName(iso)) {
       const stored = this.daily.note(iso);
       if (stored) return stored;
     }
     return this.data.notes[this.noteKey(iso)] || '';
+  }
+
+  /** The Gregorian ISO day a Jalali note key stands for, or null. */
+  dailyIsoForKey(key) {
+    try {
+      const { jy, jm, jd } = parseJalaliDateKey(key);
+      const iso = jalaliToISO(jy, jm, jd);
+      return isValidISO(iso) ? iso : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Remembers a note's text in the document's `notes` map so the derived views
+   * (search, review, activity, the day dot, the status counter) can see it.
+   *
+   * The map is the index, not a second home: when the folder store is the home,
+   * the entry exists so the read paths keep working and the text is never
+   * edited from here.  When there is no folder store, the same map *is* the
+   * home.  One writer, one rule, both cases.
+   */
+  indexNote(iso, text) {
+    const key = this.noteKey(iso);
+    const value = String(text ?? '');
+    const had = Object.hasOwn(this.data.notes, key);
+    if (value.trim()) this.data.notes[key] = value;
+    else delete this.data.notes[key];
+    const has = Object.hasOwn(this.data.notes, key);
+    if (had !== has || (has && this.data.notes[key] !== value)) {
+      this._changeSeq += 1;
+      this._dirty = true;
+      this.invalidate();
+    }
+    return has;
+  }
+
+  /**
+   * Refills the in-memory note index from the folder store.
+   *
+   * The day folder is the one home of a migrated note's text, so the document
+   * must not carry a second copy of it — but search, the weekly review, the
+   * activity view, the note dot and the note counter all read the document's
+   * `notes` map.  This puts every folder-backed note back into that map *in
+   * memory only*; `persist()` strips those keys again on the way out, so the
+   * file on disk never holds two copies and the views never go blind.
+   *
+   * Called after the startup probe, after a migration and after a location
+   * change.  It writes nothing and creates no folder.
+   */
+  async syncDailyNoteIndex() {
+    if (!this.daily?.available?.()) return 0;
+    const result = await bridge.dailyListDays();
+    if (!result?.ok || !Array.isArray(result.days)) return 0;
+    let indexed = 0;
+    for (const day of result.days) {
+      const iso = dayFolderName(day?.date);
+      if (!iso) continue;
+      const text = typeof day?.text === 'string' ? day.text : '';
+      if (!text.trim()) continue;
+      this.daily.setConfirmed(iso, text);
+      // The index entry the derived views read.  `persistableView()` strips it
+      // again on the way to disk, so the folder stays the only copy stored.
+      this.indexNote(iso, text);
+      indexed += 1;
+    }
+    if (indexed) this.invalidate();
+    return indexed;
+  }
+
+  /**
+   * The document as it may be written to disk: identical to `this.data` except
+   * that the notes the folder store owns are left out of the copy, so a note is
+   * never stored twice.  The in-memory `this.data` keeps its index entry, so
+   * nothing the user sees changes.
+   */
+  persistableView() {
+    // Self-contained on purpose: the persistence contract tests call it on a
+    // partial object that stubs only the methods it needs, and this is a leaf.
+    if (!this.daily?.available?.()) return this.data;
+    const owned = new Set();
+    for (const entry of this.daily.noteEntries()) {
+      const iso = dayFolderName(entry.iso);
+      if (iso) owned.add(this.noteKey(iso));
+    }
+    if (!owned.size) return this.data;
+    const notes = {};
+    for (const [key, value] of Object.entries(this.data.notes || {})) {
+      if (!owned.has(key)) notes[key] = value;
+    }
+    return { ...this.data, notes };
   }
 
   categoryColor(categoryId) {
@@ -1258,7 +1365,10 @@ export class ShavinApp {
     const reason = this._migrationPending ? 'migration' : (silent ? 'startup' : 'change');
     let result;
     try {
-      result = bridge.save(this.data, reason);
+      // A folder-backed note lives in its day folder; the document carries only
+      // an in-memory index entry for the derived views, so it is stripped here.
+      // With no folder store the map is the home and is sent unchanged.
+      result = bridge.save(this.persistableView ? this.persistableView() : this.data, reason);
     } catch (error) {
       return settle({ ok: false, error: safeFailureReason(error?.message || error) });
     }
@@ -1680,6 +1790,11 @@ export class ShavinApp {
     this._emergencySaving = (async () => {
       let envelope;
       try {
+        // A rescue copy must hold every note the user has, including the ones
+        // whose home is a day folder: the journal is written to the app's own
+        // data folder and is the last copy before the process ends, so it is
+        // the one place a second copy is deliberate.  `this.data` carries the
+        // index, which holds every note text.
         envelope = buildEmergencyEnvelope(this.data, { createdAt: new Date().toISOString(), schemaVersion: SCHEMA_VERSION });
       } catch {
         showToast(this.t('emergencySaveFailed'), 'error');
@@ -2326,11 +2441,21 @@ export class ShavinApp {
    */
   setNote(iso, text) {
     const value = String(text || '');
-    if (this.daily && dayFolderName(iso)) {
-      this.daily.draft(iso, value);
-      this.paintDailyNoteState(iso);
-      return this.saveDailyNote(iso, value);
+    const day = dayFolderName(iso);
+    if (this.daily?.available?.() && day) {
+      // The day folder is the one home of the text.  It is held in memory
+      // first, so a failed write can never lose it, and written through the
+      // daily storage service; the document's map is updated as the index the
+      // derived views read, never as a second home.
+      this.daily.draft(day, value);
+      this.indexNote(day, value);
+      this.paintDailyNoteState(day);
+      return this.saveDailyNote(day, value);
     }
+    // No folder store (browser build, or a host that predates P2): the
+    // document's `notes` map is the home of the text, exactly as before P2.
+    // The index write is inline for the same reason as `persistableView`'s:
+    // this path is exercised on a partial object by the contract tests.
     const key = this.noteKey(iso);
     if (value.trim()) this.data.notes[key] = value;
     else delete this.data.notes[key];
@@ -2340,7 +2465,7 @@ export class ShavinApp {
     this._saveDebounced();
     this.renderDock();
     this.renderPopupSummaryOnly();
-    return Promise.resolve({ ok: true, legacy: true });
+    return Promise.resolve({ ok: true, document: true });
   }
 
   /**
@@ -2444,8 +2569,24 @@ export class ShavinApp {
     const present = Array.isArray(result.alreadyPresent) ? result.alreadyPresent : [];
     const conflicts = Array.isArray(result.conflicts) ? result.conflicts : [];
     const failed = Array.isArray(result.failed) ? result.failed : [];
+    // A verified key stops being *stored* in the document: the day folder is
+    // now its one home.  The text stays in the in-memory index the derived views
+    // read (search, review, activity, the day dot, the note counter), which is
+    // why this is not simply a delete: the entry changes owner, it does not
+    // disappear.  Only a key whose write was verified may move, and a conflict
+    // keeps the document's text intact beside the folder's own copy.
     let changed = false;
-    for (const key of [...migrated, ...present]) {
+    for (const key of migrated) {
+      const text = this.data.notes[key];
+      if (typeof text !== 'string' || !text.trim()) continue;
+      const iso = this.dailyIsoForKey(key);
+      if (!iso) continue;                      // unreadable key: leave it where it is
+      this.daily.setConfirmed(iso, text);      // the folder now owns this text
+      changed = true;
+    }
+    for (const key of present) {
+      // Already in its folder from an earlier run; the index entry is refilled
+      // by the listing below, so the stale document copy can go.
       if (Object.hasOwn(this.data.notes, key)) {
         delete this.data.notes[key];
         changed = true;

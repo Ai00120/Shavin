@@ -4,14 +4,16 @@
 # (no Chromium download available in this environment).
 
 ## 1. JS unit / contract suites (node --test tests-js/*.test.js)
-# tests 1445
-# pass 1443
+# tests 1455
+# pass 1453
 # fail 0
 # skipped 2   (the two pre-existing skips, unchanged)
 
 ## 2. P2-specific JS contract suites
 tests-js/daily-storage.test.js       17 passed / 0 failed
 tests-js/daily-storage-host.test.js   5 passed / 0 failed  (static host-side contract)
+tests-js/daily-storage-browser.test.js   7 passed / 0 failed  (browser build: no host)
+tests-js/daily-storage-host-mode.test.js 3 passed / 0 failed  (simulated host, folder store)
 
 ## 2a. Host handler harness (node scripts/verify-daily-handlers.mjs)
 # Extracts the daily-storage handler block VERBATIM from MainWindow.xaml.cs
@@ -34,10 +36,16 @@ OK — payload fields match the Core records; dialog guard, no elevation, no not
 # tests-js/daily-storage-host.test.js test 3 (drift between host payload and Core record).
 
 ## 3. Core suite (~/dotnet/dotnet test src/ShavinCalendar.Core.Tests --no-restore)
-Passed!  - Failed: 0, Passed: 738, Skipped: 0, Total: 738, Duration: 9 s
+Passed!  - Failed: 0, Passed: 740, Skipped: 0, Total: 740, Duration: 9 s
 
 ## 4. P2-specific Core suite (--filter DailyStorage)
-# tests 54, pass 54, fail 0
+# tests 56, pass 56, fail 0
 
 ## 5. Syntax gate (node scripts/check-syntax.mjs)
-Syntax check passed for 169 files.
+Syntax check passed for 171 files.
+
+## 6. Note index (the second defect) — negative checks
+Both new browser/host suites were checked to fail when the fix is reverted:
+- routing a note to the store without a capability gate: 6 of 7 browser tests fail.
+- migration deleting the key AND no index refill from dailyListDays: the host-mode
+  migration test fails (the derived views lose both migrated notes).

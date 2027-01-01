@@ -134,6 +134,10 @@ export function isPlausibleRoot(value) {
  * appears when the host performs a real save of non-empty content.
  */
 export function createDailyStore({ hostAvailable = false, root = '', codec = null } = {}) {
+  // `hostAvailable` may be a function: the host's support for the folder store
+  // is a capability that is discovered asynchronously after the page starts, so
+  // the store has to be able to become available later without being rebuilt.
+  const supported = typeof hostAvailable === 'function' ? () => hostAvailable() === true : () => hostAvailable === true;
   const confirmed = new Map();
   const drafts = new Map();
   const states = new Map();
@@ -235,7 +239,7 @@ export function createDailyStore({ hostAvailable = false, root = '', codec = nul
     const key = folder(iso);
     if (!key) return { ok: false, code: 'invalid-date' };
     const value = text === null ? (drafts.get(key) ?? confirmed.get(key) ?? '') : String(text);
-    if (!hostAvailable || !codec?.saveNote) {
+    if (!supported() || !codec?.saveNote) {
       setSaveState(key, { phase: 'failed', ok: false, code: 'unsupported' });
       return { ok: false, code: 'unsupported' };
     }
@@ -264,7 +268,7 @@ export function createDailyStore({ hostAvailable = false, root = '', codec = nul
   const load = async (iso) => {
     const key = folder(iso);
     if (!key) return { ok: false, text: '', code: 'invalid-date' };
-    if (!hostAvailable || !codec?.readNote) return { ok: true, text: confirmed.get(key) ?? '', unsupported: true };
+    if (!supported() || !codec?.readNote) return { ok: true, text: confirmed.get(key) ?? '', unsupported: true };
     try {
       const result = await codec.readNote(key);
       if (result?.ok === false) {
@@ -285,7 +289,7 @@ export function createDailyStore({ hostAvailable = false, root = '', codec = nul
 
   /** Refreshes the store snapshot (location, availability) from the host. */
   const refreshStatus = async () => {
-    if (!hostAvailable || !codec?.dailyStatus) return state;
+    if (!supported() || !codec?.dailyStatus) return state;
     try {
       const result = await codec.dailyStatus();
       if (result?.ok === false && result.unsupported) return state;
@@ -341,12 +345,28 @@ export function createDailyStore({ hostAvailable = false, root = '', codec = nul
     get state() { return state; },
     get migration() { return migration; },
     get lastError() { return lastError; },
+    /**
+     * True when this store is the home of the note text.  False means the
+     * document's own `notes` map is still that home and nothing here may touch
+     * a note: a browser build, or a host that predates the folder store.
+     */
+    available: () => supported(),
     on(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
     folder,
     note,
+    /**
+     * Every day this store currently holds text for, oldest first, with the
+     * authoritative text.  The page uses it to build the note index its derived
+     * views read (search, review, activity, the day dot, the note counter)
+     * without writing a second copy of the text anywhere.
+     */
+    noteEntries: () => [...new Set([...confirmed.keys(), ...drafts.keys()])]
+      .sort()
+      .map((iso) => ({ iso, text: drafts.has(iso) ? drafts.get(iso) : confirmed.get(iso) }))
+      .filter((entry) => String(entry.text ?? '').trim().length > 0),
     draft,
     discardDraft,
     pendingText,
@@ -363,6 +383,49 @@ export function createDailyStore({ hostAvailable = false, root = '', codec = nul
     statusKind,
     blocked
   };
+}
+
+/**
+ * The one index of daily notes the derived views read.
+ *
+ * Search, the weekly review, the activity view, the note dot in the month grid
+ * and the note counter all read the document's `notes` map (a Jalali key to the
+ * note text).  When the day folder is the home of the text, that map must still
+ * hold the note so those views keep working — but it is an **index**, not a
+ * second home: the text's one home is `DailyNote.txt`, and the index entry is
+ * rebuilt from the folder store and is never written to the document's file.
+ *
+ * `dailyNoteIndexEntry(iso, text, home)` builds one entry.  `home` is `'folder'`
+ * when the day folder owns the text and `'document'` when the document does;
+ * the page uses the distinction when it decides what to persist.
+ */
+export function dailyNoteIndexEntry(iso, text, home = 'folder') {
+  const day = dayFolderName(iso);
+  const value = String(text ?? '');
+  if (!day || !value.trim()) return null;
+  return { iso: day, text: value, home: home === 'document' ? 'document' : 'folder' };
+}
+
+/**
+ * Rebuilds the note index from the day list the host reported.
+ *
+ * `days` is what `dailyListDays` answered: one entry per folder that holds a
+ * note or an attachment.  Only days that carry note text are indexed; a day
+ * that holds only attachments has no note to show.  The answer is a plain
+ * object the page merges into its in-memory index, so a folder-backed note is
+ * visible to search and the review exactly like a document-backed one.
+ */
+export function dailyNoteIndexFromDays(days) {
+  const index = {};
+  for (const day of Array.isArray(days) ? days : []) {
+    const iso = typeof day?.date === 'string' ? day.date : '';
+    const folder = dayFolderName(iso);
+    if (!folder) continue;
+    const text = typeof day?.text === 'string' ? day.text : '';
+    if (!text.trim()) continue;
+    index[folder] = text;
+  }
+  return index;
 }
 
 /**

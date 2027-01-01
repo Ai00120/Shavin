@@ -783,6 +783,53 @@ public sealed class DailyStorageServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Listing_days_carries_the_note_text_the_page_indexes()
+    {
+        // The day folder is the one home of the text, but search, the review and
+        // the activity view read the page's in-memory note index: the listing is
+        // what refills it at startup, so the text must travel with it, unchanged
+        // Persian included, and a day holding only an attachment carries none.
+        var service = NewService();
+        Assert.True((await service.SetRootAsync(_customRoot, createIfMissing: true)).Ok);
+        Assert.True((await service.SaveNoteAsync("2027-01-01", "یادداشت نمایه")).Ok);
+
+        var days = service.ListDays();
+
+        var day = Assert.Single(days);
+        Assert.Equal("یادداشت نمایه", day.Text);
+        Assert.True(day.HasNote);
+        Assert.True(day.NoteBytes > 0);
+    }
+
+    [Fact]
+    public async Task An_unreadable_note_is_reported_as_holding_no_note_never_as_empty()
+    {
+        // A note that cannot be read must never look like a note the user
+        // cleared: `hasNote` false and no text, never `hasNote` true with "".
+        var service = NewService();
+        Assert.True((await service.SetRootAsync(_customRoot, createIfMissing: true)).Ok);
+        Assert.True((await service.SaveNoteAsync("2027-01-02", "متن")).Ok);
+        var notePath = Path.Combine(_customRoot, "2027-01-02", "DailyNote.txt");
+
+        using (var stream = new FileStream(notePath, FileMode.Open, FileAccess.Write))
+        {
+            stream.Write(new byte[] { 0xFF, 0xFE });
+            stream.SetLength(DailyStoragePolicy.MaxNoteBytes + 1);
+        }
+
+        var day = service.ListDay("2027-01-02");
+        Assert.NotNull(day);
+        Assert.False(day!.HasNote);
+        Assert.Null(day.Text);
+        Assert.Equal(0, day.NoteBytes);
+        Assert.True(File.Exists(notePath), "the over-sized file is left in place, never deleted");
+        // And a day whose note is unreadable and which holds nothing else is not
+        // reported as an empty day either: the listing skips it rather than
+        // claiming the user cleared it.
+        Assert.Empty(service.ListDays());
+    }
+
+    [Fact]
     public void A_containment_check_is_not_fooled_by_a_sibling_prefix()
     {
         var folder = Path.Combine(_sandbox, "root", "2027-01-01");

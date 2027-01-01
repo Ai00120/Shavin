@@ -55,13 +55,22 @@ public sealed record DailyAttachmentResult(
     string? Sha256,
     string? Error);
 
-/// <summary>What one day folder holds.</summary>
+/// <summary>
+/// What one day folder holds.
+///
+/// `Text` is the note's own text, read back from <c>DailyNote.txt</c> in the
+/// same pass that hashes it.  The page keeps an in-memory index of every note so
+/// search, the weekly review, the activity view, the note dot in the month grid
+/// and the note counter can still see a note whose one home is its day folder;
+/// this is what refills that index at startup without a second copy on disk.
+/// </summary>
 public sealed record DailyDaySummary(
     string Iso,
     bool HasNote,
     long NoteBytes,
     string? NoteSha256,
-    IReadOnlyList<string> Attachments);
+    IReadOnlyList<string> Attachments,
+    string? Text = null);
 
 /// <summary>One legacy note the migration could not place, with the reason.</summary>
 public sealed record DailyMigrationIssue(string Key, string Reason);
@@ -581,11 +590,24 @@ public sealed class DailyStorageService
         var hasNote = exists && File.Exists(notePath);
         long noteBytes = 0;
         string? noteSha = null;
+        string? noteText = null;
         if (hasNote)
         {
-            var info = new FileInfo(notePath);
-            noteBytes = info.Length;
-            noteSha = Sha256File(notePath);
+            // One read serves both the hash and the text the page indexes.  A
+            // note that cannot be read is reported as holding no note rather
+            // than as an empty one: an unreadable file must never look like a
+            // note the user cleared.
+            var bytes = ReadNoteBytes(notePath);
+            if (bytes is not null)
+            {
+                noteBytes = bytes.Length;
+                noteSha = Sha256Hex(bytes);
+                noteText = Encoding.UTF8.GetString(bytes);
+            }
+            else
+            {
+                hasNote = false;
+            }
         }
         var attachments = exists
             ? OtherFilesThan(dayFolder, DailyStoragePolicy.NoteFileName)
@@ -594,7 +616,7 @@ public sealed class DailyStorageService
                 .OrderBy(name => name, StringComparer.Ordinal)
                 .ToList()
             : new List<string>();
-        return new DailyDaySummary(folderName, hasNote, noteBytes, noteSha, attachments);
+        return new DailyDaySummary(folderName, hasNote, noteBytes, noteSha, attachments, noteText);
     }
 
     /// <summary>
@@ -914,18 +936,26 @@ public sealed class DailyStorageService
     private static string Sha256Hex(byte[] bytes) =>
         Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
-    private static string? Sha256File(string path)
+    /// <summary>
+    /// Reads a note file bounded by the documented note cap.  A file over the cap
+    /// is refused rather than read whole, so a damaged or over-sized file can
+    /// never exhaust memory while the day list is scanned.  Returns null when the
+    /// file cannot be read at all.
+    /// </summary>
+    private static byte[]? ReadNoteBytes(string path)
     {
         try
         {
-            using var stream = File.OpenRead(path);
-            return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            var info = new FileInfo(path);
+            if (info.Length > DailyStoragePolicy.MaxNoteBytes) return null;
+            return File.ReadAllBytes(path);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return null;
         }
     }
+
 }
 
 /// <summary>Reported state of the daily store.  Never creates anything.</summary>

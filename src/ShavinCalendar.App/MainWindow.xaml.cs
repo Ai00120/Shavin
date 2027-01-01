@@ -2666,7 +2666,11 @@ public partial class MainWindow : Window
                     date = day.Iso,
                     hasNote = day.HasNote,
                     noteBytes = day.NoteBytes,
-                    attachments = day.Attachments
+                    attachments = day.Attachments,
+                    // The note text travels with the listing so the page can
+                    // refill the index its derived views read; the folder stays
+                    // the one home of the text and nothing is written back.
+                    text = day.Text
                 }).ToArray()
             });
         }
