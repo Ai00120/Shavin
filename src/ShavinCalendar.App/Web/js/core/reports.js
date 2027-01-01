@@ -281,17 +281,24 @@ function occurrenceMinutes(occurrence, timeZoneId) {
   return Math.max(0, Math.round((end.getTime() - start.getTime()) / 60000));
 }
 
-function eventMetrics(events, range, timeZoneId) {
-  const available = Array.isArray(events);
-  if (!available) {
-    return {
-      events: baseMetric('events', { available: false }),
-      eventMinutes: baseMetric('eventMinutes', { available: false }),
-      busyDays: baseMetric('busyDays', { available: false })
-    };
-  }
-  const occurrences = [];
-  for (const event of events) {
+function unavailableEventMetrics() {
+  return {
+    events: baseMetric('events', { available: false }),
+    eventMinutes: baseMetric('eventMinutes', { available: false }),
+    busyDays: baseMetric('busyDays', { available: false })
+  };
+}
+
+/**
+ * Expands the occurrences of `events[from, to)` into `occurrences`.
+ *
+ * The expansion is the one part of the report that is not a table lookup, so it
+ * is the part `prepareReport` slices: the range is an index range and the result
+ * is appended, which is why a sliced scan and a whole scan produce the same list.
+ */
+function collectEventOccurrences(events, from, to, range, timeZoneId, occurrences) {
+  for (let index = from; index < to; index += 1) {
+    const event = events[index];
     if (!isObject(event) || !event.id || !event.start?.date) continue;
     // A cancelled event is not on the plan, so it is not counted and cannot be
     // drilled into as a planned item; a soft-deleted one is not on the plan
@@ -308,6 +315,11 @@ function eventMetrics(events, range, timeZoneId) {
       occurrences.push({ event, occurrence, minutes: occurrenceMinutes(occurrence, timeZoneId) });
     }
   }
+  return occurrences;
+}
+
+/** The three event metrics of one already-expanded occurrence list. */
+export function eventMetricsFromOccurrences(occurrences, range) {
   occurrences.sort((a, b) => compareISO(a.occurrence.date, b.occurrence.date)
     || String(a.occurrence.time || '').localeCompare(String(b.occurrence.time || ''))
     || String(a.event.title || '').localeCompare(String(b.event.title || '')));
@@ -338,6 +350,12 @@ function eventMetrics(events, range, timeZoneId) {
       available: true, value: busyDrill.length, sampleSize: busyDrill.length, drill: busyDrill
     })
   };
+}
+
+/** The event metrics of a whole list in one pass. */
+export function eventMetrics(events, range, timeZoneId) {
+  if (!Array.isArray(events)) return unavailableEventMetrics();
+  return eventMetricsFromOccurrences(collectEventOccurrences(events, 0, events.length, range, timeZoneId, []), range);
 }
 
 function taskDrill(task, extra = {}) {
@@ -542,13 +560,26 @@ function tradeMetrics(trades, range) {
 }
 
 /**
- * Builds the personal report for one period.
- *
- * `events`, `tasks`, `focus` and `trades` are the persisted sources.  A source
- * that is not supplied (or has the wrong shape) makes its metrics
- * `available: false` instead of a zero that would read as "nothing happened".
+ * The metric builders, one per source group, in the order `buildPersonalReport`
+ * merges them.  A group is the smallest unit that is sliced: a finer split
+ * would rescan the same occurrences for each of its metrics.
  */
-export function buildPersonalReport({
+export const REPORT_METRIC_STEP_IDS = Object.freeze(['events', 'tasks', 'focus', 'trades']);
+
+/**
+ * Events per occurrence-expansion step.  The expansion is the one report task
+ * that costs real time per record, so it is sliced by index range; 100 events
+ * stays inside the 8 ms budget measured in `docs/PERFORMANCE_FA.md`.
+ */
+export const REPORT_EVENT_SLICE = 100;
+
+/**
+ * Everything `buildPersonalReport` needs before the first metric is counted:
+ * the resolved range, the reference-zone day and the list of metric steps.
+ * Exported so the page can run the same steps between slices (ADR-018) without
+ * a second implementation of the range or of the metric order.
+ */
+export function prepareReport({
   period = REPORT_DEFAULT_PERIOD, anchorISO, now = new Date(), timeZoneId = 'UTC',
   weekStartsOn = 6, calendar = REPORT_DEFAULT_CALENDAR, calendarOptions = {},
   events, tasks, focus, trades
@@ -557,16 +588,57 @@ export function buildPersonalReport({
   if (!Number.isFinite(instant.getTime())) throw new RangeError('Invalid now');
   const range = reportRange({ period, anchorISO, timeZoneId, weekStartsOn, calendar, calendarOptions });
   const todayISO = wallParts(instant, timeZoneId).date;
-
-  const metrics = {
-    ...eventMetrics(events, range, timeZoneId),
-    ...taskMetrics(tasks, range, todayISO),
-    ...focusMetrics(focus, range, instant.getTime()),
-    ...tradeMetrics(trades, range)
+  const nowMs = instant.getTime();
+  const builders = {
+    tasks: () => taskMetrics(tasks, range, todayISO),
+    focus: () => focusMetrics(focus, range, nowMs),
+    trades: () => tradeMetrics(trades, range)
   };
+  return {
+    period,
+    anchor: anchorISO,
+    todayISO,
+    range,
+    timeZoneId,
+    weekStartsOn: range.weekStartsOn,
+    calendar: range.calendar,
+    steps: [
+      ...eventSteps(events, range, timeZoneId),
+      ...['tasks', 'focus', 'trades'].map((id) => ({ id, build: builders[id] }))
+    ]
+  };
+}
+
+/**
+ * The event metrics as one step per 100 events plus one step that sorts and
+ * counts.  A single step per group left the whole expansion (the slowest part)
+ * indivisible; splitting the scan keeps every step inside the budget and the
+ * metric identical, because the pieces append to the same list.
+ */
+function eventSteps(events, range, timeZoneId) {
+  if (!Array.isArray(events)) {
+    return [{ id: 'events', build: () => unavailableEventMetrics() }];
+  }
+  const occurrences = [];
+  const steps = [];
+  for (let start = 0; start < events.length; start += REPORT_EVENT_SLICE) {
+    const end = Math.min(events.length, start + REPORT_EVENT_SLICE);
+    steps.push({
+      id: 'events',
+      build: () => {
+        collectEventOccurrences(events, start, end, range, timeZoneId, occurrences);
+      }
+    });
+  }
+  steps.push({ id: 'events', build: () => eventMetricsFromOccurrences(occurrences, range) });
+  return steps;
+}
+
+/** Adds the period range to every metric and assembles the page model. */
+export function finishReport(prepared, metrics) {
   for (const id of REPORT_METRIC_IDS) {
     if (metrics[id]) metrics[id].range = metrics[id].scope === 'period'
-      ? { from: range.from, to: range.to }
+      ? { from: prepared.range.from, to: prepared.range.to }
       : null;
   }
 
@@ -576,16 +648,30 @@ export function buildPersonalReport({
   }
 
   return {
-    period,
-    anchor: anchorISO,
-    todayISO,
-    range,
-    timeZoneId,
-    weekStartsOn: range.weekStartsOn,
-    calendar: range.calendar,
+    period: prepared.period,
+    anchor: prepared.anchor,
+    todayISO: prepared.todayISO,
+    range: prepared.range,
+    timeZoneId: prepared.timeZoneId,
+    weekStartsOn: prepared.weekStartsOn,
+    calendar: prepared.calendar,
     metrics,
     groups,
     definitions: REPORT_METRIC_DEFINITIONS,
     limitations: [...REPORT_LIMITATIONS]
   };
+}
+
+/**
+ * Builds the personal report for one period.
+ *
+ * `events`, `tasks`, `focus` and `trades` are the persisted sources.  A source
+ * that is not supplied (or has the wrong shape) makes its metrics
+ * `available: false` instead of a zero that would read as "nothing happened".
+ */
+export function buildPersonalReport(options = {}) {
+  const prepared = prepareReport(options);
+  const metrics = {};
+  for (const step of prepared.steps) Object.assign(metrics, step.build());
+  return finishReport(prepared, metrics);
 }

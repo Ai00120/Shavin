@@ -26,8 +26,12 @@ import {
   renderActivity, renderActivityResults, activitySummaryText, renderFocus, focusClockText,
   renderReview, renderReports, renderTrades
 } from './views.js';
-import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker } from './dialogs.js';
+import { openEventEditor, openTaskEditor, openConfirm, openSearch, openImportPreview, openDatePicker, openWorkProgress } from './dialogs.js';
 import { renderSearch, renderSearchResults, searchSummaryText } from './search.js';
+import { CHUNK_MIN_TEXT_BYTES, CHUNK_MIN_WORK_ITEMS } from './chunked.js';
+import {
+  buildPersonalReportChunked, buildReviewChunked, buildSearchIndexChunked, parseICSChunked
+} from './chunked-work.js';
 import { openInboxAttachmentsDialog } from './attachments.js';
 import { openTradeOutcomeDialog } from './trade-outcome.js';
 import { openCaptureReview } from './capture-review.js';
@@ -87,7 +91,8 @@ import { selectNowNext, NOW_NEXT_HORIZON_DAYS } from '../core/now-next.js';
 import { buildActivityMemory, activityRangeFor, ACTIVITY_DEFAULT_DAYS, ACTIVITY_MAX_DAYS } from '../core/activity.js';
 import { buildReview, planTaskMove, REVIEW_PERIODS } from '../core/review.js';
 import {
-  buildSearchIndex, searchIndex as runSearchIndex, SEARCH_KINDS, SEARCH_SORT_MODES, SEARCH_QUERY_MAX
+  buildSearchIndexFromSources, searchIndexSources, searchIndex as runSearchIndex,
+  SEARCH_KINDS, SEARCH_SORT_MODES, SEARCH_QUERY_MAX, SEARCH_MAX_RESULTS
 } from '../core/search.js';
 import {
   TRADE_REPORT_PERIODS, TRADE_REPORT_DEFAULT_PERIOD, buildTradeReport
@@ -299,6 +304,14 @@ export class ShavinApp {
     this._searchTo = '';
     this._searchSort = 'relevance';
     this._searchIndexCache = null;
+    // ADR-018: a derived model whose work is above the synchronous budget is
+    // built between slices and cached per document version, so the first paint
+    // can show its progress instead of freezing the window.  Nothing here is
+    // stored in the document, and the synchronous path below the budget is not
+    // cached at all (it stays exactly what it was).
+    this._derivedModels = new Map();
+    this._derivedRuns = new Map();
+    this.chunkedRuns = 0;
     this._quickMenuOpen = false;
     this._quickMenuIndex = -1;
     this._quickMenuIso = this.selectedISO;
@@ -784,6 +797,85 @@ export class ShavinApp {
     this._dayCache.clear();
     this._visibleIndex = null;
     this._searchIndexCache = null;
+    // A sliced build describes the document it started on, so a change cancels
+    // it instead of letting a stale model land in the cache (ADR-018).
+    this.cancelChunkedRuns?.();
+    this._derivedModels?.clear();
+  }
+
+  /**
+   * A derived model, built between slices when the work is above the budget.
+   *
+   * Returns `{ model, pending, progress }`.  `work` is the number of source
+   * records the build walks: below `CHUNK_MIN_WORK_ITEMS` the synchronous
+   * builder runs and is not cached, so the existing path is untouched.  Above
+   * it the build runs between slices — the first call returns `pending()` as the
+   * model with `pending: true`, the finished model is cached for this document
+   * version and the surface repaints.  `buildChunked` resolves to
+   * `{ aborted, model }`.
+   */
+  derivedModel(kind, key, { work, build, buildChunked, pending }) {
+    const cacheKey = `${kind}:${key}`;
+    const cached = this._derivedModels.get(cacheKey);
+    if (cached) return { model: cached, pending: false, progress: 1 };
+    if (!(work >= CHUNK_MIN_WORK_ITEMS)) return { model: build(), pending: false, progress: 1 };
+
+    let run = this._derivedRuns.get(cacheKey);
+    if (!run) {
+      this.cancelChunkedRuns(kind);
+      const controller = new AbortController();
+      run = { kind, controller, progress: 0 };
+      this._derivedRuns.set(cacheKey, run);
+      this.chunkedRuns += 1;
+      buildChunked({
+        signal: controller.signal,
+        onProgress: (update) => { run.progress = Number.isFinite(update?.ratio) ? update.ratio : run.progress; }
+      })
+        .then((result) => {
+          if (result.aborted || !result.model) return;
+          this._rememberDerivedModel(cacheKey, result.model);
+          this.paintActiveSurface();
+        })
+        .catch(() => {
+          // A sliced build must never take the page down: the synchronous
+          // builder is still available, so it answers this key from now on.
+          this._rememberDerivedModel(cacheKey, build());
+          this.paintActiveSurface();
+        })
+        .finally(() => {
+          // Only this run's own entry is removed: a newer run for the same key
+          // may already have replaced it.
+          if (this._derivedRuns.get(cacheKey) === run) this._derivedRuns.delete(cacheKey);
+        });
+    }
+    return { model: pending(), pending: true, progress: run.progress };
+  }
+
+  /** Keeps the derived-model cache bounded: one entry per view and version is
+   *  the normal case, a minute of live metrics is the worst one. */
+  _rememberDerivedModel(key, model) {
+    this._derivedModels.set(key, model);
+    while (this._derivedModels.size > 8) {
+      const oldest = this._derivedModels.keys().next().value;
+      this._derivedModels.delete(oldest);
+    }
+  }
+
+  /** Aborts running sliced builds: one kind, or every kind when none is named. */
+  cancelChunkedRuns(kind = null) {
+    for (const [key, run] of this._derivedRuns ?? []) {
+      if (kind && run.kind !== kind) continue;
+      run.controller.abort();
+      this._derivedRuns.delete(key);
+    }
+  }
+
+  /** The fraction of a running sliced build, or 0 when none is running. */
+  derivedProgress(kind) {
+    for (const run of this._derivedRuns.values()) {
+      if (run.kind === kind) return run.progress;
+    }
+    return 0;
   }
 
   syncViewToSelection() {
@@ -2458,11 +2550,36 @@ export class ShavinApp {
       return;
     }
     let parsed;
-    try {
-      parsed = parseICS(picked.content, { defaultTimeZone: this.prefs.timeZoneId });
-    } catch (error) {
-      showToast(String(error?.message || error), 'error');
-      return;
+    // A large file is read between slices with a progress panel and a cancel
+    // button, so the window stays responsive; a small one keeps the one-shot
+    // parse.  Both produce the same report (ADR-018).
+    if (picked.content.length >= CHUNK_MIN_TEXT_BYTES) {
+      const progress = openWorkProgress(this, { titleKey: 'importProgressTitle', bodyKey: 'importProgressBody' });
+      this.chunkedRuns += 1;
+      try {
+        const result = await parseICSChunked(picked.content, {
+          defaultTimeZone: this.prefs.timeZoneId,
+          onProgress: (update) => progress.update(update?.ratio),
+          signal: progress.signal
+        });
+        if (result.aborted) {
+          showToast(this.t('importCancelled'), 'subtle');
+          return;
+        }
+        parsed = result.parsed;
+      } catch (error) {
+        showToast(String(error?.message || error), 'error');
+        return;
+      } finally {
+        progress.close();
+      }
+    } else {
+      try {
+        parsed = parseICS(picked.content, { defaultTimeZone: this.prefs.timeZoneId });
+      } catch (error) {
+        showToast(String(error?.message || error), 'error');
+        return;
+      }
     }
     openImportPreview(this, parsed, picked.name, async (strategy, calendarId) => {
       if (this.data.events.length || this.data.tasks.length) {
@@ -4017,7 +4134,7 @@ export class ShavinApp {
   }
 
   reviewModel() {
-    return buildReview({
+    const options = {
       period: this._reviewPeriod,
       anchorISO: this._reviewAnchor,
       now: new Date(),
@@ -4026,7 +4143,19 @@ export class ShavinApp {
       tasks: this.data.tasks,
       notes: this.data.notes,
       focus: this.data.focus
+    };
+    const work = (this.data.tasks?.length || 0) + Object.keys(this.data.notes || {}).length
+      + (this.data.focus?.sessions?.length || 0);
+    // The live focus row and "today" move with the clock, so the cached model is
+    // keyed by the minute instead of being frozen for the whole session.
+    const minute = Math.floor(Date.now() / 60000);
+    const result = this.derivedModel('review', `v${this.version}:${minute}:${options.period}:${options.anchorISO}:${options.timeZoneId}:${options.weekStartsOn}`, {
+      work,
+      build: () => buildReview(options),
+      buildChunked: (runOptions) => buildReviewChunked(options, runOptions),
+      pending: () => buildReview({ ...options, tasks: undefined, notes: undefined, focus: undefined })
     });
+    return result.pending ? { ...result.model, pending: true, progress: result.progress } : result.model;
   }
 
   setReviewPeriod(period) {
@@ -4151,19 +4280,52 @@ export class ShavinApp {
   }
 
   searchIndexForDocument() {
-    if (!this._searchIndexCache) {
-      this._searchIndexCache = buildSearchIndex(this.data, { timeZoneId: this.prefs.timeZoneId });
-    }
-    return this._searchIndexCache;
+    if (this._searchIndexCache) return this._searchIndexCache;
+    const sources = searchIndexSources(this.data);
+    const timeZoneId = this.prefs.timeZoneId;
+    // A big document builds its index between slices, so the first query shows
+    // the indexing state instead of freezing the window (ADR-018).
+    const result = this.derivedModel('search', `v${this.version}:${timeZoneId}`, {
+      work: sources.length,
+      build: () => buildSearchIndexFromSources(sources, { timeZoneId }),
+      buildChunked: async (options) => {
+        const built = await buildSearchIndexChunked(this.data, { ...options, timeZoneId });
+        return { aborted: built.aborted, model: built.index };
+      },
+      pending: () => null
+    });
+    if (result.pending) return null;
+    this._searchIndexCache = result.model;
+    return result.model;
   }
 
   searchModel() {
-    return runSearchIndex(this.searchIndexForDocument(), this._searchText, {
+    const index = this.searchIndexForDocument();
+    if (!index) return this.pendingSearchModel();
+    return runSearchIndex(index, this._searchText, {
       kinds: this._searchKinds,
       from: this._searchFrom || null,
       to: this._searchTo || null,
       sort: this._searchSort
     });
+  }
+
+  /** The same shape as a query result, with nothing found yet. */
+  pendingSearchModel() {
+    return {
+      pending: true,
+      progress: this.derivedProgress('search'),
+      query: this._searchText,
+      kinds: [...this._searchKinds],
+      from: this._searchFrom || null,
+      to: this._searchTo || null,
+      sort: this._searchSort,
+      results: [],
+      total: 0,
+      limit: SEARCH_MAX_RESULTS,
+      truncated: false,
+      excludedUndated: 0
+    };
   }
 
   setSearchText(value) {
@@ -4871,7 +5033,7 @@ export class ShavinApp {
   }
 
   reportModel() {
-    return buildPersonalReport({
+    const options = {
       period: this._reportPeriod,
       anchorISO: this._reportAnchor,
       now: new Date(),
@@ -4883,7 +5045,21 @@ export class ShavinApp {
       tasks: this.data.tasks,
       focus: this.data.focus,
       trades: this.data.trades
+    };
+    const work = (this.data.events?.length || 0) + (this.data.tasks?.length || 0)
+      + (this.data.trades?.length || 0);
+    // Same rule as the review: a metric that reads the live clock is keyed by
+    // the minute, so a cached model is never more than a minute old.
+    const minute = Math.floor(Date.now() / 60000);
+    const result = this.derivedModel('report', `v${this.version}:${minute}:${options.period}:${options.anchorISO}:${options.timeZoneId}:${options.calendar}`, {
+      work,
+      build: () => buildPersonalReport(options),
+      buildChunked: (runOptions) => buildPersonalReportChunked(options, runOptions),
+      pending: () => buildPersonalReport({
+        ...options, events: undefined, tasks: undefined, focus: undefined, trades: undefined
+      })
     });
+    return result.pending ? { ...result.model, pending: true, progress: result.progress } : result.model;
   }
 
   setReportPeriod(period) {

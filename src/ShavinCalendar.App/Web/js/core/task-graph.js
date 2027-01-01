@@ -13,7 +13,14 @@ export function taskDependencyIds(task) {
   return Array.isArray(task?.dependsOn) ? task.dependsOn.filter((id) => typeof id === 'string' && id) : [];
 }
 
-function taskIndex(tasks) {
+/**
+ * The id → task lookup the derived queries read.  Exported so a caller that
+ * asks about many tasks builds it once instead of once per task: the review
+ * sections used to rebuild it for every row, which is quadratic on a large
+ * document.
+ */
+export function taskIndex(tasks) {
+  if (tasks instanceof Map) return tasks;
   const index = new Map();
   for (const task of Array.isArray(tasks) ? tasks : []) {
     if (task?.id && !index.has(task.id)) index.set(task.id, task);
@@ -129,6 +136,7 @@ export function taskWorkState(task, tasks) {
   if (!task || isRecordDeleted(task) || !isTaskOpen(task)) {
     return { state: 'closed', blockedBy: [], trashed: [], missing: [], waitingReason };
   }
+  // `tasks` may be the list or the index of it; both answer the same lookups.
   const index = taskIndex(tasks);
   const blockedBy = [];
   const trashed = [];

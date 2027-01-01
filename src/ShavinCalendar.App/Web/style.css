@@ -1507,6 +1507,16 @@ input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed;
 #holidayCategoryToggles>.check-row{flex:0 0 auto;inline-size:fit-content;min-height:var(--control-h-sm)}
 .modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap;row-gap:8px}
 .modal-actions .left{margin-inline-end:auto}
+/* Sliced synchronous work (ADR-018): one bar and one percentage, in the dialog
+that cancels the job and in the page that waits for its model. */
+.work-progress{display:flex;flex-direction:column;gap:8px;min-inline-size:240px}
+.work-progress-bar{inline-size:100%;block-size:8px;border-radius:999px;border:1px solid var(--line);background:var(--surface-hover);appearance:none;overflow:hidden}
+.work-progress-bar::-webkit-progress-bar{background:var(--surface-hover);border-radius:999px}
+.work-progress-bar::-webkit-progress-value{background:linear-gradient(90deg,var(--accent),var(--accent-2));border-radius:999px}
+.work-progress-bar::-moz-progress-bar{background:linear-gradient(90deg,var(--accent),var(--accent-2));border-radius:999px}
+.work-progress-value,.chunked-progress-value{font-size:var(--fs-11);color:var(--muted);font-variant-numeric:tabular-nums}
+.chunked-progress{display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding:14px 16px;border-radius:var(--control-radius-lg);border:1px solid var(--line);background:var(--card);max-inline-size:420px}
+.chunked-progress-label{margin:0;font-size:var(--fs-12);font-weight:var(--label-weight)}
 .weekday-picker{display:flex;gap:4px;flex-wrap:wrap}
 .weekday-picker button{width:36px;height:var(--control-h);border-radius:var(--control-radius-sm);border:1px solid var(--line);background:var(--surface);font-size:var(--fs-11);font-weight:var(--label-weight);transition:background .15s,border-color .15s,transform .12s,filter .12s}
 .weekday-picker button:hover:not(:disabled){background:var(--surface-hover);border-color:var(--line-strong)}
