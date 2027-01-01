@@ -27,7 +27,7 @@ Code was read, not executed. "Read" below means the code path was inspected agai
 | 5 | Dock / popup placement and snap | `DockGeometry.PlaceDock`/`PlacePopup`/`ResolvePopup` and `DockSnap.Snap` use the owning monitor's work area in DIPs. | Read only. Existing Core tests cover these. |
 | 6 | Hit testing | `WindowFrameHitTest` gives the resize border priority over the caption; caption buttons and page islands are client areas. | Read only. Existing Core tests cover these. |
 | 7 | Fullscreen persistence | Fullscreen is never written to the registry (`wp2`). | Read only. |
-| 8 | Native vs JS pointer handling | `window-drag.js` excludes interactive controls; `TryNativeDrag` gates on `PlanDrag`. | Read only. Not exercised against WebView2 input. |
+| 8 | Native vs JS pointer handling | `window-drag.js` excludes interactive controls; `TryNativeDrag` gates on `WindowDragPolicy.Plan`. | Read only. Not exercised against WebView2 input. |
 | 9 | Animation / reduced motion / high contrast | `AnimateIn` skips the fade for reduced motion, high contrast and animations-off. | Read only. Not observed on Windows. |
 
 ### Not reviewed in depth
