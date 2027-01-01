@@ -17,6 +17,7 @@ import { createInboxItem, confirmInboxKind, markInboxConverted, markInboxDeleted
 import { jalaliDateKey, isoToJalali } from '../src/ShavinCalendar.App/Web/js/core/jalali.js';
 import { addDaysToISO } from '../src/ShavinCalendar.App/Web/js/core/civil.js';
 import { STRINGS } from '../src/ShavinCalendar.App/Web/js/core/i18n.js';
+import { ALL_VIEWS, isPrimary, viewForShortcut } from '../src/ShavinCalendar.App/Web/js/core/view-nav.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
@@ -320,11 +321,17 @@ test('the page is reachable, read-only, and never uses the diagnostic log', () =
   const coreJs = read('src/ShavinCalendar.App/Web/js/core/activity.js');
   const packageJson = read('package.json');
 
-  assert.match(indexHtml, /<button class="tab" data-view="history" role="tab"/);
-  assert.match(appJs, /'history'[^\]]*\]\.includes\(mode\)/, 'setView accepts the mode');
+  // ADR-019: the supporting pages left the flat tab strip for the twin
+  // button's grouped menu, and setView still accepts every modelled view.
+  assert.ok(ALL_VIEWS.includes('history'), 'the model still declares the page');
+  assert.equal(isPrimary('history'), false, 'the page is a supporting view, never a tab');
+  assert.match(indexHtml, /id="viewMenu"/, 'the grouped menu holds the supporting pages');
+  assert.match(appJs, /ALL_VIEWS\.includes\(mode\)/, 'setView accepts the mode');
   assert.match(appJs, /this\.viewMode === 'history'\) content = renderActivity\(this\)/);
-  // The digit shortcut now covers nine views: history is eighth and focus ninth.
-  assert.match(appJs, /else if \(\/\^\[1-9\]\$\/\.test\(event\.key\)\)/);
+  // The digits are the model's table now, so a shortcut cannot drift from the
+  // page it opens (ADR-019).
+  assert.match(appJs, /else if \(viewForShortcut\(event\.key\)\)/);
+  assert.equal(viewForShortcut('8'), 'history', 'history keeps its digit');
   assert.match(viewsJs, /export function renderActivity\(state\)/);
   assert.match(viewsJs, /export function renderActivityResults\(state\)/);
   assert.match(packageJson, /"test:browser:activity": "node tests-js\/browser\/activity\.mjs"/);

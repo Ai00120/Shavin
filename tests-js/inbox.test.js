@@ -19,6 +19,7 @@ import {
   parseDataJson, importDocument, mergeEvents
 } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
 import { normalizeEvent } from '../src/ShavinCalendar.App/Web/js/core/model.js';
+import { ALL_VIEWS, isPrimary, viewForShortcut } from '../src/ShavinCalendar.App/Web/js/core/view-nav.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
@@ -318,8 +319,12 @@ test('the inbox view is reachable from the full surface and the model stays pure
   const viewsJs = read('src/ShavinCalendar.App/Web/js/ui/views.js');
   const coreJs = read('src/ShavinCalendar.App/Web/js/core/inbox.js');
 
-  assert.match(indexHtml, /<button class="tab" data-view="inbox" role="tab"/);
-  assert.match(appJs, /'inbox'[^\]]*\]\.includes\(mode\)/, 'setView accepts the inbox');
+  // ADR-019: the supporting pages left the flat tab strip for the twin
+  // button's grouped menu, and setView still accepts every modelled view.
+  assert.ok(ALL_VIEWS.includes('inbox'), 'the model still declares the page');
+  assert.equal(isPrimary('inbox'), false, 'the page is a supporting view, never a tab');
+  assert.match(indexHtml, /id="viewMenu"/, 'the grouped menu holds the supporting pages');
+  assert.match(appJs, /ALL_VIEWS\.includes\(mode\)/, 'setView accepts the mode');
   assert.match(appJs, /this\.viewMode === 'inbox'\) content = renderInbox\(this\)/);
   assert.match(appJs, /addInboxItem\(\)/);
   assert.match(appJs, /confirmDeleteInboxItem\(id\)/);

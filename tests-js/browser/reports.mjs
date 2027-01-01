@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView, activeViewName } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -31,7 +32,7 @@ const localize = (value) => page.evaluate((v) => window.ShavinApp.localize(v), v
 const openReports = async () => {
   await page.evaluate(() => window.ShavinBridge.mode('full'));
   await page.waitForTimeout(250);
-  await page.locator('.tab[data-view="reports"]').click();
+  await openView(page, 'reports');
   await page.waitForTimeout(250);
 };
 const metric = (id) => page.locator(`.report-metric[data-metric="${id}"]`);
@@ -52,7 +53,7 @@ await openReports();
 assert.equal(await page.evaluate(() => document.body.dataset.mode), 'full');
 assert.equal(await page.evaluate(() => window.ShavinApp.viewMode), 'reports');
 assert.equal(await page.locator('#periodLabel').textContent(), await t('reports'));
-assert.equal((await page.locator('.tab[data-view="reports"]').textContent()).trim(), await t('reports'));
+assert.equal(await activeViewName(page), await t('reports'));
 assert.equal(await page.evaluate(() => document.documentElement.dir), 'rtl', 'RTL is preserved');
 assert.equal(await page.locator('.report-group').count(), 4, 'plan, work, focus and trade');
 assert.equal(await page.locator('.report-metric').count(), 12, 'every metric has a card');
@@ -193,7 +194,7 @@ await page.waitForTimeout(250);
 assert.equal(await page.evaluate(() => window.ShavinApp.viewMode), 'focus', 'a focus drill opens the focus page');
 assert.equal(await page.evaluate(() => window.ShavinApp.data.focus.sessions.length), 1, 'nothing was written');
 
-await page.locator('.tab[data-view="reports"]').click();
+await openView(page, 'reports');
 await page.waitForTimeout(250);
 await metric('tradePlans').locator('.report-drill-toggle').click();
 await page.waitForTimeout(200);

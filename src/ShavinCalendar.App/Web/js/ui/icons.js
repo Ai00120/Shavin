@@ -32,8 +32,36 @@ export const ICON_NAMES = Object.freeze([
   'bell',
   'moon',
   'database',
-  'info'
+  'info',
+  'chevron-down',
+  'view-week',
+  'view-day',
+  'view-year',
+  'list',
+  'inbox',
+  'history',
+  'chart',
+  'candles'
 ]);
+
+// The glyph the twin button draws for the page it currently names (ADR-019).
+// The keys are the view ids of js/core/view-nav.js, so a view without a glyph
+// is a failing test rather than a blank button.
+export const VIEW_ICONS = Object.freeze({
+  month: 'calendar',
+  week: 'view-week',
+  day: 'view-day',
+  year: 'view-year',
+  agenda: 'list',
+  nownext: 'timer',
+  inbox: 'inbox',
+  focus: 'target',
+  history: 'history',
+  review: 'check',
+  reports: 'chart',
+  trades: 'candles',
+  search: 'search'
+});
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 

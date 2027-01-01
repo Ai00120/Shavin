@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView, activeViewName } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -28,7 +29,7 @@ const t = (key, params = {}) => page.evaluate(([k, p]) => window.ShavinApp.t(k, 
 const openReview = async () => {
   await page.evaluate(() => window.ShavinBridge.mode('full'));
   await page.waitForTimeout(250);
-  await page.locator('.tab[data-view="review"]').click();
+  await openView(page, 'review');
   await page.waitForTimeout(250);
 };
 const sectionRows = (name) => page.locator(`.review-section[data-section="${name}"] .review-list .review-row`).count();
@@ -45,7 +46,7 @@ await openReview();
 assert.equal(await page.evaluate(() => document.body.dataset.mode), 'full');
 assert.equal(await page.evaluate(() => window.ShavinApp.viewMode), 'review');
 assert.equal(await page.locator('#periodLabel').textContent(), await t('review'));
-assert.equal((await page.locator('.tab[data-view="review"]').textContent()).trim(), await t('review'));
+assert.equal(await activeViewName(page), await t('review'));
 assert.equal(await page.locator('.review-section').count(), 5, 'five sections');
 assert.equal(await page.locator('.review-empty').count(), 5, 'each section shows its own empty state');
 assert.equal(await page.locator('.review-unavailable').count(), 0, 'a supplied source is not reported missing');

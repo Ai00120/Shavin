@@ -2,6 +2,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -55,7 +56,7 @@ assert.ok(await page.locator('#calendarStage .event-chip').count() >= 1);
 await page.screenshot({ path: path.join(OUT, '01-full-month-fa-dark.png') });
 
 // Week view
-await page.locator('.tab[data-view="week"]').click();
+await openView(page, 'week');
 await page.waitForTimeout(300);
 assert.ok(await page.locator('.week-view .day-col').count() === 7);
 // The displayed week always holds today, so the today-only timed event and the
@@ -75,25 +76,25 @@ assert.equal(weekTimed.rendered, weekTimed.expected, 'the week view draws exactl
 await page.screenshot({ path: path.join(OUT, '02-full-week-fa-dark.png') });
 
 // Day view
-await page.locator('.tab[data-view="day"]').click();
+await openView(page, 'day');
 await page.waitForTimeout(300);
 assert.equal(await page.locator('.day-view .day-col').count(), 1);
 await page.screenshot({ path: path.join(OUT, '03-full-day-fa-dark.png') });
 
 // Year view
-await page.locator('.tab[data-view="year"]').click();
+await openView(page, 'year');
 await page.waitForTimeout(300);
 assert.equal(await page.locator('.year-view .mini-month').count(), 12);
 await page.screenshot({ path: path.join(OUT, '04-full-year-fa-dark.png') });
 
 // Agenda view
-await page.locator('.tab[data-view="agenda"]').click();
+await openView(page, 'agenda');
 await page.waitForTimeout(300);
 assert.ok(await page.locator('.agenda-view .agenda-item').count() >= 1);
 await page.screenshot({ path: path.join(OUT, '05-full-agenda-fa-dark.png') });
 
 // Event editor: create an event
-await page.locator('.tab[data-view="month"]').click();
+await openView(page, 'month');
 await page.locator('#fullAddEvent').click();
 await page.waitForSelector('.modal-card');
 assert.ok(await page.locator('.modal-card h3').textContent().then((t) => t.includes('افزودن')));

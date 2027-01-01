@@ -18,6 +18,7 @@ import {
   parseDataJson, defaultPreferences, normalizePreferences, describePreferenceIssues
 } from '../src/ShavinCalendar.App/Web/js/core/storage.js';
 import { STRINGS } from '../src/ShavinCalendar.App/Web/js/core/i18n.js';
+import { ALL_VIEWS, isPrimary, viewForShortcut } from '../src/ShavinCalendar.App/Web/js/core/view-nav.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
@@ -283,7 +284,12 @@ test('the focus page is reachable, documented and localised in both languages', 
   const coreJs = read('src/ShavinCalendar.App/Web/js/core/focus.js');
   const packageJson = read('package.json');
 
-  assert.match(indexHtml, /<button class="tab" data-view="focus" role="tab"/);
+  // ADR-019: the supporting pages left the flat tab strip for the twin
+  // button's grouped menu, and setView still accepts every modelled view.
+  assert.ok(ALL_VIEWS.includes('focus'), 'the model still declares the page');
+  assert.equal(isPrimary('focus'), false, 'the page is a supporting view, never a tab');
+  assert.match(indexHtml, /id="viewMenu"/, 'the grouped menu holds the supporting pages');
+  assert.match(appJs, /ALL_VIEWS\.includes\(mode\)/, 'setView accepts the mode');
   assert.match(indexHtml, /id="popupFocus"/);
   assert.match(appJs, /this\.viewMode === 'focus'\) content = renderFocus\(this\)/);
   assert.match(viewsJs, /export function renderFocus\(state\)/);

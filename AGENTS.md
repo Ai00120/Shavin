@@ -360,8 +360,10 @@ python3 scripts/make_manifest.py --final
   composite block a `role="group"` + `aria-labelledby`; `openModal` names the
   dialog from its heading, moves focus into it, traps Tab and returns focus to
   the opener; the global key handler ignores keys while a dialog is open, so
-  Escape only closes the top dialog. The view tabs are one Tab stop with
-  `role="tab"`/`aria-selected` and arrow/Home/End keys that respect RTL/LTR.
+  Escape only closes the top dialog. The five primary view tabs are one Tab
+  stop with `role="tab"`/`aria-selected` and arrow/Home/End keys that respect
+  RTL/LTR, and the twin button that opens the seven supporting pages is the
+  second (ADR-019).
   `syncStaticLabels()` gives the static markup an English accessible name in
   English mode, and label separators follow the locale. Contrast tokens
   (`--faint`, `--gold`, `--red`, `--green`, `--on-green`, `--purple`,
@@ -1552,9 +1554,10 @@ python3 scripts/make_manifest.py --final
   label, the autosave state and the clear action on one row, so the month grid
   and event list take the leftover height at 360×600/400×650/460×720. The full
   toolbar is three flex groups (date navigation, create actions, calendar
-  interchange) and `.view-tabs` holds only the 13 view tabs, so no spacer pushes
-  the create group and nothing overflows at 960/1366/1920 widths; below 720px
-  the tabs and the toolbar wrap or scroll internally. The day panel body
+  interchange) and `.view-tabs` holds only the five calendar tabs, so no spacer
+  pushes the create group and nothing overflows at 960/1366/1920 widths; below
+  720px the tabs and the toolbar wrap internally, and the seven supporting pages
+  are in the twin button's menu (ADR-019) instead of the strip. The day panel body
   (`#dayPanelBody`) is the scroll container, ordered events → tasks → status and
   priority filters → note → companion clocks → trading sessions, with 70px
   minimum list heights and a bottom fade (`.day-panel-fade`, cleared at
@@ -1589,6 +1592,39 @@ python3 scripts/make_manifest.py --final
   schema or preference change. Guarded by `tests-js/icons.test.js` and
   `tests-js/browser/icon-targets.mjs` (popup, full toolbar and settings header
   at 1280×800 and 960×700, both locales).
+
+- Full-surface view navigation is five tabs plus one twin button (ADR-019),
+  not a flat strip: `js/core/view-nav.js` is pure and is the one table —
+  `PRIMARY_VIEWS` (`month`, `week`, `day`, `year`, `agenda`), `SECONDARY_GROUPS`
+  (`today` → `nownext`/`inbox`/`focus`, `analysis` →
+  `history`/`review`/`reports`/`trades`), `SEARCH_VIEW`, `ALL_VIEWS` and
+  `VIEW_SHORTCUTS` (`1`…`9`, `0` = search, unchanged) — and `index.html`
+  declares only the five tabs. `#viewMore` is a twin button in the first toolbar
+  group (`.toolbar-nav`) that shows the **active view's** name and glyph and
+  paints `aria-current` on a supporting page, so a page without a tab still says
+  where the reader is; `#viewMenu` is a `body` child (`role="menu"`, two
+  `role="group"`s with `aria-label`, `role="menuitemradio"` + `aria-checked`
+  rows, each row printing its digit) clamped by the pure `placeViewMenu`, which
+  prefers below, flips above and shrinks inside the viewport. The tab strip keeps
+  its P7-04 contract (one Tab stop, roving tabindex, Arrow/Home/End mirrored by
+  direction, `aria-selected`) and the menu is the second stop: Arrow/Home/End
+  move, Escape and Tab close it and return focus to the button, an outside press
+  closes it, and `#calendarStage` is labelled by the active tab or by
+  `#viewMore` on a supporting page. Search has no tab and no menu row: the header
+  control (`#fullSearch`), `0` and `Ctrl+F` open `viewMode = 'search'`, and
+  Escape or the page's own `#searchBack` returns to the view it was opened from.
+  `setView` accepts every id in `ALL_VIEWS`, `document.body.dataset.view`
+  mirrors the page, and digits go through `viewForShortcut`, so no view and no
+  shortcut was removed, nothing new is stored (no data, preference or schema
+  change) and the global arrow keys are untouched. Every browser suite navigates
+  with `openView(page, id)` from `tests-js/browser/support/open-view.mjs`, so no
+  suite depends on tab markup. Guarded by `tests-js/view-nav.test.js` and
+  `tests-js/browser/view-nav.mjs` (≤2 clicks per view, twin-button name and
+  `aria-current`, menu keyboard and focus return, 400×650 with no sideways
+  scroll and no clipped label, menu inside the viewport, the three search entries
+  and the way back, direct `setView`, 5 tabs = 1 Tab stop + the button = 1), with
+  `tests-js/browser/accessibility.mjs` and `layout-polish.mjs` updated; docs live
+  in `docs/ARCHITECTURE_FA.md` (ADR-019). Real WPF/WebView2 navigation is NOT RUN.
 
 - Calendar navigation chevrons follow the reading direction (SHV-09): every
   previous/next control in the Popup and Full surfaces — the popup month
@@ -2038,9 +2074,10 @@ python3 scripts/make_manifest.py --final
   the images (`tests-js/visual-redesign.test.js` reads the exact 84 theme frames
   and their `README.md` index); `docs/VIEW_NAVIGATION_PROPOSAL_FA.md` proposes
   grouping the 13 view tabs into calendar/work/analysis and lists the shortcut,
-  deep-link (`data-view` stays untouched) and browser-suite consequences. Both
-  stay proposals until an owner approves them; no image was deleted and no tab,
-  shortcut or `data-view` id changed.
+  deep-link (`data-view` stays untouched) and browser-suite consequences. The
+  screenshot plan is still a proposal; the view-navigation proposal was decided
+  as ADR-019 (five tabs + the twin button's grouped menu, search without a tab),
+  and its `data-view` ids and digit shortcuts are unchanged.
 - Updates are manual and offline (ADR-017): the app performs no network request
   at runtime, so the only update path is Settings → About, where one button asks
   the host to open the release page in the default browser. The address is the

@@ -141,7 +141,9 @@ try {
         docWidth: innerWidth
       };
     });
-    assert.equal(toolbar.tabCount, 13, `${state.label}: all view tabs stay in the tablist`);
+    // ADR-019: the strip holds the five calendar pages; the seven supporting
+    // pages live in the twin button's menu, which is outside the tablist.
+    assert.equal(toolbar.tabCount, 5, `${state.label}: the five primary views stay in the tablist`);
     assert.equal(toolbar.nonTabs, 0, `${state.label}: the tablist contains only tabs`);
     for (const box of toolbar.groups) {
       assert.ok(box.left >= -1 && box.right <= toolbar.docWidth + 1, `${state.label}: a toolbar group stays inside the viewport`);
@@ -160,7 +162,7 @@ try {
       assert.ok(actions.width >= toolbar.toolbarWidth * 0.3,
         `${state.label}: the create group fills the middle instead of leaving a gap (${actions.width}/${toolbar.toolbarWidth})`);
     } else {
-      assert.equal(toolbar.tabsOverflow, true, `${state.label}: the narrow tab strip scrolls instead of wrapping`);
+      assert.equal(toolbar.tabsOverflow, false, `${state.label}: the narrow strip still fits its five tabs`);
     }
 
     const panel = await page.evaluate(() => {

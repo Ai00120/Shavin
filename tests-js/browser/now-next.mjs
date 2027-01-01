@@ -6,6 +6,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView, activeViewName } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -76,16 +77,16 @@ assert.equal(await page.evaluate(() => document.body.dataset.mode), 'full', 'the
 assert.equal(await page.evaluate(() => window.ShavinApp.viewMode), 'nownext');
 
 // Reach the page from the tab as well.
-await page.locator('.tab[data-view="month"]').click();
+await openView(page, 'month');
 await page.waitForTimeout(200);
-await page.locator('.tab[data-view="nownext"]').click();
+await openView(page, 'nownext');
 await page.waitForTimeout(400);
 assert.equal(await page.locator('#calendarStage .now-next-view').count(), 1);
 assert.equal(await page.locator('#calendarStage .nn-card').count(), 3);
 assert.equal(await page.evaluate(() => document.body.dir), 'rtl', 'the page keeps the Persian RTL direction');
 assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.nn-item')).direction), 'rtl');
 assert.equal(await page.evaluate(() => document.getElementById('periodLabel').textContent), 'الان و بعدش');
-assert.equal(await page.locator('.tab[data-view="nownext"]').textContent(), 'الان و بعدش', 'the tab label comes from i18n');
+assert.equal(await activeViewName(page), 'الان و بعدش', 'the twin button label comes from i18n');
 
 const cardTitles = await page.locator('.nn-card-title').allTextContents();
 assert.deepEqual(cardTitles, ['اکنون', 'رویداد بعدی', 'کار مهم بعدی']);

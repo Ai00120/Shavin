@@ -10,6 +10,7 @@
 import { chromium } from 'playwright';
 import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
+import { openView } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 
@@ -113,7 +114,7 @@ assert.equal(seeded.defaultRetention, true, 'the 30-day cleanup is on by default
 // ---------- the Trash section lists every kind -----------------------------
 await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForTimeout(350);
-await page.locator('.tab[data-view="history"]').click();
+await openView(page, 'history');
 await page.waitForTimeout(300);
 
 const section = page.locator('#trashSection');
@@ -131,11 +132,11 @@ assert.ok((await page.locator('#trashCount').textContent()).includes(await t('tr
 assert.ok((await page.locator('#trashCount').textContent()).length > 0, 'the count and the bytes are shown together');
 
 // An active view never shows a trashed record.
-await page.locator('.tab[data-view="month"]').click();
+await openView(page, 'month');
 await page.waitForTimeout(250);
 assert.equal(await page.locator('.calendar-stage').getByText('رویداد سطل بازیافت').count(), 0);
 assert.ok((await page.locator('.calendar-stage').getByText('رویداد فعال').count()) > 0);
-await page.locator('.tab[data-view="history"]').click();
+await openView(page, 'history');
 await page.waitForTimeout(250);
 
 // ---------- a restore brings the record back with its stored shape ---------
@@ -168,7 +169,7 @@ await page.reload({ waitUntil: 'networkidle' });
 await ready();
 await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForTimeout(300);
-await page.locator('.tab[data-view="history"]').click();
+await openView(page, 'history');
 await page.waitForTimeout(300);
 assert.equal(await page.locator('#trashList .trash-row').count(), 3, 'the Trash is restored after a reload');
 assert.equal(await page.locator('.trash-row[data-trash-kind="inbox"]').count(), 1);

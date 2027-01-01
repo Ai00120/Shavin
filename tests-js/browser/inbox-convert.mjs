@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -28,7 +29,7 @@ const openInbox = async () => {
   await page.waitForTimeout(400);
   await page.evaluate(() => window.ShavinBridge.mode('full'));
   await page.waitForTimeout(250);
-  await page.locator('.tab[data-view="inbox"]').click();
+  await openView(page, 'inbox');
   await page.waitForTimeout(250);
 };
 

@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -104,8 +105,8 @@ assert.equal(seeded.zone, 'Asia/Tehran', 'the app uses the zone of the browser c
 // ---------- reach the page from the full surface ----------
 await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForTimeout(250);
-assert.equal((await page.locator('.tab[data-view="search"]').textContent()).trim(), 'جست‌وجو');
-await page.locator('.tab[data-view="search"]').click();
+assert.equal(await page.locator('#fullSearch').getAttribute('aria-label'), 'جست‌وجو', 'the header control is the search entry');
+await openView(page, 'search');
 await page.waitForTimeout(250);
 assert.equal(await page.evaluate(() => window.ShavinApp.viewMode), 'search');
 assert.equal(await page.locator('#periodLabel').textContent(), await t('search'));
@@ -287,7 +288,7 @@ await ready();
 assert.equal(await projection(), persisted, 'the reload kept the same document');
 await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForTimeout(200);
-await page.locator('.tab[data-view="search"]').click();
+await openView(page, 'search');
 await page.waitForTimeout(200);
 await page.locator('#searchQuery').fill('گزارش');
 await page.waitForTimeout(200);

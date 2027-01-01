@@ -14,6 +14,7 @@ import { createDefaultData, serializeData, SCHEMA_VERSION } from '../../src/Shav
 import {
   TRADE_FIELDS, createTradeEntry, updateTradeEntry, approveTradePlan, skipTradePlan, recordTradeOutcome
 } from '../../src/ShavinCalendar.App/Web/js/core/trade-journal.js';
+import { openView } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -151,7 +152,7 @@ const ready = async () => {
 const openTrades = async () => {
   await page.evaluate(() => window.ShavinBridge.mode('full'));
   await page.waitForTimeout(250);
-  await page.locator('.tab[data-view="trades"]').click();
+  await openView(page, 'trades');
   await page.waitForTimeout(250);
 };
 const loc = (value) => page.evaluate((n) => window.ShavinApp.localize(n), value);

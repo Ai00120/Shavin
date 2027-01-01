@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -87,7 +88,7 @@ const t = (key, params = {}) => page.evaluate(([k, p]) => window.ShavinApp.t(k, 
 const openTrades = async () => {
   await page.evaluate(() => window.ShavinBridge.mode('full'));
   await page.waitForTimeout(250);
-  await page.locator('.tab[data-view="trades"]').click();
+  await openView(page, 'trades');
   await page.waitForTimeout(250);
 };
 const trades = () => page.evaluate(() => window.ShavinApp.data.trades.map((entry) => ({ ...entry })));

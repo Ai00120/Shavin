@@ -12,6 +12,7 @@ import {
 } from '../src/ShavinCalendar.App/Web/js/core/now-next.js';
 import { normalizeEvent, normalizeTask } from '../src/ShavinCalendar.App/Web/js/core/model.js';
 import { expandOccurrences } from '../src/ShavinCalendar.App/Web/js/core/recurrence.js';
+import { ALL_VIEWS, isPrimary, viewForShortcut, viewLabelKey } from '../src/ShavinCalendar.App/Web/js/core/view-nav.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
@@ -283,12 +284,17 @@ test('the page is reachable from the full view and the popup, and is read-only',
   const viewsJs = read('src/ShavinCalendar.App/Web/js/ui/views.js');
   const coreJs = read('src/ShavinCalendar.App/Web/js/core/now-next.js');
 
-  assert.match(indexHtml, /<button class="tab" data-view="nownext" role="tab"/);
+  // ADR-019: the supporting pages left the flat tab strip for the twin
+  // button's grouped menu, and setView still accepts every modelled view.
+  assert.ok(ALL_VIEWS.includes('nownext'), 'the model still declares the page');
+  assert.equal(isPrimary('nownext'), false, 'the page is a supporting view, never a tab');
+  assert.match(indexHtml, /id="viewMenu"/, 'the grouped menu holds the supporting pages');
+  assert.match(appJs, /ALL_VIEWS\.includes\(mode\)/, 'setView accepts the mode');
   assert.match(indexHtml, /<button class="icon-btn" id="popupNowNext"/);
   // The accepted-view list is allowed to grow; only membership matters here.
-  assert.match(appJs, /'nownext'[^\]]*\]\.includes\(mode\)/, 'setView accepts the new mode');
   assert.match(appJs, /this\.viewMode === 'nownext'\) content = renderNowNext\(this\)/);
-  assert.match(appJs, /tab\.dataset\.view === 'nownext' \? 'nowNext' : tab\.dataset\.view/, 'the tab label is localised');
+  assert.match(appJs, /tab\.textContent = this\.t\(viewLabelKey\(tab\.dataset\.view\)\)/, 'the tab label is localised');
+  assert.equal(viewLabelKey('nownext'), 'nowNext', 'the label key keeps the nowNext spelling');
   assert.match(appJs, /click\('popupNowNext', \(\) => this\.openNowNext\(\)\)/);
   assert.match(viewsJs, /export function renderNowNext\(state\)/);
 

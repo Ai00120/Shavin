@@ -166,10 +166,24 @@ export function renderSearch(state) {
 
   // The stage is a polite live region, so the page opts out and keeps its own
   // small count region that announces the new total only.
+  // Search is reached from wherever the reader was, so the page carries its own
+  // way back instead of being a dead end (ADR-019).
+  const back = h('button', {
+    type: 'button',
+    class: 'subtle-btn search-back',
+    id: 'searchBack',
+    onclick: () => state.closeSearchView()
+  }, state.t('searchBack'));
+
   return h('div', { class: 'search-view', 'aria-live': 'off' }, [
     h('header', { class: 'search-head' }, [
-      h('h2', { class: 'search-title-head' }, state.t('searchTitle')),
-      h('p', { class: 'search-intro' }, state.t('searchIntro'))
+      h('div', { class: 'search-head-row' }, [
+        back,
+        h('div', { class: 'search-head-text' }, [
+          h('h2', { class: 'search-title-head' }, state.t('searchTitle')),
+          h('p', { class: 'search-intro' }, state.t('searchIntro'))
+        ])
+      ])
     ]),
     controls,
     h('div', { class: 'search-summary' }, [

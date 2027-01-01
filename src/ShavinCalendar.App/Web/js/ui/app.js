@@ -14,13 +14,18 @@ import { normalizeWindowState, windowPresentation } from './window-state.js';
 import { buildWindowChrome } from './window-chrome.js';
 import { createResizeCoalescer } from './resize-coalescer.js';
 import { renderPlan } from './render-plan.js';
-import { createIcon, setIcon } from './icons.js';
+import { createIcon, setIcon, VIEW_ICONS } from './icons.js';
 import { canHostOverlay } from './overlay-fit.js';
 import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
 import {
   quickMenuItems, menuIndexFor, clampMenuBox, wheelStepsMonth,
   createWheelMonthStepper, normalizeWheelDelta
 } from './quick-menu.js';
+import {
+  ALL_VIEWS, PRIMARY_VIEWS, SECONDARY_GROUPS, GROUP_LABEL_KEYS,
+  isPrimary, isSearchView, secondaryLabel, viewLabelKey, viewGroup,
+  viewForShortcut, shortcutFor, viewMenuRows, placeViewMenu
+} from '../core/view-nav.js';
 import {
   renderMonth, renderWeek, renderDay, renderYear, renderAgenda, renderNowNext, renderInbox,
   renderActivity, renderActivityResults, activitySummaryText, renderFocus, focusClockText,
@@ -165,6 +170,11 @@ export class ShavinApp {
     this.todayISO = this.localTodayISO();
     this.selectedISO = this.todayISO;
     this.viewMode = 'month';
+    // The page search was opened from, so closing it returns there (ADR-019).
+    this._viewBeforeSearch = null;
+    // The grouped-view popover is transient UI state, never a preference.
+    this._viewMenuOpen = false;
+    this._viewMenuIndex = -1;
     this.searchQuery = '';
     this.searchFilters = { category: null, priority: null };
     // The task filters are a session view over the day list, not a stored
@@ -891,17 +901,46 @@ export class ShavinApp {
   }
 
   setView(mode) {
-    if (!['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus', 'review', 'reports', 'trades', 'search'].includes(mode)) return;
+    if (!ALL_VIEWS.includes(mode)) return;
     const changed = this.viewMode !== mode;
+    // The search page is opened from wherever the reader was, so leaving it can
+    // return there instead of dropping them at the month grid.
+    if (isSearchView(mode) && !isSearchView(this.viewMode)) this._viewBeforeSearch = this.viewMode;
     this.viewMode = mode;
     if (mode === 'week' || mode === 'day') this.syncViewToSelection();
     // A real view change gets the short entrance; re-rendering the same view
     // (a selection, a save) must not replay it.
     if (changed) this.beginViewTransition();
+    document.body.dataset.view = mode;
     this.refresh();
     // Only a view change opens the timeline at the clock; a refresh, a resize or
     // a save never moves the scroll the user set (P2-1).
     if (changed) this.scrollTimelineToNow();
+  }
+
+  // Search is a page without a tab and without a menu row (ADR-019): the header
+  // control, `0` and Ctrl+F open it, Escape and its own back control return to
+  // the page it was opened from.
+  openSearchView() {
+    if (!isSearchView(this.viewMode)) this._viewBeforeSearch = this.viewMode;
+    this.closeViewMenu({ restoreFocus: false });
+    this.setView('search');
+    // The page is painted synchronously, so the field exists here; the frame
+    // hand-off is only the fallback for a sliced repaint.
+    const field = byId('searchQuery');
+    if (field) field.focus();
+    else requestAnimationFrame(() => byId('searchQuery')?.focus());
+    return true;
+  }
+
+  closeSearchView() {
+    if (!isSearchView(this.viewMode)) return false;
+    const previous = this._viewBeforeSearch && this._viewBeforeSearch !== 'search'
+      ? this._viewBeforeSearch
+      : PRIMARY_VIEWS[0];
+    this._viewBeforeSearch = null;
+    this.setView(previous);
+    return true;
   }
 
   // A day or week timeline opens on the current hour when it shows today. The
@@ -2698,6 +2737,12 @@ export class ShavinApp {
     const previous = this._mode;
     this._mode = next;
     document.body.dataset.mode = next;
+    // The popover is a full-surface control: another box must not leave it open
+    // over the dock or the popup.
+    if (next !== 'full') this.closeViewMenu({ restoreFocus: false });
+    // The page paints the surface it is on, so `data-view` is the state a reader
+    // (and a test) can read instead of the model.
+    document.body.dataset.view = this.viewMode;
     if (next !== 'full') this.applyWindowState({ mode: next, fullscreen: false, maximized: false, minimized: false });
     const map = { dock: byId('dockView'), popup: byId('popupView'), full: byId('fullView') };
     for (const [name, el] of Object.entries(map)) {
@@ -3152,6 +3197,126 @@ export class ShavinApp {
     if (this._contextMenuOpen === next) return;
     this._contextMenuOpen = next;
     this.syncDismissSuppression();
+  }
+
+  // ---------- view navigation: five tabs plus the twin button (ADR-019) ----------
+  // The twin button names and draws the page it opens, so a reader on a
+  // supporting page reads where they are even though no tab carries it.  The
+  // menu is rendered from `view-nav.js`, so a hint, an aria-checked state or a
+  // digit can never disagree with the tab strip.
+  renderViewNav() {
+    const button = byId('viewMore');
+    if (!button) return;
+    const name = this.t(viewLabelKey(this.viewMode));
+    setIcon(button.querySelector('.view-more-icon'), VIEW_ICONS[this.viewMode] || 'calendar');
+    const text = byId('viewMoreLabel');
+    if (text) text.textContent = name;
+    // The visible name stays the start of the accessible name (WCAG 2.5.3), and
+    // aria-current marks the supporting page no tab can mark as selected.
+    button.setAttribute('aria-label', this.t('viewMoreLabel', { view: name }));
+    button.setAttribute('title', this.t('viewMoreLabel', { view: name }));
+    button.setAttribute('aria-expanded', String(this._viewMenuOpen));
+    if (isPrimary(this.viewMode) || isSearchView(this.viewMode)) button.removeAttribute('aria-current');
+    else button.setAttribute('aria-current', 'true');
+    // The rows are painted with the surface, not on the first open: the menu is
+    // the button's aria-controls target, so it is always the full list.
+    this.renderViewMenu();
+  }
+
+  renderViewMenu() {
+    const menu = byId('viewMenu');
+    if (!menu) return;
+    menu.setAttribute('aria-label', this.t('viewMoreLabel', { view: this.t(viewLabelKey(this.viewMode)) }));
+    replace(menu, SECONDARY_GROUPS.map((group) => h('div', {
+      class: 'view-menu-group',
+      role: 'group',
+      'aria-label': this.t(GROUP_LABEL_KEYS[group.id])
+    }, [
+      h('div', { class: 'view-menu-title', role: 'presentation', 'aria-hidden': 'true' },
+        this.t(GROUP_LABEL_KEYS[group.id])),
+      ...group.views.map((view) => h('button', {
+        type: 'button',
+        role: 'menuitemradio',
+        tabindex: '-1',
+        class: `view-menu-item${view === this.viewMode ? ' active' : ''}`,
+        'aria-checked': String(view === this.viewMode),
+        // The printed digit is decorative for a screen reader; the shortcut
+        // itself is announced from the same table.
+        ...(shortcutFor(view) ? { 'aria-keyshortcuts': shortcutFor(view) } : {}),
+        dataset: { view },
+        onclick: () => this.activateViewMenuItem(view)
+      }, [
+        h('span', { class: 'view-menu-icon', 'aria-hidden': 'true' }, [createIcon(VIEW_ICONS[view])]),
+        h('span', { class: 'view-menu-name' }, this.t(viewLabelKey(view))),
+        // Three supporting pages have no digit (the table is unchanged), so an
+        // empty key cap is left out rather than drawn as a blank box.
+        ...(shortcutFor(view) ? [h('kbd', { class: 'view-menu-key', 'aria-hidden': 'true' }, shortcutFor(view))] : [])
+      ]))
+    ])));
+  }
+
+  openViewMenu() {
+    const menu = byId('viewMenu');
+    const button = byId('viewMore');
+    if (!menu || !button) return false;
+    this.renderViewMenu();
+    menu.classList.remove('hidden');
+    menu.tabIndex = -1;
+    const box = menu.getBoundingClientRect();
+    const anchor = button.getBoundingClientRect();
+    const position = placeViewMenu({
+      anchor: { left: anchor.left, right: anchor.right, top: anchor.top, bottom: anchor.bottom },
+      width: box.width,
+      height: box.height,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      rtl: (document.body.dir || document.documentElement.dir) === 'rtl'
+    });
+    menu.style.left = `${position.left}px`;
+    menu.style.top = `${position.top}px`;
+    this._viewMenuOpen = true;
+    button.setAttribute('aria-expanded', 'true');
+    button.setAttribute('aria-controls', 'viewMenu');
+    this.focusViewMenuItem(this.viewMenuStartIndex());
+    return true;
+  }
+
+  // A radio menu opens on the checked row, or on the first row when the open
+  // page is a primary one and no row is checked.
+  viewMenuStartIndex() {
+    const items = [...(byId('viewMenu')?.querySelectorAll('.view-menu-item') || [])];
+    const active = items.findIndex((item) => item.getAttribute('aria-checked') === 'true');
+    return active < 0 ? 0 : active;
+  }
+
+  focusViewMenuItem(index) {
+    const items = [...(byId('viewMenu')?.querySelectorAll('.view-menu-item') || [])];
+    if (!items.length) return;
+    const next = Math.min(Math.max(Number(index) || 0, 0), items.length - 1);
+    this._viewMenuIndex = next;
+    items[next].focus();
+  }
+
+  closeViewMenu({ restoreFocus = true } = {}) {
+    const wasOpen = this._viewMenuOpen;
+    this._viewMenuOpen = false;
+    this._viewMenuIndex = -1;
+    byId('viewMenu')?.classList.add('hidden');
+    const button = byId('viewMore');
+    button?.setAttribute('aria-expanded', 'false');
+    if (wasOpen && restoreFocus) button?.focus();
+    return wasOpen;
+  }
+
+  toggleViewMenu() {
+    return this._viewMenuOpen ? this.closeViewMenu() : this.openViewMenu();
+  }
+
+  // A row is one destination: the menu closes with focus back on the twin
+  // button, which then names the page the reader landed on.
+  activateViewMenuItem(id) {
+    this.closeViewMenu();
+    this.setView(id);
   }
 
   // ---------- quick context menu (DCK-06) ----------
@@ -5347,6 +5512,7 @@ export class ShavinApp {
     surface('popupEvents', this.t('dayEvents'));
     surface('reminderTray', this.t('reminders'));
     surface('quickMenu', this.t('quickMenu'));
+    surface('viewMenu', this.t('viewMoreLabel', { view: this.t(viewLabelKey(this.viewMode)) }));
 
     label('popupClose', this.t('close'));
     label('popupFocus', this.t('focus'));
@@ -5562,20 +5728,22 @@ export class ShavinApp {
     for (const tab of document.querySelectorAll('.view-tabs .tab')) {
       const active = tab.dataset.view === this.viewMode;
       tab.classList.toggle('active', active);
-      // The data attribute is the routing key; the label comes from i18n, and
-      // "nownext" is spelled "nowNext" there.
-      tab.textContent = this.t(tab.dataset.view === 'nownext' ? 'nowNext' : tab.dataset.view);
+      // The data attribute is the routing key; the label comes from i18n.
+      tab.textContent = this.t(viewLabelKey(tab.dataset.view));
       tab.id = `view-tab-${tab.dataset.view}`;
       tab.setAttribute('role', 'tab');
       tab.setAttribute('aria-selected', String(active));
       tab.setAttribute('aria-controls', 'calendarStage');
       tab.tabIndex = active ? 0 : -1;
     }
+    this.renderViewNav();
     const stage = byId('calendarStage');
     const activeTab = document.querySelector(`.view-tabs .tab[data-view="${this.viewMode}"]`);
     if (stage) {
       stage.setAttribute('role', 'tabpanel');
-      stage.setAttribute('aria-labelledby', activeTab ? activeTab.id : '');
+      // A supporting page has no tab, so the twin button that named and opened
+      // it labels the panel instead of an empty reference.
+      stage.setAttribute('aria-labelledby', activeTab ? activeTab.id : 'viewMore');
       if (!stage.hasAttribute('tabindex')) stage.setAttribute('tabindex', '0');
     }
     let content;
@@ -6305,6 +6473,9 @@ export class ShavinApp {
       this.setContextMenuOpen(false);
     };
     document.addEventListener('pointerdown', (event) => {
+      if (this._viewMenuOpen && !event.target.closest?.('#viewMenu, #viewMore')) {
+        this.closeViewMenu({ restoreFocus: false });
+      }
       if (this._quickMenuOpen && !event.target.closest?.('#quickMenu')) {
         this.closeQuickMenu({ restoreFocus: false });
         return;
@@ -6363,7 +6534,9 @@ export class ShavinApp {
     click('fullFullscreen', () => bridge.fullscreen(!this._fullscreen));
     click('fullMaximize', () => bridge.maximize(!this._maximized));
     click('fullMinimize', () => bridge.minimize());
-    click('fullSearch', () => openSearch(this));
+    // The header search control opens the search page (ADR-019), the same one
+    // `0` and Ctrl+F reach; the record-search dialog stays on the quick menu.
+    click('fullSearch', () => this.openSearchView());
     click('fullSettings', () => openSettings(this));
     click('fullAddEvent', () => this.addEvent());
     click('fullAddTask', () => this.addTask());
@@ -6400,6 +6573,40 @@ export class ShavinApp {
         this.setView(tabs[next].dataset.view);
       });
     }
+
+    // The twin button opens the grouped menu; the menu itself is one column in
+    // both writing directions, so Up/Down are never mirrored, Home/End jump to
+    // the ends and Escape closes it and returns focus to the button.
+    click('viewMore', () => this.toggleViewMenu());
+    const viewMenu = byId('viewMenu');
+    if (viewMenu) {
+      viewMenu.addEventListener('keydown', (event) => {
+        if (!this._viewMenuOpen) return;
+        if (event.key === 'Escape' || event.key === 'Tab') {
+          event.preventDefault();
+          event.stopPropagation();
+          this.closeViewMenu();
+          return;
+        }
+        const count = viewMenu.querySelectorAll('.view-menu-item').length;
+        const next = menuIndexFor(event.key, this._viewMenuIndex, count);
+        if (next === null) {
+          // A digit is the shortcut the row prints, so it opens that page from
+          // inside the menu too and the menu does not stay open behind it.
+          const shortcutView = viewForShortcut(event.key);
+          if (!shortcutView) return;
+          event.preventDefault();
+          event.stopPropagation();
+          this.closeViewMenu();
+          this.setView(shortcutView);
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        this.focusViewMenuItem(next);
+      });
+      viewMenu.addEventListener('pointerdown', (event) => event.stopPropagation());
+    }
     const popupNote = byId('popupNote');
     if (popupNote) popupNote.addEventListener('input', () => { fitTextarea(popupNote); this._noteDebounced(this.selectedISO, popupNote.value); });
     const fullNote = byId('fullNote');
@@ -6434,9 +6641,24 @@ export class ShavinApp {
       // settles Escape.  Without this guard Escape in a dialog also dismissed
       // the popup/full surface behind it.
       if (document.querySelector('#modalRoot .modal-card')) return;
+      // Ctrl+F is the desktop convention for search and owns the key even in a
+      // text field, so the search page opens from wherever the reader is.
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+        && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        this.openSearchView();
+        return;
+      }
       // Escape in a text field leaves the field first; the popup stays open so
-      // a half-typed note is never dismissed by a single key press.
+      // a half-typed note is never dismissed by a single key press.  The search
+      // query is session state rather than a form to protect, so its Escape is
+      // the way back to the page the search was opened from.
       if (event.key === 'Escape' && event.target.matches('input,textarea,select')) {
+        if (isSearchView(this.viewMode) && this._mode === 'full') {
+          event.preventDefault();
+          this.closeSearchView();
+          return;
+        }
         event.target.blur();
         return;
       }
@@ -6458,6 +6680,19 @@ export class ShavinApp {
         return;
       }
       if (event.key === 'Escape') {
+        // Escape closes the shortest-lived surface first: the grouped menu, then
+        // the search page (back to the page it was opened from), and only then
+        // the popup/full surface itself.
+        if (this._viewMenuOpen) {
+          event.preventDefault();
+          this.closeViewMenu();
+          return;
+        }
+        if (isSearchView(this.viewMode) && this._mode === 'full') {
+          event.preventDefault();
+          this.closeSearchView();
+          return;
+        }
         // Escape leaves genuine fullscreen before it dismisses the surface, so
         // the user always has a visible keyboard exit.
         if (this._fullscreen) {
@@ -6478,8 +6713,7 @@ export class ShavinApp {
       else if (event.key === 'PageDown') this.navigate(1);
       else if (event.key === 'ArrowDown') this.select(addDaysToISO(this.selectedISO, 7));
       else if (event.key === 'ArrowUp') this.select(addDaysToISO(this.selectedISO, -7));
-      else if (event.key === '0') this.setView('search');
-      else if (/^[1-9]$/.test(event.key)) this.setView(['month', 'week', 'day', 'year', 'agenda', 'nownext', 'inbox', 'history', 'focus'][Number(event.key) - 1]);
+      else if (viewForShortcut(event.key)) this.setView(viewForShortcut(event.key));
     });
 
     window.addEventListener('online', () => {});

@@ -88,6 +88,10 @@ const assertTargets = (buttons, where) => {
   }
 };
 
+// ADR-019: the twin button draws the active view and names it in the same
+// control, so it is the one icon control that carries a visible label.
+const LABELLED_ICON_CONTROLS = new Set(['viewMore']);
+
 const assertIconSet = (buttons, where) => {
   const iconButtons = buttons.filter((button) => button.icon);
   assert.ok(iconButtons.length > 0, `${where}: icon buttons exist`);
@@ -97,7 +101,11 @@ const assertIconSet = (buttons, where) => {
     assert.equal(button.icon.strokeWidth, '1.8px', `${where} ${button.id}: one stroke width`);
     assert.equal(button.icon.fill, 'none', `${where} ${button.id}: icons are outline by default`);
     assert.match(button.icon.href, /^#icon-[a-z-]+$/, `${where} ${button.id}: the symbol is in the sprite`);
-    assert.ok(button.text === '', `${where} ${button.id}: an icon control has no font glyph`);
+    if (LABELLED_ICON_CONTROLS.has(button.id)) {
+      assert.match(button.text, /[\u0600-\u06FF]/, `${where} ${button.id}: the labelled twin names the active view`);
+    } else {
+      assert.ok(button.text === '', `${where} ${button.id}: an icon control has no font glyph`);
+    }
   }
 };
 
