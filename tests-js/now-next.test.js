@@ -278,7 +278,7 @@ test('both locales define every Now & Next string', () => {
   }
 });
 
-test('the page is reachable from the full view and the popup, and is read-only', () => {
+test('the page is reachable from the full view, and is read-only', () => {
   const indexHtml = read('src/ShavinCalendar.App/Web/index.html');
   const appJs = read('src/ShavinCalendar.App/Web/js/ui/app.js');
   const viewsJs = read('src/ShavinCalendar.App/Web/js/ui/views.js');
@@ -290,12 +290,13 @@ test('the page is reachable from the full view and the popup, and is read-only',
   assert.equal(isPrimary('nownext'), false, 'the page is a supporting view, never a tab');
   assert.match(indexHtml, /id="viewMenu"/, 'the grouped menu holds the supporting pages');
   assert.match(appJs, /ALL_VIEWS\.includes\(mode\)/, 'setView accepts the mode');
-  assert.match(indexHtml, /<button class="icon-btn" id="popupNowNext"/);
+  // P1: the daily popup carries no Now & Next shortcut; the page is reached
+  // from the full surface's grouped menu instead.
+  assert.doesNotMatch(indexHtml, /id="popupNowNext"/, 'the daily panel has no now/next button');
   // The accepted-view list is allowed to grow; only membership matters here.
   assert.match(appJs, /this\.viewMode === 'nownext'\) content = renderNowNext\(this\)/);
   assert.match(appJs, /tab\.textContent = this\.t\(viewLabelKey\(tab\.dataset\.view\)\)/, 'the tab label is localised');
   assert.equal(viewLabelKey('nownext'), 'nowNext', 'the label key keeps the nowNext spelling');
-  assert.match(appJs, /click\('popupNowNext', \(\) => this\.openNowNext\(\)\)/);
   assert.match(viewsJs, /export function renderNowNext\(state\)/);
 
   // No write path, no network, no unsafe HTML in the new code.

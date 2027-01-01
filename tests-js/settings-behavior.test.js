@@ -35,10 +35,11 @@ test('the reference clock and "today" follow the stored time zone', () => {
   assert.equal(app.localTodayISO(), '2030-01-02', 'localTodayISO reads the reference clock');
 });
 
-test('every clock renderer uses the reference clock, not the machine clock', () => {
-  assert.match(APP, /clock\.textContent = this\.formatTime\(this\.referenceWallTime\(\)\.time\);/);
-  assert.match(APP, /byId\('popupClock'\)\.textContent = this\.formatTime\(this\.referenceWallTime\(\)\.time\);/);
-  assert.match(APP, /byId\('fullClock'\)\.textContent = this\.formatTime\(this\.referenceWallTime\(\)\.time\);/);
+test('every remaining clock renderer uses the reference clock, not the machine clock', () => {
+  // P1: only the full surface header still renders a clock (the dock circle
+  // and the daily panel carry none), and it reads the reference clock.
+  assert.match(APP, /byId\('fullClock'\)\.textContent = this\.formatTime\(this\.referenceWallTime\(\)\.time\);|fullClock\.textContent = this\.formatTime\(wall\.time\)/);
+  assert.doesNotMatch(APP, /dockClock|popupClock/, 'no dock or popup clock remains to render');
   assert.doesNotMatch(APP, /formatTime\(`\$\{String\(new Date\(\)\.getHours\(\)\)/);
   assert.match(APP, /this\.todayISO = this\.localTodayISO\(\);/);
 });

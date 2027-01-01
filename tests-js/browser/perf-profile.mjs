@@ -56,13 +56,13 @@ const refreshTimes = (times = 5) => page.evaluate((runs) => {
 // ---- dock mode: the popup and the full surface are hidden and untouched ----
 await page.evaluate(() => window.ShavinBridge.mode('dock'));
 await resetCounts();
-const popupGridBefore = await page.evaluate(() => document.getElementById('popupGrid').innerHTML);
+const popupTreeBefore = await page.evaluate(() => document.getElementById('popupView').innerHTML);
 const dockRefreshMs = await refreshTimes();
 const dockCounts = await counts();
 assert.deepEqual(dockCounts, { dock: 5, popup: 0, full: 0 },
   `a dock repaint must not render a hidden surface (got ${JSON.stringify(dockCounts)})`);
-const popupGridAfter = await page.evaluate(() => document.getElementById('popupGrid').innerHTML);
-assert.equal(popupGridAfter, popupGridBefore, 'a dock repaint leaves the hidden popup tree alone');
+const popupTreeAfter = await page.evaluate(() => document.getElementById('popupView').innerHTML);
+assert.equal(popupTreeAfter, popupTreeBefore, 'a dock repaint leaves the hidden popup tree alone');
 
 // ---- popup mode: only the popup is repainted, and it is complete ----
 await page.evaluate(() => window.ShavinBridge.mode('popup'));
@@ -74,13 +74,13 @@ assert.deepEqual(popupCounts, { dock: 0, popup: 5, full: 0 },
 const popupState = await page.evaluate(() => ({
   cells: document.querySelectorAll('#popupGrid .day').length,
   title: document.getElementById('popupTitle').textContent,
-  expected: window.ShavinApp.formatDate(window.ShavinApp.selectedISO),
+  expected: window.ShavinApp.formatDate(window.ShavinApp.todayISO),
   summary: document.getElementById('popupSummary').textContent.trim().length,
   visible: !document.getElementById('popupView').classList.contains('hidden'),
   dockHidden: document.getElementById('dockView').classList.contains('hidden')
 }));
-assert.equal(popupState.cells, 42, 'the popup month grid still has six weeks of days');
-assert.equal(popupState.title, popupState.expected, 'the popup title still follows the selected day');
+assert.equal(popupState.cells, 0, 'the daily panel paints no calendar cells');
+assert.equal(popupState.title, popupState.expected, 'the popup title follows today');
 assert.ok(popupState.summary > 0, 'the popup summary is still rendered');
 assert.ok(popupState.visible && popupState.dockHidden, 'only the popup surface is visible');
 
@@ -107,13 +107,14 @@ const nextISO = await page.evaluate(() => {
 await page.evaluate(() => window.ShavinBridge.mode('popup'));
 const popupAfterSelect = await page.evaluate(() => ({
   title: document.getElementById('popupTitle').textContent,
-  expected: window.ShavinApp.formatDate(window.ShavinApp.selectedISO),
+  expected: window.ShavinApp.formatDate(window.ShavinApp.todayISO),
   selected: document.querySelectorAll('#popupGrid .day.selected').length
 }));
 assert.equal(popupAfterSelect.title, popupAfterSelect.expected,
-  'opening the popup renders the day that was selected while it was hidden');
-assert.equal(popupAfterSelect.selected, 1, 'exactly one day is marked selected in the popup grid');
-assert.equal(popupAfterSelect.expected, await page.evaluate((iso) => window.ShavinApp.formatDate(iso), nextISO));
+  'opening the popup renders today even though another day was selected while it was hidden');
+assert.equal(popupAfterSelect.selected, 0, 'the daily panel marks no selected day cell');
+assert.equal(await page.evaluate(() => window.ShavinApp.selectedISO), nextISO,
+  'the full surface selection itself is unchanged by opening the daily panel');
 
 // ---- shared chrome is not a surface: the focus ring follows every mode ----
 await page.evaluate(() => {
@@ -136,8 +137,8 @@ await page.evaluate(() => window.ShavinBridge.mode('dock'));
 await resetCounts();
 await refreshTimes(3);
 assert.deepEqual(await counts(), { dock: 3, popup: 0, full: 0 }, 'returning to the dock renders only the dock');
-assert.ok(await page.evaluate(() => document.getElementById('dockDay').textContent.trim().length > 0),
-  'the dock orb still shows its day');
+assert.ok(await page.evaluate(() => document.getElementById('dockPrimary').textContent.trim().length > 0),
+  'the dock circle still shows its primary date line');
 
 // ---- the narrowed single-day index still finds every spanning occurrence ----
 // PERF-01: a one-day question now builds a window as wide as the longest

@@ -102,7 +102,11 @@ async function openFullSettings(page) {
 
 async function openPopupSettings(page) {
   await setMode(page, 'popup');
-  await page.evaluate(() => document.getElementById('popupSettings').click());
+  await page.evaluate(async () => {
+  document.getElementById('popupFull')?.click();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  document.getElementById('fullSettings')?.click();
+});
   await page.waitForSelector('#settingsPanels');
   await page.waitForTimeout(120);
 }

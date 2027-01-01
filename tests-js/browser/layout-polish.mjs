@@ -275,7 +275,7 @@ try {
       const popup = document.getElementById('popupView');
       const note = document.querySelector('.quick-note');
       const field = document.getElementById('popupNote');
-      const grid = document.getElementById('popupGrid');
+      const grid = document.getElementById('popupGrid'); // absent since P1; box kept for diagnostics
       const list = document.getElementById('popupEvents');
       const footer = document.querySelector('.popup-foot');
       const clear = document.getElementById('popupClearNote');
@@ -293,19 +293,20 @@ try {
         list: box(list),
         footer: box(footer),
         clear: box(clear),
-        days: document.querySelectorAll('#popupGrid .day').length
+        days: document.querySelectorAll('#popupGrid .day').length,
+        noteHeight: field.getBoundingClientRect().height,
       };
     });
-    assert.equal(layout.days, 42, `${size.label} popup: a full month stays rendered`);
+    assert.equal(layout.days, 0, `${size.label} popup: the daily panel renders no calendar cells`);
     assert.ok(layout.popup.width <= layout.viewport.width + 1 && layout.popup.height <= layout.viewport.height + 1,
       `${size.label} popup: the surface fits the native frame instead of stretching`);
     assert.ok(layout.popup.scrollHeight <= layout.popup.clientHeight + 1,
       `${size.label} popup: nothing is clipped (${layout.popup.scrollHeight} > ${layout.popup.clientHeight})`);
     assert.ok(layout.field.height >= layout.field.minHeight - 1 && layout.field.height <= layout.field.maxHeight + 1,
       `${size.label} popup: the note field respects its height bounds (${layout.field.height})`);
-    assert.ok(layout.note.height <= layout.viewport.height * 0.22,
-      `${size.label} popup: the day note stays compact (${layout.note.height}/${layout.viewport.height})`);
-    assert.ok(layout.grid.height >= 220, `${size.label} popup: the month grid keeps its rows (${layout.grid.height})`);
+    assert.ok(layout.field.height >= 120,
+      `${size.label} popup: the daily note editor stays spacious (${layout.field.height})`);
+    assert.equal(layout.grid.height, 0, `${size.label} popup: there is no month grid to keep rows for`);
     assert.ok(layout.list.height >= size.listMin,
       `${size.label} popup: the event list gets the leftover height (${layout.list.height} < ${size.listMin})`);
     assert.ok(layout.footer.bottom <= layout.viewport.height + 1, `${size.label} popup: the footer stays inside the window`);

@@ -105,8 +105,8 @@ assert.equal(await page.evaluate(() => document.activeElement?.id), 'captureText
 assert.equal(await page.evaluate(() => window.ShavinApp.viewMode), 'month', 'the calendar behind it is unchanged');
 assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.popup-head')).visibility), 'hidden',
   'the covered calendar leaves the tab order while the panel is open');
-assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#popupGrid')).visibility), 'hidden',
-  'the day grid behind the panel is hidden too, even after a re-render');
+assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.popup-content')).visibility), 'hidden',
+  'the daily content behind the panel is hidden too, even after a re-render');
 
 // ---------- a capture goes to the inbox and nowhere else ----------
 const captured = 'زنگ به دکتر — فردا ۱۰ صبح';
@@ -177,10 +177,10 @@ await page.waitForTimeout(300);
 assert.equal(await page.evaluate(() => window.__pwned), undefined, 'user text is never executed as markup');
 assert.equal(await page.evaluate(() => window.ShavinApp.data.inbox[2].rawText), '<img src=x onerror="window.__pwned=1">');
 
-// ---------- the popup button opens the same panel ----------
+// ---------- the popup surface opens the same panel (hotkey path) ----------
 await page.evaluate(() => window.ShavinBridge.mode('popup'));
 await page.waitForTimeout(200);
-await page.click('#popupCapture');
+await page.evaluate(() => window.ShavinApp.openQuickCapture());
 await page.waitForTimeout(200);
 assert.equal(await page.locator('#capturePanel').isVisible(), true);
 assert.equal(await page.evaluate(() => document.activeElement?.id), 'captureText');
@@ -198,7 +198,7 @@ assert.equal(await page.evaluate(() => window.ShavinApp.hotkeyState.registered),
 assert.match(await page.evaluate(() => window.ShavinApp.hotkeyStateText()), /برنامه دیگری/);
 assert.match(await page.locator('#toast').textContent(), /برنامه دیگری/);
 assert.equal(await page.locator('#popupView').isVisible(), true, 'a hotkey failure never hides the calendar');
-assert.equal(await page.locator('.days-grid .day').count() > 0, true, 'the calendar still renders');
+assert.ok((await page.locator('#popupTitle').textContent()).trim().length > 0, 'the daily panel still renders today');
 
 // A denied registration reads as a permission problem, not a conflict.
 await page.evaluate(() => window.ShavinHost.hotkeyStateChanged({ ok: true, enabled: true, registered: false, reason: 'AccessDenied' }));
@@ -207,7 +207,9 @@ assert.match(await page.evaluate(() => window.ShavinApp.hotkeyStateText()), /ا�
 
 // ---------- the settings field changes the gesture through the host ----------
 await page.evaluate(() => window.ShavinHost.hotkeyStateChanged({ ok: true, enabled: true, registered: true, gesture: 'Ctrl+Alt+S' }));
-await page.click('#popupSettings');
+await page.click('#popupFull');
+await page.waitForTimeout(300);
+await page.click('#fullSettings');
 await page.waitForSelector('#settingsPanels');
 await selectSettingsSection(page, 'automation');
 await page.waitForTimeout(250);

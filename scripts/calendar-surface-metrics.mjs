@@ -116,20 +116,13 @@ try {
   await page.evaluate(() => window.ShavinBridge.mode('popup'));
   await page.waitForTimeout(400);
   out.popupCell = await page.evaluate(() => {
-    const visibleText = (root) => [...root.querySelectorAll('*')]
-      .filter((el) => !el.children.length && el.textContent.trim() && el.getClientRects().length);
-    const cells = [...document.querySelectorAll('#popupGrid .day')];
-    const busiest = cells.reduce((best, cell) => (visibleText(cell).length > visibleText(best).length ? cell : best), cells[0]);
-    const rect = busiest.getBoundingClientRect();
-    const sizes = cells.flatMap((cell) => visibleText(cell).map((el) => parseFloat(getComputedStyle(el).fontSize)));
+    // P1: the popup is the daily panel; there are no compact cells to measure.
+    const note = document.getElementById('popupNote');
     return {
-      width: Math.round(rect.width),
-      height: Math.round(rect.height),
-      encodings: visibleText(busiest).length,
-      smallestFont: Math.min(...sizes),
-      eventDaysWithDot: [...document.querySelectorAll('#popupGrid .day')]
-        .filter((cell) => /رویداد|event/i.test(cell.getAttribute('aria-label') || ''))
-        .filter((cell) => cell.querySelector('.dot.event')).length
+      cells: document.querySelectorAll('#popupGrid .day').length,
+      title: document.getElementById('popupTitle')?.textContent ?? '',
+      noteHeight: note ? Math.round(note.getBoundingClientRect().height) : 0,
+      noteFont: note ? parseFloat(getComputedStyle(note).fontSize) : 0
     };
   });
   await page.close();

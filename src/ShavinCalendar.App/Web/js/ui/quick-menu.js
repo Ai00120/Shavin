@@ -11,24 +11,30 @@ export const WHEEL_MONTH_COOLDOWN_MS = 150;
 export const WHEEL_LINE_HEIGHT_PX = 16;
 export const WHEEL_PAGE_HEIGHT_PX = 100;
 
-// Only destinations that already exist in this build are listed: the event and
-// task editors, search, settings, and — in the popup only — the pin toggle and
-// closing it. A menu entry without a target would be a silent failure, so none
-// is invented here. The full surface has no popup pin or close, so it offers
-// the four destinations it really owns.
+// Only destinations that already exist on the surface are listed.  The full
+// surface offers the event and task editors, search and settings; the daily
+// popup offers the editors plus its own pin toggle and close, and nothing
+// else.  A menu entry without a target would be a silent failure, so none is
+// invented here.
 export function quickMenuItems({ pinned = false, t = null, surface = 'popup' } = {}) {
   const label = (key, fallback) => (typeof t === 'function' ? t(key) : fallback);
-  const items = [
+  // The daily panel (P1) is a writing surface: its menu keeps only what the
+  // panel itself owns — adding to today, pinning and closing.  Search and
+  // settings live on the full surface, so they are not offered here.
+  if (surface === 'popup') {
+    return [
+      { id: 'add-event', label: label('addEvent', 'Add event'), icon: 'plus' },
+      { id: 'add-task', label: label('addTask', 'Add task'), icon: 'check' },
+      { id: 'pin', label: pinned ? label('unpin', 'Unpin popup') : label('pin', 'Pin popup'), icon: 'pin', separatorBefore: true },
+      { id: 'close', label: label('close', 'Close'), icon: 'close' }
+    ];
+  }
+  return [
     { id: 'add-event', label: label('addEvent', 'Add event'), icon: 'plus' },
     { id: 'add-task', label: label('addTask', 'Add task'), icon: 'check' },
     { id: 'search', label: label('search', 'Search'), icon: 'search' },
     { id: 'settings', label: label('settings', 'Settings'), icon: 'settings' }
   ];
-  if (surface === 'popup') {
-    items.push({ id: 'pin', label: pinned ? label('unpin', 'Unpin popup') : label('pin', 'Pin popup'), icon: 'pin', separatorBefore: true });
-    items.push({ id: 'close', label: label('close', 'Close'), icon: 'close' });
-  }
-  return items;
 }
 
 // Vertical menu navigation. A menu is a single column in both writing

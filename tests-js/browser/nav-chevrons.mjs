@@ -67,23 +67,11 @@ await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'networkidle' });
 await ready();
 
-// ---------- RTL: popup month navigation ----------
+// ---------- RTL: the daily popup has no month navigation (P1) ----------
 await setMode('popup');
 assert.equal(await page.evaluate(() => document.body.dir), 'rtl', 'the popup is RTL');
-assert.equal(await glyph('#popupPrev'), '#icon-chevron-left', 'Previous keeps its LTR glyph');
-assert.equal(await glyph('#popupNext'), '#icon-chevron-right', 'Next keeps its LTR glyph');
-await assertMirrored('#popupPrev', 'RTL');
-await assertMirrored('#popupNext', 'RTL');
-const prevLabel = await page.locator('#popupPrev').getAttribute('aria-label');
-assert.ok(prevLabel && prevLabel.length > 0, 'Previous keeps an accessible label');
-
-const popupStart = await monthIndex();
-await page.locator('#popupPrev').click();
-await page.waitForTimeout(220);
-assert.equal(await monthIndex(), popupStart - 1, 'Popup Previous still moves one month back');
-await page.locator('#popupNext').click();
-await page.waitForTimeout(220);
-assert.equal(await monthIndex(), popupStart, 'Popup Next still moves one month forward');
+assert.equal(await page.locator('#popupPrev').count(), 0, 'the daily panel has no Previous control');
+assert.equal(await page.locator('#popupNext').count(), 0, 'the daily panel has no Next control');
 await page.screenshot({ path: path.join(OUT, 'nav-chevrons-popup-rtl.png') });
 
 // ---------- RTL: full month navigation ----------
@@ -169,17 +157,8 @@ await assertNotMirrored('#reportNext', 'LTR');
 await assertNotMirrored('#decoyChevron', 'LTR');
 await setView('month');
 await setMode('popup');
-await assertNotMirrored('#popupPrev', 'LTR');
-await assertNotMirrored('#popupNext', 'LTR');
-assert.equal(await glyph('#popupPrev'), '#icon-chevron-left', 'the LTR glyph is unchanged');
-
-const ltrPopupStart = await monthIndex();
-await page.locator('#popupPrev').click();
-await page.waitForTimeout(220);
-assert.equal(await monthIndex(), ltrPopupStart - 1, 'LTR Popup Previous still moves one month back');
-await page.locator('#popupNext').click();
-await page.waitForTimeout(220);
-assert.equal(await monthIndex(), ltrPopupStart, 'LTR Popup Next still moves one month forward');
+assert.equal(await page.locator('#popupPrev').count(), 0, 'LTR daily panel has no Previous control');
+assert.equal(await page.locator('#popupNext').count(), 0, 'LTR daily panel has no Next control');
 await page.screenshot({ path: path.join(OUT, 'nav-chevrons-popup-ltr.png') });
 
 await setMode('full');

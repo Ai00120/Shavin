@@ -179,7 +179,9 @@ await toDock();
 // AC-4: an open modal suspends the hover close and the close resumes after it.
 await clickId('dockBtn');
 await page.waitForTimeout(150);
-await clickId('popupSettings');
+await clickId('popupFull');
+await page.waitForTimeout(300);
+await clickId('fullSettings');
 await page.waitForTimeout(250);
 assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 1, 'the settings modal is open');
 await leavePopup();
@@ -314,7 +316,9 @@ assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 0);
 // An open modal still suspends a host-reported leave.
 await clickId('dockBtn');
 await page.waitForTimeout(150);
-await clickId('popupSettings');
+await clickId('popupFull');
+await page.waitForTimeout(300);
+await clickId('fullSettings');
 await page.waitForTimeout(250);
 assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 1);
 await sendRegion('outside', 50);

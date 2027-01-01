@@ -246,7 +246,9 @@ const beforeBytes = await page.evaluate(() => window.ShavinApp.trashModel().byte
 assert.equal(typeof beforeBytes, 'number');
 await page.evaluate(() => window.ShavinBridge.mode('popup'));
 await page.waitForTimeout(250);
-await page.locator('#popupSettings').click();
+await page.locator('#popupFull').click();
+await page.waitForTimeout(300);
+await page.locator('#fullSettings').click();
 await page.waitForSelector('#settingsPanels');
 await selectSettingsSection(page, 'storage');
 await page.waitForTimeout(400);

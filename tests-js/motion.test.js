@@ -39,14 +39,14 @@ test('every interaction motion is short, token-based and restrained', () => {
   assert.match(themeMotionTest, /THEME_SWITCH_MS|theme-switch/i);
 });
 
-test('the dock capsule never moves: hover and press change paint only', () => {
+test('the dock circle never moves: hover and press change paint only', () => {
   const capsule = styleCss.match(/^\.dock-orb\{[^}]*\}/m)?.[0] ?? '';
-  // Only paint properties animate. A transform here would move the island
+  // Only paint properties animate. A transform here would move the circle
   // under the pointer, so its painted surface and the native hit-test
   // rectangle would no longer agree and the hover could flap.
   assert.doesNotMatch(capsule, /transition:[^;]*transform/);
   assert.match(capsule, /transition:box-shadow var\(--motion-base\) var\(--motion-ease\),background var\(--motion-base\) var\(--motion-ease\)/);
-  assert.match(capsule, /border-radius:calc\(var\(--dock-h\)\/2\)/, 'the motion work never restores the square orb');
+  assert.match(capsule, /border-radius:50%/, 'the motion work keeps the full-circle radius');
   // Hover and press warm the ring and deepen the shadow; neither translates
   // nor scales the capsule. Every rule that targets the orb is checked, so a
   // state rule cannot sneak a transform back in.

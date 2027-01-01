@@ -62,7 +62,6 @@ test('the painted header stays small while the pointer target reaches 36px', () 
   assert.match(css, /\.head-actions \.icon-btn\{[^}]*width:31px;height:31px/);
   assert.match(css, /\.head-actions \.icon-btn\{[^}]*--icon-hit-pad:3\.5px/);
   assert.match(css, /\.icon-btn::after\{[^}]*inset:calc\(-1 \* var\(--icon-hit-pad,2px\)\)/);
-  assert.match(css, /\.popup \.day::after\{[^}]*inset:-2px 0/);
   assert.match(css, /\.segmented button\{[^}]*min-height:36px/);
   assert.match(css, /\.note-foot \.text-btn\{[^}]*min-height:36px/);
   assert.match(css, /\.month-label\{[^}]*min-height:36px/);

@@ -134,7 +134,11 @@ await page.setViewportSize({ width: 400, height: 650 });
 await page.evaluate(() => window.ShavinBridge.mode('popup'));
 await page.waitForTimeout(500);
 assert.equal(await page.locator('#popupView').isVisible(), true);
-assert.equal(await page.locator('#popupGrid .day').count(), 42);
+// P1: the popup is a today-only daily panel — no calendar grid, the note
+// editor is its one prominent control.
+assert.equal(await page.locator('#popupGrid .day').count(), 0);
+assert.equal(await page.locator('#popupNote').isVisible(), true);
+assert.ok((await page.locator('#popupTitle').textContent()).trim().length > 0);
 await page.screenshot({ path: path.join(OUT, '10-popup-en-light.png') });
 
 // Back to Persian/dark for the Persian popup screenshot
@@ -142,8 +146,8 @@ await page.evaluate(() => { window.ShavinApp.setLocale('fa'); window.ShavinApp.u
 await page.waitForTimeout(500);
 await page.screenshot({ path: path.join(OUT, '11-popup-fa-dark.png') });
 
-// Dock at the default medium scale (148x72 native capsule window)
-await page.setViewportSize({ width: 148, height: 72 });
+// Dock at the default medium scale (88x88 native circular window)
+await page.setViewportSize({ width: 88, height: 88 });
 await page.evaluate(() => window.ShavinBridge.mode('dock'));
 await page.waitForTimeout(400);
 await page.screenshot({ path: path.join(OUT, '12-dock-fa-dark.png') });

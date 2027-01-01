@@ -264,50 +264,24 @@ const names = await page.evaluate(() => {
 assert.ok(names.total > 40, `the calendar surface is interactive (${names.total} controls)`);
 assert.deepEqual(names.unnamed, [], `every interactive calendar element keeps a name (${names.total} checked)`);
 
-// ---- P2-6: the compact popup cell stays readable ------------------------
+// ---- P2-6/P1: the daily popup has no compact cells; the full grid keeps
+// the density contract (chips replace dots) ------------------------------
 await page.setViewportSize({ width: 400, height: 650 });
 await page.evaluate(() => window.ShavinBridge.mode('popup'));
 await page.waitForTimeout(400);
-const popup = await page.evaluate(() => {
-  const cells = [...document.querySelectorAll('#popupGrid .day')];
-  const visibleText = (root) => [...root.querySelectorAll('*')]
-    .filter((el) => !el.children.length && el.textContent.trim() && el.getClientRects().length)
-    .map((el) => ({ text: el.textContent.trim(), cls: el.className, size: parseFloat(getComputedStyle(el).fontSize) }));
-  const busiest = cells.reduce((best, cell) => (visibleText(cell).length > visibleText(best).length ? cell : best), cells[0]);
-  const holiday = cells.find((cell) => cell.classList.contains('holiday'));
-  const rect = busiest.getBoundingClientRect();
+const daily = await page.evaluate(() => {
+  const note = document.getElementById('popupNote');
   return {
-    cell: { width: Math.round(rect.width), height: Math.round(rect.height) },
-    busiest: visibleText(busiest),
-    minFont: Math.min(...cells.flatMap((cell) => visibleText(cell).map((item) => item.size))),
-    holiday: holiday ? {
-      items: visibleText(holiday),
-      underline: getComputedStyle(holiday.querySelector('.num')).textDecorationLine,
-      label: holiday.getAttribute('aria-label')
-    } : null
+    cells: document.querySelectorAll('#popupGrid .day').length,
+    title: document.getElementById('popupTitle')?.textContent ?? '',
+    noteHeight: note?.getBoundingClientRect().height ?? 0,
+    noteFont: note ? parseFloat(getComputedStyle(note).fontSize) : 0
   };
 });
-assert.ok(popup.busiest.length <= 3, `a compact cell carries at most three encodings: ${popup.busiest.length}`);
-// The compact grid hides the chips, so the presence dot is the only event cue
-// it paints: it must never be suppressed there (P2-6).
-const popupCue = await page.evaluate(() => {
-  const withEvents = [...document.querySelectorAll('#popupGrid .day')]
-    .filter((cell) => /رویداد/.test(cell.getAttribute('aria-label') || ''));
-  return {
-    days: withEvents.length,
-    withDot: withEvents.filter((cell) => cell.querySelector('.dot.event')).length,
-    withChip: withEvents.filter((cell) => cell.querySelector('.event-chip')).length
-  };
-});
-assert.ok(popupCue.days > 0, 'the popup shows a day with events');
-assert.equal(popupCue.withDot, popupCue.days, `every popup day with events keeps its presence dot: ${JSON.stringify(popupCue)}`);
-assert.equal(popupCue.withChip, 0, 'the compact grid paints no chip');
-assert.ok(popup.minFont >= 10, `no visible text in a compact cell is under 10px: ${popup.minFont}`);
-if (popup.holiday) {
-  assert.match(popup.holiday.underline, /underline/, 'the holiday is a shape cue on the number');
-  assert.match(popup.holiday.label, /تعطیل/, 'the holiday stays in the accessible name');
-  assert.ok(popup.holiday.items.length <= 2, 'the holiday cell carries the number and the secondary date only');
-}
+assert.equal(daily.cells, 0, 'the daily panel paints no calendar cells');
+assert.ok(daily.title.trim().length > 0, 'the daily panel titles today');
+assert.ok(daily.noteHeight >= 100, `the daily note editor is spacious (${daily.noteHeight})`);
+assert.ok(daily.noteFont >= 10, `no daily-panel text is under 10px (note is ${daily.noteFont})`);
 await page.screenshot({ path: path.join(OUT, 'calendar-surface-popup-density.png') });
 
 // The month grid paints no event dot when it already paints a chip.

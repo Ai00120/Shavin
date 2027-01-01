@@ -52,11 +52,12 @@ test('the popup footer wraps instead of squeezing its primary button', () => {
   assert.match(rule('.popup-foot .primary-btn'), /flex:1 1 110px/);
 });
 
-test('the popup grid gains the week-number column the month grid has', () => {
-  assert.match(CSS, /body\.show-week-numbers \.popup \.weekdays,body\.show-week-numbers \.popup \.days-grid\{grid-template-columns:34px repeat\(7,minmax\(0,1fr\)\)\}/);
-  assert.match(APP, /const weekdayCells = this\.prefs\.weekNumbers \? \[h\('span', \{ class: 'weeknum-col', 'aria-hidden': 'true' \}, '#'\)\] : \[\];/);
-  assert.match(APP, /weekdayCells\.push\(h\('span'/);
-  assert.match(APP, /replace\(byId\('popupWeekdays'\), weekdayCells\);/);
+test('the week-number column belongs to the full month grid only', () => {
+  // P1: the daily popup has no month grid, so there is no popup week-number
+  // column to keep in step; the full month grid keeps its eight-column rule.
+  assert.match(CSS, /body\.show-week-numbers \.month-view \.weekdays,body\.show-week-numbers \.month-view \.days-grid\{grid-template-columns:34px repeat\(7,minmax\(0,1fr\)\)\}/);
+  assert.doesNotMatch(CSS, /body\.show-week-numbers \.popup/, 'the popup paints no week-number column');
+  assert.doesNotMatch(APP, /popupWeekdays/, 'the popup paints no weekday header');
 });
 
 test('the settings grid collapses to one column at the popup width', () => {
@@ -74,8 +75,9 @@ test('a short window grows or scrolls the month grid and popup content instead o
   assert.match(rule('.popup-content'), /overflow-y:auto/);
   assert.match(rule('.popup-content'), /min-height:0/);
   assert.match(short, /\.popup\{gap:6px;padding:10px;overflow:hidden\}/);
-  assert.match(short, /\.popup \.days-grid\{flex:none\}/);
-  assert.match(short, /\.popup \.quick-note textarea\{max-height:96px\}/);
+  // The daily note keeps a usable writing height at the short size and the
+  // content column scrolls around it instead of clipping the editor.
+  assert.match(short, /\.popup \.daily-note textarea\{min-height:104px\}/);
   assert.match(short, /\.popup-foot\{position:sticky;bottom:0;/);
 });
 

@@ -290,7 +290,9 @@ test('the focus page is reachable, documented and localised in both languages', 
   assert.equal(isPrimary('focus'), false, 'the page is a supporting view, never a tab');
   assert.match(indexHtml, /id="viewMenu"/, 'the grouped menu holds the supporting pages');
   assert.match(appJs, /ALL_VIEWS\.includes\(mode\)/, 'setView accepts the mode');
-  assert.match(indexHtml, /id="popupFocus"/);
+  // P1: the daily popup no longer carries a focus shortcut; the page stays
+  // reachable from the full surface's grouped menu, asserted above.
+  assert.doesNotMatch(indexHtml, /id="popupFocus"/, 'the daily panel has no focus button');
   assert.match(appJs, /this\.viewMode === 'focus'\) content = renderFocus\(this\)/);
   assert.match(viewsJs, /export function renderFocus\(state\)/);
   assert.match(packageJson, /"test:browser:focus": "node tests-js\/browser\/focus\.mjs"/);

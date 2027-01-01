@@ -293,7 +293,11 @@ await check('popup, full view and dialog get short entrance motion', async () =>
     assert.notEqual(popup.name, 'none', 'the popup has entrance motion');
     assert.ok(popup.duration > 0 && popup.duration < 0.2, `popup motion is under 200ms (${popup.duration}s)`);
 
-    await page.evaluate(() => document.getElementById('popupSettings').click());
+    await page.evaluate(async () => {
+  document.getElementById('popupFull')?.click();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  document.getElementById('fullSettings')?.click();
+});
     await page.waitForSelector('#settingsPanels');
     const dialog = await page.evaluate(() => {
       const card = document.querySelector('#modalRoot .modal-card');

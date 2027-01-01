@@ -232,13 +232,12 @@ async function scrollbarOf(page, selector) {
 
 // ---------- dock ----------
 {
-  const { context, page } = await openPage('high-contrast', 'dock', { width: 148, height: 72 });
+  const { context, page } = await openPage('high-contrast', 'dock', { width: 88, height: 88 });
   assert.equal(await page.evaluate(() => document.body.dataset.theme), 'high-contrast');
   assert.equal(await page.evaluate(() => document.documentElement.style.colorScheme), 'dark');
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent').trim()), '#ffd400');
-  await assertReadable(page, '#dockDay', 'high-contrast dock');
-  await assertReadable(page, '#dockClock', 'high-contrast dock');
-  await assertReadable(page, '#dockMonth', 'high-contrast dock');
+  await assertReadable(page, '#dockPrimary', 'high-contrast dock primary line');
+  await assertReadable(page, '#dockGregorian', 'high-contrast dock gregorian line');
   await assertAllTextReadable(page, 'high-contrast dock');
   await page.screenshot({ path: path.join(OUT, 'high-contrast-dock.png') });
   await context.close();
@@ -296,7 +295,9 @@ async function scrollbarOf(page, selector) {
 // ---------- settings from the 360 DIP popup ----------
 {
   const { context, page } = await openPage('high-contrast', 'popup', { width: 360, height: 600 });
-  await page.click('#popupSettings');
+  await page.click('#popupFull');
+  await page.waitForTimeout(300);
+  await page.click('#fullSettings');
   await page.waitForFunction(() => Boolean(document.querySelector('#modalRoot .modal-card')));
   await page.waitForTimeout(300);
   await assertReadable(page, '#themePicker .theme-option.on', 'high-contrast narrow settings');

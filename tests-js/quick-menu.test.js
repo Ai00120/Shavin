@@ -20,11 +20,13 @@ const indexHtml = read('src/ShavinCalendar.App/Web/index.html');
 const styleCss = read('src/ShavinCalendar.App/Web/style.css');
 const i18nJs = read('src/ShavinCalendar.App/Web/js/core/i18n.js');
 
-test('the menu lists only destinations that exist in this build', () => {
+test('the popup menu lists only destinations the daily panel owns', () => {
   const items = quickMenuItems();
-  assert.deepEqual(items.map((item) => item.id), ['add-event', 'add-task', 'search', 'settings', 'pin', 'close']);
+  // P1: search and settings left the popup menu with the popup toolbar; they
+  // remain full-surface destinations (asserted below).
+  assert.deepEqual(items.map((item) => item.id), ['add-event', 'add-task', 'pin', 'close']);
   assert.deepEqual(items.map((item) => item.label), [
-    'Add event', 'Add task', 'Search', 'Settings', 'Pin popup', 'Close'
+    'Add event', 'Add task', 'Pin popup', 'Close'
   ]);
   // Every entry must have a handler in the controller; a label without a
   // destination would be a silent failure.
@@ -36,7 +38,7 @@ test('the menu lists only destinations that exist in this build', () => {
 test('the menu labels come from the active locale', () => {
   const strings = { addEvent: 'A', addTask: 'B', search: 'C', settings: 'D', pin: 'E', unpin: 'F', close: 'G' };
   const items = quickMenuItems({ t: (key) => strings[key] });
-  assert.deepEqual(items.map((item) => item.label), ['A', 'B', 'C', 'D', 'E', 'G']);
+  assert.deepEqual(items.map((item) => item.label), ['A', 'B', 'E', 'G']);
   const pinned = quickMenuItems({ pinned: true, t: (key) => strings[key] });
   assert.equal(pinned.find((item) => item.id === 'pin').label, 'F', 'a pinned popup offers unpin');
   assert.equal(pinned.filter((item) => item.separatorBefore).length, 1, 'the pin group is separated once');
@@ -129,15 +131,18 @@ test('the stepper keeps its documented defaults', () => {
   assert.ok(WHEEL_MONTH_COOLDOWN_MS >= 80 && WHEEL_MONTH_COOLDOWN_MS <= 400);
 });
 
-test('both calendar surfaces own the same menu, the dock keeps the shortcut', () => {
+test('both surfaces own a menu, the dock keeps the shortcut, and the popup has no wheel paging', () => {
   assert.match(indexHtml, /<div id="quickMenu" class="quick-menu hidden" role="menu"/);
   assert.match(indexHtml, /id="popupEvents" data-wheel-scroll/);
   assert.match(styleCss, /\.quick-menu\{position:fixed/);
   assert.match(appJs, /openQuickMenu\(event, iso = this\.selectedISO\)/);
   assert.match(appJs, /if \(mode !== 'popup' && mode !== 'full'\) return false;/, 'the dock still has no menu');
-  assert.match(appJs, /popupView\.addEventListener\('wheel', \(event\) => this\.onPopupWheel\(event\), \{ passive: false \}\)/);
-  assert.match(appJs, /inCalendar: Boolean\(target\?\.closest\?\.\('#popupGrid'\)\)/);
-  assert.match(appJs, /scrollable: Boolean\(target\?\.closest\?\.\('\[data-wheel-scroll\]'\)\)/);
+  // P1 removed the popup mini-calendar, so there is no wheel month paging and
+  // no popup grid for a wheel gesture to target; the compact event list keeps
+  // its native scrolling through data-wheel-scroll.
+  assert.doesNotMatch(appJs, /onPopupWheel/, 'no popup wheel handler remains');
+  assert.doesNotMatch(appJs, /#popupGrid/, 'no popup grid remains to page');
+  assert.doesNotMatch(appJs, /navigateMonth\(step\)/, 'wheel paging never drives the full month step from the popup');
   assert.match(appJs, /event\.key === 'ContextMenu' \|\| \(event\.shiftKey && event\.key === 'F10'\)/);
   assert.match(viewsJs, /if \(state\.openQuickMenu\?\.\(event, cell\.iso\)\) return;/);
   assert.match(viewsJs, /state\.select\(cell\.iso\);\s*state\.addEvent\(cell\.iso\);/, 'the direct add is only the fallback');
@@ -147,16 +152,16 @@ test('the full surface offers only the destinations it owns', () => {
   const full = quickMenuItems({ surface: 'full' });
   assert.deepEqual(full.map((item) => item.id), ['add-event', 'add-task', 'search', 'settings']);
   assert.equal(full.filter((item) => item.separatorBefore).length, 0, 'no pin group without a pin');
-  // The popup keeps its pin and close, so the default surface is unchanged.
-  assert.equal(quickMenuItems().length, 6);
-  assert.equal(quickMenuItems({ surface: 'popup' }).length, 6);
+  // The popup menu is the smaller daily set: editors, pin and close only.
+  assert.equal(quickMenuItems().length, 4);
+  assert.equal(quickMenuItems({ surface: 'popup' }).length, 4);
 });
 
-test('the wheel pages a month, never a week or a year', () => {
+test('month paging still steps one month on the full surface, never from the popup wheel', () => {
   assert.match(appJs, /navigateMonth\(delta\)/);
   assert.match(appJs, /const index = this\.viewYear \* 12 \+ \(this\.viewMonth - 1\) \+ step;/);
-  assert.match(appJs, /if \(step\) this\.navigateMonth\(step\);/);
   assert.doesNotMatch(appJs, /this\.navigate\(step\)/);
+  assert.doesNotMatch(appJs, /onPopupWheel/, 'the popup wheel no longer pages anything');
 });
 
 test('the quick menu stays inside the existing safety boundaries', () => {

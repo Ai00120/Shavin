@@ -142,7 +142,7 @@ async function measureBrowser(browser, base, documentJson, datasetLabel, expecte
   const before = await pageMetrics(client);
   await page.goto(base, { waitUntil: 'load' });
   await page.waitForFunction(() => Boolean(window.ShavinApp && window.ShavinBridge
-    && document.getElementById('dockDay')?.textContent.trim().length));
+    && document.getElementById('dockPrimary')?.textContent.trim().length));
   const loadedEvents = await page.evaluate(() => window.ShavinApp.data.events.length);
   if (loadedEvents !== expectedEvents) {
     throw new Error(`the ${datasetLabel} dataset did not reach the page (${loadedEvents} of ${expectedEvents} events): ` +

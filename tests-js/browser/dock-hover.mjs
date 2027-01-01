@@ -89,7 +89,9 @@ assert.equal(await mode(), 'full', 'hover must be suppressed in full mode');
 // AC-3: an open modal suppresses hover even if the dock becomes visible.
 await page.evaluate(() => window.ShavinBridge.mode('popup'));
 await page.waitForTimeout(150);
-await page.locator('#popupSettings').click();
+await page.locator('#popupFull').click();
+await page.waitForTimeout(300);
+await page.locator('#fullSettings').click();
 await page.waitForTimeout(250);
 assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 1, 'the settings modal is open');
 await page.screenshot({ path: path.join(OUT, 'hover-settings.png') });

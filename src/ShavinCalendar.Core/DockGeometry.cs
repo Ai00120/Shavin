@@ -158,7 +158,7 @@ public static class DockGeometry
         PlaceDock(leftPx, topPx, sizeDip, sizeDip, area, marginDip);
 
     /// <summary>
-    /// The edge-island dock box: a capsule of widthDip x heightDip DIPs, clamped
+    /// The edge-island dock box: a circle of widthDip x heightDip DIPs (square at every scale), clamped
     /// inside the monitor work area by a margin that is also measured in device
     /// pixels so it stays a constant DIP gap on every scale.
     /// </summary>
