@@ -124,11 +124,12 @@ test('a title-bar restore is anchored to the pointer before the drag loop starts
   // then does the drag loop read its start point.
   const restore = mainWindow.match(/private void RestoreFromMaximizedForDrag\(\)[\s\S]*?\n    \}/)?.[0] ?? '';
   assert.ok(restore.length > 0, 'the restore helper exists');
-  const captured = restore.indexOf('_dragRestorePlacement = CaptureFullPlacement();');
+  const captured = restore.indexOf('var captured = CaptureFullPlacement();');
   const restored = restore.indexOf('SetWindowStateForDrag(WindowState.Normal);');
   const anchored = restore.indexOf('WindowRestoreAnchor.Anchor(');
   const placed = restore.indexOf('ApplyWindowPosition(left, top);');
   assert.ok(captured > 0 && captured < restored, 'the restore-down box is read before Windows restores the window');
+  assert.match(restore, /_dragRestorePlacement = hasRestoreBox/);
   assert.ok(restored < anchored && anchored < placed, 'the box is placed after the restore and before the loop');
   const drag = mainWindow.match(/private bool TryNativeDrag\(\)[\s\S]*?private WindowDragFacts ReadDragFacts/)?.[0] ?? '';
   assert.ok(drag.indexOf('RestoreFromMaximizedForDrag()') < drag.indexOf('RunDragLoop()'), 'the anchor runs before the loop reads its start');
