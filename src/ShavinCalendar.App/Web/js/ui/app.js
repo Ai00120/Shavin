@@ -3358,17 +3358,23 @@ export class ShavinApp {
   // One context menu for both calendar surfaces; a mode without a day cell
   // (the dock) makes the caller fall back to its own shortcut.
   openQuickMenu(event, iso = this.selectedISO) {
-    // The popup and the full surface share one month grid and one menu: a
-    // right-click means the same thing on both, and only a mode without a
-    // calendar (dock) or a missing menu falls back to the caller's shortcut.
+    // The popup and the full surface share one menu, but not one target: the
+    // full surface acts on its selected day, while the daily panel is pinned
+    // to today (P1) and its menu must neither retarget nor change the full
+    // surface's selection behind it. Only a mode without a calendar (dock)
+    // or a missing menu falls back to the caller's shortcut.
     const mode = document.body.dataset.mode || 'dock';
     if (mode !== 'popup' && mode !== 'full') return false;
     const menu = byId('quickMenu');
     if (!menu) return false;
     event?.preventDefault?.();
     this._quickMenuReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (iso && iso !== this.selectedISO) this.select(iso);
-    this._quickMenuIso = this.selectedISO;
+    if (mode === 'popup') {
+      this._quickMenuIso = this.popupISO();
+    } else {
+      if (iso && iso !== this.selectedISO) this.select(iso);
+      this._quickMenuIso = this.selectedISO;
+    }
     this._quickMenuMode = mode;
     this.renderQuickMenu();
     menu.classList.remove('hidden');
@@ -6426,10 +6432,19 @@ export class ShavinApp {
       popupView.addEventListener('pointerdown', enterPopup);
       popupView.addEventListener('pointerleave', () => this._dismiss.leave());
       popupView.addEventListener('pointercancel', () => this._dismiss.leave());
-      // The day cells open the quick menu themselves; a right-click on the
-      // popup chrome (header, summary, note) keeps the platform menu, which is
-      // also what suspends the hover close until the next interaction.
-      popupView.addEventListener('contextmenu', () => this.setContextMenuOpen(true));
+      // P1: the daily panel has no day cells, so the panel itself owns the
+      // right-click: anywhere except an editable field (or the capture panel
+      // layered over it) opens today's quick menu. Editable fields keep the
+      // platform menu; either way the open menu suspends the hover close.
+      popupView.addEventListener('contextmenu', (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target || target.closest('#capturePanel, #quickMenu')
+          || target.closest('input, textarea, select, [contenteditable]')) {
+          this.setContextMenuOpen(true);
+          return;
+        }
+        if (!this.openQuickMenu(event, this.popupISO())) this.setContextMenuOpen(true);
+      });
     }
 
     const quickMenu = byId('quickMenu');

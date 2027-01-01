@@ -197,7 +197,7 @@ assert.deepEqual(chrome, { prevented: false, hidden: true, contextFlag: true }, 
 await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
 await page.waitForTimeout(120);
 
-await page.locator('#popupTitle').focus();
+await page.locator('#popupPin').focus();
 await page.keyboard.press('Shift+F10');
 await page.waitForTimeout(150);
 menu = await menuState();
@@ -218,13 +218,15 @@ assert.equal((await menuState()).hidden, true, 'Escape closes the keyboard menu'
 assert.deepEqual(await page.evaluate(() => {
   const active = document.activeElement;
   return {
-    isTitle: active?.id === 'popupTitle',
+    isNote: active?.id === 'popupNote',
     inPopup: Boolean(active?.closest?.('#popupView'))
   };
-}), { isTitle: true, inPopup: true }, 'focus returns to the popup title');
+}), { isNote: true, inPopup: true }, 'focus returns to the daily note editor');
 assert.equal(await mode(), 'popup', 'closing the menu must not dismiss the popup');
 
-// The dedicated Menu key opens the same menu.
+// The dedicated Menu key opens the same menu (focus must be outside a text
+// field, so return to the pin button first).
+await page.locator('#popupPin').focus();
 await page.keyboard.press('ContextMenu');
 await page.waitForTimeout(150);
 assert.equal((await menuState()).hidden, false, 'the Menu key opens the menu');

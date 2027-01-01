@@ -218,3 +218,18 @@ test('dock and popup keep accessible names in both directions', () => {
   assert.ok(panel.indexOf('id="fullNote"') < panel.indexOf('id="panelAddEvent"'),
     'the note editor comes before the list add buttons in tab order');
 });
+
+test('the daily panel owns the right-click and its menu always targets today', () => {
+  // With no day cells left, a right-click on the panel chrome opens the
+  // trimmed popup menu for today; editable fields and the capture panel
+  // layered over the panel keep the platform menu.
+  assert.match(APP, /popupView\.addEventListener\('contextmenu', \(event\) => \{[\s\S]*?this\.openQuickMenu\(event, this\.popupISO\(\)\)/,
+    'a panel right-click opens the menu for today');
+  assert.match(APP, /target\.closest\('#capturePanel, #quickMenu'\)[\s\S]*?target\.closest\('input, textarea, select, \[contenteditable\]'\)/,
+    'editable fields and the capture panel keep the platform menu');
+  // The popup menu never retargets or reseeds the full surface selection:
+  // its ISO is re-derived from today, while the full menu keeps the
+  // selected-day contract.
+  assert.match(APP, /if \(mode === 'popup'\) \{\s*this\._quickMenuIso = this\.popupISO\(\);\s*\} else \{/,
+    'popup menu ISO is today, independent of the full selection');
+});
