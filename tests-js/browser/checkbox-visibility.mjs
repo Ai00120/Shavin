@@ -231,8 +231,10 @@ for (const theme of THEMES) {
   if (token === `${CHECK_SIZE}px`) pass(`${theme}: --check-size is the ${CHECK_SIZE}px token`);
   else fail(`${theme}: --check-size was "${token}"`);
 
-  const sizes = [...new Set(boxes.map((box) => `${box.width}x${box.height}`))];
-  if (sizes.length === 1 && sizes[0] === `${CHECK_SIZE}x${CHECK_SIZE}`) {
+  // getBoundingClientRect reports 20.000015 on a fractional device scale, so the
+  // reading is rounded to 0.1px: a real size change (16px, 21px) still fails.
+  const sizes = [...new Set(boxes.map((box) => `${box.width.toFixed(1)}x${box.height.toFixed(1)}`))];
+  if (sizes.length === 1 && sizes[0] === `${CHECK_SIZE.toFixed(1)}x${CHECK_SIZE.toFixed(1)}`) {
     pass(`${theme}: all ${boxes.length} checkboxes are ${CHECK_SIZE}×${CHECK_SIZE}`);
   } else {
     fail(`${theme}: checkbox sizes were ${sizes.join(', ')}`);
