@@ -15,7 +15,10 @@ import {
 } from '../src/ShavinCalendar.App/Web/js/core/updates.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
+// A Windows checkout uses CRLF, so every source is read with normalized line
+// endings; the patterns below are line-based and must not depend on the
+// platform that runs them.
+const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8').replace(/\r\n/g, '\n');
 
 const RELEASE_INFO = 'src/ShavinCalendar.Core/ReleaseInfo.cs';
 const HOST_WINDOW = 'src/ShavinCalendar.App/MainWindow.xaml.cs';

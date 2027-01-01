@@ -16,7 +16,9 @@ import { parseICS, serializeICS } from '../src/ShavinCalendar.App/Web/js/core/ic
 import { normalizeAttachment, isBlockedAttachmentName } from '../src/ShavinCalendar.App/Web/js/core/attachments.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
+// Normalized line endings: a Windows checkout is CRLF and the line-based
+// patterns in this file must match the same source on every platform.
+const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8').replace(/\r\n/g, '\n');
 const readJson = (relative) => JSON.parse(read(relative));
 
 const WEB = 'src/ShavinCalendar.App/Web';
