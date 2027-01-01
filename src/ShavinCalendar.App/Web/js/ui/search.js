@@ -12,6 +12,7 @@ import {
 const SEPARATOR = (state) => (state.locale === 'fa' ? '، ' : ', ');
 
 export function searchSummaryText(state, model = state.searchModel()) {
+  if (model.pending) return state.t('searchIndexing');
   const parts = [model.query.trim()
     ? state.t('searchCount', { n: state.localize(model.total), query: model.query.trim() })
     : state.t('searchTotal', { n: state.localize(model.total) })];
@@ -63,6 +64,16 @@ function resultRow(state, result) {
 
 export function renderSearchResults(state) {
   const model = state.searchModel();
+  if (model.pending) {
+    return h('div', { class: 'search-empty', id: 'searchIndexing', role: 'status', 'aria-live': 'polite' }, [
+      h('strong', {}, state.t('searchIndexing')),
+      h('progress', {
+        class: 'work-progress-bar', max: '100',
+        value: String(Number.isFinite(model.progress) ? Math.round(model.progress * 100) : 0),
+        'aria-label': state.t('searchIndexing')
+      })
+    ]);
+  }
   if (!model.results.length) {
     return h('div', { class: 'search-empty' }, [
       h('strong', {}, state.t(model.query.trim() ? 'searchNoMatch' : 'searchEmptyTitle')),

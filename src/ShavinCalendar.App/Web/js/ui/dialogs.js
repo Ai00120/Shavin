@@ -495,6 +495,39 @@ export function openImportPreview(state, parsed, fileName, onConfirm) {
   const modal = openModal(card, { wide: true });
 }
 
+/**
+ * A progress dialog for a sliced job (ADR-018): one bar, one percentage and one
+ * cancel button.  Closing it — by the button, Escape or an outside press —
+ * aborts the run through the returned signal, so a cancelled import has written
+ * nothing and the caller can say so.
+ */
+export function openWorkProgress(state, { titleKey, bodyKey }) {
+  const controller = new AbortController();
+  const bar = h('progress', {
+    class: 'work-progress-bar', max: '100', value: '0', 'aria-label': state.t(titleKey)
+  });
+  const value = h('span', { class: 'work-progress-value' }, state.t('workProgress', { percent: state.localize(0) }));
+  const card = h('div', { class: 'work-progress' }, [
+    h('h3', {}, state.t(titleKey)),
+    h('p', { class: 'muted' }, state.t(bodyKey)),
+    bar,
+    value,
+    h('div', { class: 'modal-actions' }, [
+      button(state.t('cancel'), 'subtle-btn', () => modal.close())
+    ])
+  ]);
+  const modal = openModal(card, { onClose: () => controller.abort() });
+  return {
+    signal: controller.signal,
+    update(ratio) {
+      const percent = Number.isFinite(ratio) ? Math.max(0, Math.min(100, Math.round(ratio * 100))) : 0;
+      bar.value = percent;
+      value.textContent = state.t('workProgress', { percent: state.localize(percent) });
+    },
+    close() { modal.close(); }
+  };
+}
+
 export function openDatePicker(state, currentISO, onPick) {
   const input = field('date', { value: currentISO });
   const card = h('div', {}, [

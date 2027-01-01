@@ -175,9 +175,60 @@ function parseDateTimeProp(prop, defaultTimeZone) {
   };
 }
 
+/** Lines per slice when the page drives the parse in slices (ADR-018). */
+export const ICS_STEP_LINES = 400;
+/** Raw characters unfolded and split as one scan unit (ADR-018). */
+export const ICS_SCAN_WINDOW_CHARS = 64 * 1024;
+
+/**
+ * The unfolded logical lines of one window at a time.
+ *
+ * Unfolding the whole file first was a single indivisible step (~26 ms at the
+ * 5 MB cap).  A window may only end on a real line break — never on a fold,
+ * which is a break followed by a space or a tab — so the windows unfold to
+ * exactly the lines the whole-text pass produces.
+ */
+function* icsLineWindows(text, windowChars) {
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(text.length, start + windowChars);
+    if (end < text.length) {
+      let nl = text.indexOf('\n', end);
+      while (nl !== -1 && (text[nl + 1] === ' ' || text[nl + 1] === '\t')) nl = text.indexOf('\n', nl + 1);
+      end = nl === -1 ? text.length : nl + 1;
+    }
+    const lines = unfoldLines(text.slice(start, end)).split('\n').filter((line) => line.trim().length > 0);
+    start = end;
+    yield { lines, end };
+  }
+}
+
+/**
+ * The whole parse, synchronously.  It drains the sliced reader below, so the
+ * report a caller gets here is the same object a sliced read produces.
+ */
 export function parseICS(text, context = {}) {
+  const reader = icsParseSteps(text, context);
+  let step = reader.next();
+  while (!step.done) step = reader.next();
+  return step.value;
+}
+
+/**
+ * The same parse as a resumable reader: it yields one progress marker every
+ * `context.stepLines` lines (default `ICS_STEP_LINES`) and returns the report
+ * `parseICS` returns.  The page drains it between slices so a 5 MB file does not
+ * freeze the window (ADR-018); the yielded markers carry no document text.
+ */
+export function* icsParseSteps(text, context = {}) {
+  const stepLines = Number.isFinite(context.stepLines) && context.stepLines > 0
+    ? Math.floor(context.stepLines)
+    : ICS_STEP_LINES;
   const defaultTimeZone = resolveIcsTimeZone(context.defaultTimeZone)?.id || systemTimeZone();
-  const lines = unfoldLines(text).split('\n').filter((line) => line.trim().length > 0);
+  const windowChars = Number.isFinite(context.windowChars) && context.windowChars > 0
+    ? Math.floor(context.windowChars)
+    : ICS_SCAN_WINDOW_CHARS;
+  const raw = String(text);
   const stack = [];
   const calendars = [];
   const warnings = [];
@@ -190,71 +241,80 @@ export function parseICS(text, context = {}) {
   let currentCalendar = null;
   let currentEvent = null;
   let currentAlarm = null;
+  let scanned = 0;
+  let offset = 0;
 
-  for (const line of lines) {
-    const prop = parseProperty(line);
-    if (!prop) {
-      warnings.push(`Unparseable line: ${line.slice(0, 40)}`);
-      continue;
-    }
-    if (prop.name === 'BEGIN') {
-      const component = prop.value.trim().toUpperCase();
-      stack.push(component);
-      if (!SUPPORTED_COMPONENTS.has(component)) unsupportedComponents.add(component);
-      if (component === 'VCALENDAR') {
-        currentCalendar = { events: [], warnings: [] };
-      } else if (component === 'VEVENT') {
-        currentEvent = { props: [], alarms: [], unsupported: new Set(), warnings: [] };
-      } else if (component === 'VALARM') {
-        currentAlarm = { props: [] };
+  yield { phase: 'scan', processed: 0, total: raw.length };
+
+  for (const window of icsLineWindows(raw, windowChars)) {
+    for (const line of window.lines) {
+      scanned += 1;
+      if (scanned % stepLines === 0) yield { phase: 'scan', processed: offset, total: raw.length };
+      const prop = parseProperty(line);
+      if (!prop) {
+        warnings.push(`Unparseable line: ${line.slice(0, 40)}`);
+        continue;
       }
-      continue;
-    }
-    if (prop.name === 'END') {
-      const component = prop.value.trim().toUpperCase();
-      stack.pop();
-      if (component === 'VEVENT' && currentEvent) {
-        try {
-          const event = buildEvent(currentEvent, defaultTimeZone);
-          for (const name of event.unsupportedProperties || []) unsupported.add(name);
-          for (const warning of currentEvent.warnings) warnings.push(`${event.uid}: ${warning}`);
-          if (currentCalendar) currentCalendar.events.push(event);
-          else calendars.push({ events: [event] });
-        } catch (error) {
-          errors.push(String(error?.message || error));
+      if (prop.name === 'BEGIN') {
+        const component = prop.value.trim().toUpperCase();
+        stack.push(component);
+        if (!SUPPORTED_COMPONENTS.has(component)) unsupportedComponents.add(component);
+        if (component === 'VCALENDAR') {
+          currentCalendar = { events: [], warnings: [] };
+        } else if (component === 'VEVENT') {
+          currentEvent = { props: [], alarms: [], unsupported: new Set(), warnings: [] };
+        } else if (component === 'VALARM') {
+          currentAlarm = { props: [] };
         }
-        currentEvent = null;
-      } else if (component === 'VALARM' && currentAlarm && currentEvent) {
-        currentEvent.alarms.push(currentAlarm);
-        currentAlarm = null;
-      } else if (component === 'VCALENDAR' && currentCalendar) {
-        calendars.push(currentCalendar);
-        currentCalendar = null;
+        continue;
       }
-      continue;
-    }
+      if (prop.name === 'END') {
+        const component = prop.value.trim().toUpperCase();
+        stack.pop();
+        if (component === 'VEVENT' && currentEvent) {
+          try {
+            const event = buildEvent(currentEvent, defaultTimeZone);
+            for (const name of event.unsupportedProperties || []) unsupported.add(name);
+            for (const warning of currentEvent.warnings) warnings.push(`${event.uid}: ${warning}`);
+            if (currentCalendar) currentCalendar.events.push(event);
+            else calendars.push({ events: [event] });
+          } catch (error) {
+            errors.push(String(error?.message || error));
+          }
+          currentEvent = null;
+        } else if (component === 'VALARM' && currentAlarm && currentEvent) {
+          currentEvent.alarms.push(currentAlarm);
+          currentAlarm = null;
+        } else if (component === 'VCALENDAR' && currentCalendar) {
+          calendars.push(currentCalendar);
+          currentCalendar = null;
+        }
+        continue;
+      }
 
-    if (prop.name === 'TZID') timezones.add(prop.value.trim());
+      if (prop.name === 'TZID') timezones.add(prop.value.trim());
 
-    if (currentAlarm) {
-      currentAlarm.props.push(prop);
-      continue;
+      if (currentAlarm) {
+        currentAlarm.props.push(prop);
+        continue;
+      }
+      if (currentEvent) {
+        currentEvent.props.push(prop);
+        if (!SUPPORTED_EVENT_PROPS.has(prop.name)) currentEvent.unsupported.add(prop.name);
+        continue;
+      }
+      // Only a direct child of VCALENDAR is calendar metadata; the properties
+      // inside VTIMEZONE/STANDARD/DAYLIGHT are the definition this importer
+      // deliberately replaces with the IANA database (documented limitation).
+      if (currentCalendar && stack.length === 1) {
+        const value = prop.value.trim();
+        if (prop.name === 'X-WR-CALNAME') currentCalendar.name = unescapeText(prop.value);
+        else if (!SUPPORTED_CALENDAR_PROPS.has(prop.name)) unsupportedCalendar.add(prop.name);
+        else if (prop.name === 'VERSION' && value !== '2.0') unsupportedCalendar.add(`VERSION:${value}`);
+        else if (prop.name === 'METHOD' && value.toUpperCase() !== 'PUBLISH') unsupportedCalendar.add(`METHOD:${value.toUpperCase()}`);
+      }
     }
-    if (currentEvent) {
-      currentEvent.props.push(prop);
-      if (!SUPPORTED_EVENT_PROPS.has(prop.name)) currentEvent.unsupported.add(prop.name);
-      continue;
-    }
-    // Only a direct child of VCALENDAR is calendar metadata; the properties
-    // inside VTIMEZONE/STANDARD/DAYLIGHT are the definition this importer
-    // deliberately replaces with the IANA database (documented limitation).
-    if (currentCalendar && stack.length === 1) {
-      const value = prop.value.trim();
-      if (prop.name === 'X-WR-CALNAME') currentCalendar.name = unescapeText(prop.value);
-      else if (!SUPPORTED_CALENDAR_PROPS.has(prop.name)) unsupportedCalendar.add(prop.name);
-      else if (prop.name === 'VERSION' && value !== '2.0') unsupportedCalendar.add(`VERSION:${value}`);
-      else if (prop.name === 'METHOD' && value.toUpperCase() !== 'PUBLISH') unsupportedCalendar.add(`METHOD:${value.toUpperCase()}`);
-    }
+    offset = window.end;
   }
 
   const allEvents = [];
@@ -268,6 +328,7 @@ export function parseICS(text, context = {}) {
   const byUid = new Map();
   const duplicates = [];
   const masters = [];
+  let assembled = 0;
   for (const event of allEvents) {
     if (event.recurrenceId) continue;
     if (byUid.has(event.uid)) {
@@ -277,6 +338,8 @@ export function parseICS(text, context = {}) {
     }
     byUid.set(event.uid, event);
     masters.push(event);
+    assembled += 1;
+    if (assembled % stepLines === 0) yield { phase: 'assemble', processed: assembled, total: allEvents.length };
   }
   const orphanOverrides = [];
   for (const event of allEvents) {
@@ -290,6 +353,8 @@ export function parseICS(text, context = {}) {
       orphanOverrides.push(event.uid);
       masters.push(event);
     }
+    assembled += 1;
+    if (assembled % stepLines === 0) yield { phase: 'assemble', processed: assembled, total: allEvents.length };
   }
   for (const uid of orphanOverrides) warnings.push(`Orphan RECURRENCE-ID without a master: ${uid}`);
   if (stack.length) warnings.push(`Unterminated component: ${stack.join('>')}`);

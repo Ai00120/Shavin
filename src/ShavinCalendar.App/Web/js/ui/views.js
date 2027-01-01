@@ -1355,6 +1355,20 @@ export function renderActivity(state) {
 // a section whose source was not supplied says so instead of drawing an empty
 // list that would look like a complete answer.
 
+/**
+ * The state a page shows while its model is being built between slices
+ * (ADR-018): one label, one bar and one percentage, in the page's own live
+ * region so a screen reader hears the progress instead of the empty page.
+ */
+export function chunkedProgressPanel(state, { id, labelKey, progress }) {
+  const percent = Number.isFinite(progress) ? Math.max(0, Math.min(100, Math.round(progress * 100))) : 0;
+  return h('div', { class: 'chunked-progress', id, role: 'status', 'aria-live': 'polite' }, [
+    h('p', { class: 'chunked-progress-label' }, state.t(labelKey)),
+    h('progress', { class: 'work-progress-bar', max: '100', value: String(percent), 'aria-label': state.t(labelKey) }),
+    h('span', { class: 'chunked-progress-value' }, state.t('workProgress', { percent: state.localize(percent) }))
+  ]);
+}
+
 function reviewCountBadge(state, count) {
   return h('span', { class: 'review-count-badge' }, state.t('reviewCount', { n: state.localize(count) }));
 }
@@ -1488,6 +1502,7 @@ function reviewSection(state, model, name) {
 }
 
 export function reviewSummaryText(state, model = state.reviewModel()) {
+  if (model.pending) return state.t('reviewComputing');
   const totals = model.totals;
   return [
     `${state.t('reviewSectionCompleted')}: ${state.localize(totals.completed)}`,
@@ -1530,8 +1545,10 @@ export function renderReview(state) {
     }, state.t('reviewToday'))
   ]);
 
-  const body = h('div', { class: 'review-sections' },
-    REVIEW_SECTIONS.map((name) => reviewSection(state, model, name)));
+  const body = model.pending
+    ? chunkedProgressPanel(state, { id: 'reviewProgress', labelKey: 'reviewComputing', progress: model.progress })
+    : h('div', { class: 'review-sections' },
+      REVIEW_SECTIONS.map((name) => reviewSection(state, model, name)));
 
   // The stage is a polite live region; the page opts out and keeps its own
   // small summary region so a re-render does not read the whole page aloud.
@@ -1700,6 +1717,7 @@ function reportGroup(state, model, group) {
 }
 
 export function reportSummaryText(state, model = state.reportModel()) {
+  if (model.pending) return state.t('reportComputing');
   const summaryValue = (id) => (model.metrics[id].available
     ? state.localize(model.metrics[id].value ?? 0)
     : '—');
@@ -1755,7 +1773,9 @@ export function renderReports(state) {
     controls,
     h('p', { class: 'report-summary', id: 'reportSummary', role: 'status', 'aria-live': 'polite' },
       reportSummaryText(state, model)),
-    h('div', { class: 'report-groups' }, REPORT_GROUPS.map((group) => reportGroup(state, model, group))),
+    h('div', { class: 'report-groups' }, model.pending
+      ? [chunkedProgressPanel(state, { id: 'reportProgress', labelKey: 'reportComputing', progress: model.progress })]
+      : REPORT_GROUPS.map((group) => reportGroup(state, model, group))),
     h('section', { class: 'report-limits', 'aria-labelledby': 'reportLimitsTitle' }, [
       h('h3', { id: 'reportLimitsTitle', class: 'report-limits-title' }, state.t('reportLimitsTitle')),
       h('ul', { class: 'report-limitations', id: 'reportLimits' },

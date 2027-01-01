@@ -19,7 +19,7 @@
 import { addDaysToISO, compareISO, daysBetweenISO, isValidISO } from './civil.js';
 import { isValidTimeZone, wallParts, wallTimeToInstant, weekdayIndexForISO } from './timezone.js';
 import { isTaskOpen, isRecordDeleted, taskStatus } from './model.js';
-import { taskDueHistoryAfterChange, taskWorkState } from './task-graph.js';
+import { taskDueHistoryAfterChange, taskIndex, taskWorkState } from './task-graph.js';
 import { focusElapsedMs } from './focus.js';
 import { jalaliToISO, parseJalaliDateKey } from './jalali.js';
 
@@ -172,12 +172,12 @@ function taskDaysOverdue(task, todayISO) {
   return days > 0 ? days : null;
 }
 
-function overdueItems(tasks, todayISO) {
+function overdueItems(tasks, todayISO, index = taskIndex(tasks)) {
   const items = [];
   for (const task of tasks) {
     if (!isObject(task) || !task.id || isRecordDeleted(task) || !isTaskOpen(task)) continue;
     if (!task.dueDate || !isValidISO(task.dueDate)) continue;
-    const work = taskWorkState(task, tasks);
+    const work = taskWorkState(task, index);
     // A blocked or waiting task belongs to the waiting section so one task is
     // never listed twice; it becomes overdue again once it is ready.
     if (work.state === 'blocked' || work.state === 'waiting') continue;
@@ -202,11 +202,11 @@ function overdueItems(tasks, todayISO) {
   return items;
 }
 
-function waitingItems(tasks, todayISO) {
+function waitingItems(tasks, todayISO, index = taskIndex(tasks)) {
   const items = [];
   for (const task of tasks) {
     if (!isObject(task) || !task.id || isRecordDeleted(task) || !isTaskOpen(task)) continue;
-    const work = taskWorkState(task, tasks);
+    const work = taskWorkState(task, index);
     if (work.state !== 'blocked' && work.state !== 'waiting') continue;
     items.push({
       kind: 'task',
@@ -298,17 +298,19 @@ function focusItems(focus, range, nowMs, timeZoneId) {
 }
 
 /**
- * Builds the day/week review.
- *
- * `tasks`, `notes` and `focus` are the persisted sources.  A source that is not
- * supplied (or has the wrong shape) makes its sections `available: false`
- * instead of showing an empty list that would read as "nothing to do".
- *
- * Period-scoped sections: completed tasks (by `completedAt`), day notes and
- * focus sessions.  Current-state sections: overdue and waiting, evaluated
- * against the reference-zone day of `now`.
+ * The section builders, in the order `buildReview` runs them.  A section is the
+ * smallest unit that is sliced (ADR-018); `completed` also records how many
+ * done tasks had no completion instant, which is why the steps share one
+ * scratch `totals` object and must run in this order.
  */
-export function buildReview({
+export const REVIEW_SECTION_STEP_IDS = Object.freeze([...REVIEW_SECTIONS]);
+
+/**
+ * Everything `buildReview` needs before the first section is read: the range,
+ * the reference-zone day, which sources were supplied and the section steps.
+ * Exported so the page can run the same steps between slices.
+ */
+export function prepareReview({
   period = 'day', anchorISO, now = new Date(), timeZoneId = 'UTC',
   weekStartsOn = 6, tasks, notes, focus
 } = {}) {
@@ -318,19 +320,45 @@ export function buildReview({
   const todayISO = wallParts(instant, timeZoneId).date;
 
   const hasTasks = Array.isArray(tasks);
+  // One lookup for the whole review: the sections ask about every task, and
+  // rebuilding the index per task is quadratic on a large document.
+  const index = hasTasks ? taskIndex(tasks) : null;
   const hasNotes = isObject(notes);
   const hasFocus = isObject(focus) && Array.isArray(focus.sessions);
-
+  const nowMs = instant.getTime();
   const totals = {
     completed: 0, overdue: 0, waiting: 0, notes: 0, focusSessions: 0,
     focusMs: 0, items: 0, unplacedCompleted: 0
   };
+  const builders = {
+    completed: () => (hasTasks ? completedItems(tasks, range, timeZoneId, totals) : []),
+    overdue: () => (hasTasks ? overdueItems(tasks, todayISO, index) : []),
+    waiting: () => (hasTasks ? waitingItems(tasks, todayISO, index) : []),
+    notes: () => (hasNotes ? noteItems(notes, range) : []),
+    focus: () => (hasFocus ? focusItems(focus, range, nowMs, timeZoneId) : [])
+  };
 
-  const completed = hasTasks ? completedItems(tasks, range, timeZoneId, totals) : [];
-  const overdue = hasTasks ? overdueItems(tasks, todayISO) : [];
-  const waiting = hasTasks ? waitingItems(tasks, todayISO) : [];
-  const noteList = hasNotes ? noteItems(notes, range) : [];
-  const focusList = hasFocus ? focusItems(focus, range, instant.getTime(), timeZoneId) : [];
+  return {
+    period,
+    anchor: anchorISO,
+    todayISO,
+    range,
+    hasTasks,
+    hasNotes,
+    hasFocus,
+    totals,
+    steps: REVIEW_SECTION_STEP_IDS.map((id) => ({ id, build: builders[id] }))
+  };
+}
+
+/** Fills the totals and assembles the page model from the section lists. */
+export function finishReview(prepared, lists) {
+  const { totals, hasTasks, hasNotes, hasFocus } = prepared;
+  const completed = lists.completed || [];
+  const overdue = lists.overdue || [];
+  const waiting = lists.waiting || [];
+  const noteList = lists.notes || [];
+  const focusList = lists.focus || [];
 
   totals.completed = completed.length;
   totals.overdue = overdue.length;
@@ -341,10 +369,10 @@ export function buildReview({
   totals.items = completed.length + overdue.length + waiting.length + noteList.length + focusList.length;
 
   return {
-    period,
-    anchor: anchorISO,
-    todayISO,
-    range,
+    period: prepared.period,
+    anchor: prepared.anchor,
+    todayISO: prepared.todayISO,
+    range: prepared.range,
     sections: {
       completed: hasTasks ? { available: true, reason: null, items: completed } : unavailable(),
       overdue: hasTasks ? { available: true, reason: null, items: overdue } : unavailable(),
@@ -355,6 +383,24 @@ export function buildReview({
     totals,
     limitations: [...REVIEW_LIMITATIONS]
   };
+}
+
+/**
+ * Builds the day/week review.
+ *
+ * `tasks`, `notes` and `focus` are the persisted sources.  A source that is not
+ * supplied (or has the wrong shape) makes its sections `available: false`
+ * instead of showing an empty list that would read as "nothing to do".
+ *
+ * Period-scoped sections: completed tasks (by `completedAt`), day notes and
+ * focus sessions.  Current-state sections: overdue and waiting, evaluated
+ * against the reference-zone day of `now`.
+ */
+export function buildReview(options = {}) {
+  const prepared = prepareReview(options);
+  const lists = {};
+  for (const step of prepared.steps) lists[step.id] = step.build();
+  return finishReview(prepared, lists);
 }
 
 /**

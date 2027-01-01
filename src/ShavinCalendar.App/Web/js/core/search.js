@@ -347,22 +347,41 @@ export function removeSearchRecord(index, kind, id) {
 }
 
 /**
+ * The records the index covers, in the order `buildSearchIndex` visits them.
+ *
+ * The list is derived and never stored; it exists so the same walk can be run
+ * whole (here) or one item at a time by the page's slicing driver (ADR-018),
+ * and both produce the same index because both upsert the same items in the
+ * same order.
+ */
+export function searchIndexSources(document = {}) {
+  const source = isObject(document) ? document : {};
+  const items = [];
+  for (const event of Array.isArray(source.events) ? source.events : []) items.push({ kind: 'event', record: event });
+  for (const task of Array.isArray(source.tasks) ? source.tasks : []) items.push({ kind: 'task', record: task });
+  if (isObject(source.notes)) {
+    for (const [key, value] of Object.entries(source.notes)) {
+      items.push({ kind: 'note', record: { id: key, text: value } });
+    }
+  }
+  for (const item of Array.isArray(source.inbox) ? source.inbox : []) items.push({ kind: 'inbox', record: item });
+  for (const trade of Array.isArray(source.trades) ? source.trades : []) items.push({ kind: 'trade', record: trade });
+  return items;
+}
+
+/** Builds an index from a prepared `searchIndexSources` list. */
+export function buildSearchIndexFromSources(sources, { timeZoneId = 'UTC' } = {}) {
+  const index = createSearchIndex({ timeZoneId });
+  for (const source of sources) upsertSearchRecord(index, source.kind, source.record);
+  return index;
+}
+
+/**
  * Builds the whole index from a document.  This is also the rebuild path: the
  * index holds no state a restored document could not reproduce.
  */
 export function buildSearchIndex(document = {}, { timeZoneId = 'UTC' } = {}) {
-  const index = createSearchIndex({ timeZoneId });
-  const source = isObject(document) ? document : {};
-  for (const event of Array.isArray(source.events) ? source.events : []) upsertSearchRecord(index, 'event', event);
-  for (const task of Array.isArray(source.tasks) ? source.tasks : []) upsertSearchRecord(index, 'task', task);
-  if (isObject(source.notes)) {
-    for (const [key, value] of Object.entries(source.notes)) {
-      upsertSearchRecord(index, 'note', { id: key, text: value });
-    }
-  }
-  for (const item of Array.isArray(source.inbox) ? source.inbox : []) upsertSearchRecord(index, 'inbox', item);
-  for (const trade of Array.isArray(source.trades) ? source.trades : []) upsertSearchRecord(index, 'trade', trade);
-  return index;
+  return buildSearchIndexFromSources(searchIndexSources(document), { timeZoneId });
 }
 
 export const rebuildSearchIndex = buildSearchIndex;

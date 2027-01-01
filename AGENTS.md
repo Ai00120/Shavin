@@ -1465,6 +1465,48 @@ python3 scripts/make_manifest.py --final
   `tests-js/browser/perf-profile.mjs`; measured before/after is in
   `docs/PERFORMANCE_FA.md` and `docs/evidence/perf-expansion-*.json`.
   Windows WPF/WebView2 timing is still NOT RUN.
+- Long synchronous work is sliced, never moved off the main thread (ADR-018):
+  `worker-src 'none'` and `connect-src 'self'` stay as they are, and no
+  `new Worker`, `importScripts`, `SharedArrayBuffer` or `navigator.serviceWorker`
+  exists anywhere under `src/`. `js/core/task-budget.js` is pure and owns the
+  documented numbers `CHUNK_BUDGET_MS` 8, `LONG_TASK_WARN_MS` 50 and
+  `CHUNK_REVIEW_TARGET_MS` 200 (the review condition: work that slicing cannot
+  finish under 200 ms reopens the worker decision) plus
+  `planChunks`/`planChunkSizes`, which refuse an unusable estimate instead of
+  guessing. `js/ui/chunked.js` runs a list or a generator between slices with an
+  injectable clock/scheduler (the default hand-off is
+  `requestIdleCallback(cb, { timeout: 4 })`, `setTimeout(cb, 0)` where the API is
+  missing — a large idle timeout multiplies the wall time, see the doc), reports
+  `processed/total/ratio/chunk/chunkMs/done/aborted`, honours an `AbortSignal`
+  and exposes `maxChunkMs`/`longTask` on the run, so a slice above the floor is
+  reported rather than hidden. The core stays pure and only publishes its steps —
+  `searchIndexSources`/`buildSearchIndexFromSources`, `icsParseSteps`
+  (`ICS_STEP_LINES` 400, `ICS_SCAN_WINDOW_CHARS` 64 KB unfold windows that never
+  end on a fold), `prepareReport`/`finishReport` (`REPORT_EVENT_SLICE` 100 plus
+  one step per metric group) and `prepareReview`/`finishReview` — and the
+  synchronous entry points drain the same steps, so a sliced run and a
+  synchronous run produce the same bytes. `js/ui/chunked-work.js` is the one
+  orchestration layer, `App.derivedModel` returns `{ model, pending, progress }`
+  and caches the finished model per document version and clock minute (max 8)
+  while `invalidate()` aborts a run in flight, and `importICS` shows a progress
+  dialog whose cancel writes nothing. Above `CHUNK_MIN_WORK_ITEMS` (1000 records)
+  or `CHUNK_MIN_TEXT_BYTES` (64 KB) the sliced path runs; below it the previous
+  synchronous call is untouched. The save, backup, migration and sharding path is
+  deliberately NOT sliced, so write order, atomicity and `schemaVersion` are
+  unchanged. `taskWorkState` now accepts the `taskIndex` map as well as the list,
+  and the review builds it once (rebuilding it per row was quadratic: 2.9 s at
+  5,000 tasks, 48 ms with one index). Guarded by `tests-js/task-budget.test.js`
+  (the numbers against this file and `docs/PERFORMANCE_FA.md`),
+  `tests-js/chunked.test.js`, `tests-js/chunked-parity.test.js` (5,000-record
+  index, ICS read, report and review against the synchronous build),
+  `tests-js/privacy-audit.test.js` and `tests-js/browser/chunked-import.mjs`
+  (a 4.79 MiB / 15,000-event read paints ≥5 animation frames — measured 30,
+  against 0 for the one-shot read — plus progress, a cancel that writes nothing,
+  the small file staying synchronous and the review/report pending state); docs
+  live in the
+  "بودجه کار همگام" section of `docs/PERFORMANCE_FA.md` and ADR-018 of
+  `docs/ARCHITECTURE_FA.md`. Measured on Linux/Chromium only — Windows
+  WPF/WebView2 responsiveness is still NOT RUN.
 
 - Responsive layout and overlay stacking (Phase 4 / UI-01…UI-04, SET-06) is the
   visual contract for the three window boxes: `.popup-head` sizes its action

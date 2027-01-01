@@ -169,6 +169,24 @@ test('ADR-017: the app can never reach the network, and the update page is the o
   }
 });
 
+test('ADR-018: no Web Worker can run, and no module tries to start one', () => {
+  // The decision is "slice the work, never leave the main thread".  The CSP is
+  // the enforcement and the source scan is the proof that nothing even asks for
+  // an exemption, so a later change cannot weaken one half silently.
+  assert.equal(CSP.directives.get('worker-src'), "'none'", 'worker-src stays none');
+  assert.equal(CSP.directives.get('connect-src'), "'self'", 'connect-src stays confined to the app origin');
+  assert.doesNotMatch(CSP.raw, /blob:/, 'no directive may allow a blob: source');
+
+  const forbidden = ['new Worker', 'importScripts', 'SharedArrayBuffer', 'navigator.serviceWorker'];
+  for (const file of webModules()) {
+    const source = read(file);
+    for (const api of forbidden) {
+      assert.ok(!source.includes(api), `${file} must not use ${api} (ADR-018)`);
+    }
+  }
+  assert.doesNotMatch(CSP.html, /<script[^>]*type="?module"?[^>]*worker/i, 'no worker entry point in the page');
+});
+
 test('SEC-02: user text is never parsed as markup', () => {
   for (const file of webModules()) {
     const source = read(file);
