@@ -206,6 +206,22 @@ test('a refresh that changes nothing rebuilds no surface (the acceptance rule)',
   assert.equal(panelRebuilds, 4);
 });
 
+test('the stage signature is independent of the event count (large-data safe)', () => {
+  // Large-data rendering: the gate must not become expensive or unstable as the
+  // document grows. The stage signature captures the document *version*, not the
+  // events array, so two states with the same version but wildly different
+  // event counts produce the same signature — the gate scales with state, not
+  // with data size, and a 50k-event document costs the same as a small one.
+  const small = makeState({ version: 7 });
+  const large = makeState({ version: 7 });
+  large.data = { events: Array.from({ length: 50000 }, (_, i) => ({ id: `e${i}` })) };
+  assert.equal(stageSignature(large), stageSignature(small),
+    'the signature is the same regardless of how many events the document holds');
+  // A data change is captured by the version, not by enumerating the events.
+  assert.notEqual(stageSignature(makeState({ version: 8 })), stageSignature(small),
+    'a data change bumps the version and changes the signature');
+});
+
 test('the signature cost is far below one node build (no measurable tax)', () => {
   // A rebuild of a month grid creates 42+ nodes; the signature is a handful of
   // string joins. This asserts the gate's own cost is a tiny fraction of what

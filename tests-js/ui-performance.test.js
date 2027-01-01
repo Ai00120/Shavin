@@ -166,3 +166,24 @@ test('the surface switch timeout is bounded, not an unbounded timer', () => {
   assert.match(APP, /endSurfaceSwitch\(mode, \{ timedOut = false \} = \{\}\) \{[\s\S]*?clearTimeout\(this\._surfaceSwitchTimer\)/,
     'ending the switch clears its timer');
 });
+
+test('note typing autosaves through the debounce and never rebuilds the stage', () => {
+  // Note typing and autosave (an explicit test target): the input handlers
+  // write through the debounced autosave, and setNote repaints only the dock
+  // and the popup summary — never refresh()/renderFull(), so a keystroke is a
+  // local control update that does not throw away the calendar grid.
+  const noteInput = () => APP.match(/popupNote\.addEventListener\('input', \(\) => \{[\s\S]*?\}\);/)?.[0] ?? '';
+  assert.match(noteInput(), /this\._noteDebounced\(this\.popupISO\(\), popupNote\.value\)/,
+    'the popup note input writes through the debounced autosave');
+  const fullInput = () => APP.match(/fullNote\.addEventListener\('input', \(\) => \{[\s\S]*?\}\);/)?.[0] ?? '';
+  assert.match(fullInput(), /this\._noteDebounced\(this\.selectedISO, fullNote\.value\)/,
+    'the full note input writes through the debounced autosave');
+
+  const setNote = methodBody(APP, 'setNote');
+  assert.match(setNote, /this\.renderDock\(\)/, 'a note save repaints the dock');
+  assert.match(setNote, /this\.renderPopupSummaryOnly\(\)/, 'a note save repaints the popup summary');
+  assert.equal(setNote.includes('this.refresh()'), false,
+    'a note save does not run a full refresh');
+  assert.equal(setNote.includes('this.renderFull()'), false,
+    'a note save does not rebuild the calendar stage');
+});
