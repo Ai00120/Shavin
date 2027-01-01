@@ -1156,14 +1156,14 @@ public partial class MainWindow : Window
             // A title-bar drag on a maximized window restores it first; without
             // this SetWindowPos would leave the maximized box where Windows put
             // it. The dock is never maximized, so this only affects Full.
-            if (plan.RestoreFromMaximized) WindowState = WindowState.Normal;
+            if (plan.RestoreFromMaximized) RestoreForDrag();
             var moved = RunDragLoop();
             // A click that never travelled or Escape must put a maximized window
             // back instead of leaving it restored.
             if (!moved && plan.RestoreFromMaximized && !_fullscreen && _mode == "full" &&
                 WindowState == WindowState.Normal)
             {
-                WindowState = WindowState.Maximized;
+                ReMaximizeAfterDrag();
             }
             return moved;
         }
@@ -1176,6 +1176,33 @@ public partial class MainWindow : Window
         {
             _nativeDragActive = false;
         }
+    }
+
+    // A title-bar drag restores a maximized Full window. That change belongs to
+    // the host's own gesture, so it is marked as host-owned: OnWindowStateChanged
+    // must not persist the transient Normal box as the user's choice. The
+    // presentation is saved once the gesture completes (CompleteWindowDrag).
+    private void RestoreForDrag()
+    {
+        _settingWindowState = true;
+        try { WindowState = WindowState.Normal; }
+        finally { _settingWindowState = false; }
+        _fullPresentation = WindowPresentation.Normal;
+        NotifyWindowState();
+    }
+
+    // A press that never moved puts the maximized window back. It is host-owned
+    // for the same reason, and the restored-down box is not written twice: the
+    // maximized presentation is persisted once, with its restore-down box.
+    private void ReMaximizeAfterDrag()
+    {
+        _settingWindowState = true;
+        try { WindowState = WindowState.Maximized; }
+        finally { _settingWindowState = false; }
+        _fullPresentation = WindowPresentation.Maximized;
+        CaptureFullPlacement();
+        SaveFullPlacement();
+        NotifyWindowState();
     }
 
     // The facts the drag policy decides from, read without touching the window.
