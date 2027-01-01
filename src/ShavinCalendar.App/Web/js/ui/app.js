@@ -139,6 +139,10 @@ import {
   FOCUS_HEARTBEAT_MS
 } from '../core/focus.js';
 import { createReminderTray } from './reminder-actions.js';
+import {
+  createDailyStore, dayFolderName, dailyMigrationLedgerEntry, dailyMigrationEntryOf,
+  dailySaveErrorKey, dailyRootErrorKey, isPlausibleRoot, DAILY_MIGRATION_KEY
+} from '../core/daily-storage.js';
 
 // A theme swap runs one short colour transition (duration mirrored in
 // style.css); the class is cleared a little later so the final value is never
@@ -196,7 +200,29 @@ export class ShavinApp {
     });
     this._migrationPending = hasPendingMigrationBackup(this.data);
     this._saveDebounced = debounce(() => this.persist(), 350);
+    // The daily note editor autosave: one debounced write per day, routed
+    // through `setNote`, so it takes exactly the same home decision every other
+    // note write takes (the day folder when the host provides the store, the
+    // document otherwise) and the note index the derived views read is written
+    // in the same step.  A keystroke never becomes one file write (P2).
     this._noteDebounced = debounce((iso, text) => this.setNote(iso, text), 500);
+    // The one authoritative home of daily notes and day attachments (P2).  Both
+    // surfaces read and write this store, so the visible note and the visible
+    // save state agree by construction.
+    this.daily = createDailyStore({
+      // Support is probed from the host (P2); until it answers with the store's
+      // own shape the document's `notes` map stays the home of the text, so a
+      // browser build or an older host keeps working exactly as before.
+      hostAvailable: () => bridge.hasDailyStorage,
+      root: '',
+      codec: {
+        readNote: (iso) => bridge.dailyReadNote(iso),
+        saveNote: (iso, text) => bridge.dailySaveNote(iso, text)
+      }
+    });
+    this._dailyLoaded = new Set();
+    this._dailyMigrated = false;
+    this._dailyDraftDay = null;
     this._onSaveResult = null;
     this._dirty = false;
     this._changeSeq = 0;
@@ -426,6 +452,27 @@ export class ShavinApp {
     // populated before the first reminder poll publishes a plan.
     void this.refreshReminderSchedulerState();
     void this.refreshBackupHealth();
+    // The daily store is the home of the notes: its location and availability
+    // are read before the first note is written, and the document's own notes
+    // are migrated once into their day folders (P2).  Neither step creates a
+    // folder: reading the state only reports it, and the migration writes only
+    // for days that actually hold a note.
+    if (bridge.isHost) {
+      // The capability comes first: support decides whether the day folder or
+      // the document owns the note text.  Nothing is written by the probe, and
+      // a host without the store leaves the document as the one home.
+      void bridge.probeDailyStorage().then(async (supported) => {
+        if (!supported) return;
+        await this.refreshDailyStore();
+        await this.migrateDailyNotes();
+        // The day folder is the one home of a migrated note, but search, the
+        // review, the activity view, the note dot and the counter all read the
+        // document's `notes` map: refill that index from the folder store so a
+        // note never disappears from the views that show it.
+        await this.syncDailyNoteIndex();
+        this.refresh();
+      });
+    }
     this.announceRecoveredState();
     // A journal from a previous run is offered as soon as the host answers.
     // The check never holds up the first write: a slow or silent host would
@@ -828,8 +875,108 @@ export class ShavinApp {
     return jalaliDateKey(jy, jm, jd);
   }
 
+  // ---------- daily notes (P2) ----------
+  // The daily storage service is the one source of truth: the ISO day is the
+  // note's identity, the text in memory is authoritative until the host
+  // confirms a write, and a legacy document note (Jalali key) is only the
+  // starting seed until the one controlled migration moves it to its folder.
   getNote(iso) {
+    if (this.daily?.available?.() && dayFolderName(iso)) {
+      const stored = this.daily.note(iso);
+      if (stored) return stored;
+    }
     return this.data.notes[this.noteKey(iso)] || '';
+  }
+
+  /** The Gregorian ISO day a Jalali note key stands for, or null. */
+  dailyIsoForKey(key) {
+    try {
+      const { jy, jm, jd } = parseJalaliDateKey(key);
+      const iso = jalaliToISO(jy, jm, jd);
+      return isValidISO(iso) ? iso : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Remembers a note's text in the document's `notes` map so the derived views
+   * (search, review, activity, the day dot, the status counter) can see it.
+   *
+   * The map is the index, not a second home: when the folder store is the home,
+   * the entry exists so the read paths keep working and the text is never
+   * edited from here.  When there is no folder store, the same map *is* the
+   * home.  One writer, one rule, both cases.
+   */
+  indexNote(iso, text) {
+    const key = this.noteKey(iso);
+    const value = String(text ?? '');
+    const had = Object.hasOwn(this.data.notes, key);
+    if (value.trim()) this.data.notes[key] = value;
+    else delete this.data.notes[key];
+    const has = Object.hasOwn(this.data.notes, key);
+    if (had !== has || (has && this.data.notes[key] !== value)) {
+      this._changeSeq += 1;
+      this._dirty = true;
+      this.invalidate();
+    }
+    return has;
+  }
+
+  /**
+   * Refills the in-memory note index from the folder store.
+   *
+   * The day folder is the one home of a migrated note's text, so the document
+   * must not carry a second copy of it — but search, the weekly review, the
+   * activity view, the note dot and the note counter all read the document's
+   * `notes` map.  This puts every folder-backed note back into that map *in
+   * memory only*; `persist()` strips those keys again on the way out, so the
+   * file on disk never holds two copies and the views never go blind.
+   *
+   * Called after the startup probe, after a migration and after a location
+   * change.  It writes nothing and creates no folder.
+   */
+  async syncDailyNoteIndex() {
+    if (!this.daily?.available?.()) return 0;
+    const result = await bridge.dailyListDays();
+    if (!result?.ok || !Array.isArray(result.days)) return 0;
+    let indexed = 0;
+    for (const day of result.days) {
+      const iso = dayFolderName(day?.date);
+      if (!iso) continue;
+      const text = typeof day?.text === 'string' ? day.text : '';
+      if (!text.trim()) continue;
+      this.daily.setConfirmed(iso, text);
+      // The index entry the derived views read.  `persistableView()` strips it
+      // again on the way to disk, so the folder stays the only copy stored.
+      this.indexNote(iso, text);
+      indexed += 1;
+    }
+    if (indexed) this.invalidate();
+    return indexed;
+  }
+
+  /**
+   * The document as it may be written to disk: identical to `this.data` except
+   * that the notes the folder store owns are left out of the copy, so a note is
+   * never stored twice.  The in-memory `this.data` keeps its index entry, so
+   * nothing the user sees changes.
+   */
+  persistableView() {
+    // Self-contained on purpose: the persistence contract tests call it on a
+    // partial object that stubs only the methods it needs, and this is a leaf.
+    if (!this.daily?.available?.()) return this.data;
+    const owned = new Set();
+    for (const entry of this.daily.noteEntries()) {
+      const iso = dayFolderName(entry.iso);
+      if (iso) owned.add(this.noteKey(iso));
+    }
+    if (!owned.size) return this.data;
+    const notes = {};
+    for (const [key, value] of Object.entries(this.data.notes || {})) {
+      if (!owned.has(key)) notes[key] = value;
+    }
+    return { ...this.data, notes };
   }
 
   categoryColor(categoryId) {
@@ -1220,7 +1367,10 @@ export class ShavinApp {
     const reason = this._migrationPending ? 'migration' : (silent ? 'startup' : 'change');
     let result;
     try {
-      result = bridge.save(this.data, reason);
+      // A folder-backed note lives in its day folder; the document carries only
+      // an in-memory index entry for the derived views, so it is stripped here.
+      // With no folder store the map is the home and is sent unchanged.
+      result = bridge.save(this.persistableView ? this.persistableView() : this.data, reason);
     } catch (error) {
       return settle({ ok: false, error: safeFailureReason(error?.message || error) });
     }
@@ -1642,6 +1792,11 @@ export class ShavinApp {
     this._emergencySaving = (async () => {
       let envelope;
       try {
+        // A rescue copy must hold every note the user has, including the ones
+        // whose home is a day folder: the journal is written to the app's own
+        // data folder and is the last copy before the process ends, so it is
+        // the one place a second copy is deliberate.  `this.data` carries the
+        // index, which holds every note text.
         envelope = buildEmergencyEnvelope(this.data, { createdAt: new Date().toISOString(), schemaVersion: SCHEMA_VERSION });
       } catch {
         showToast(this.t('emergencySaveFailed'), 'error');
@@ -1789,9 +1944,20 @@ export class ShavinApp {
     if (this._flushPromise) return this._flushPromise;
     this._flushPromise = (async () => {
       try {
-        // Commit a pending note edit first; it schedules a save of the latest state.
+        // Commit a pending note edit first, through `setNote`, so the same home
+        // decision and the same index write happen here as anywhere else.  The
+        // call returns a promise (a folder write); it is awaited below through
+        // the store's pending days, so the document save is never taken before a
+        // folder-backed note has settled.
         this._noteDebounced.flush();
         this._saveDebounced.cancel();
+        // A daily note that is still unwritten (a failed write, or a keystroke
+        // that had not been flushed yet) is given one last chance here; a
+        // failure keeps it in memory and the document save below still reports
+        // the honest result.
+        for (const day of this.daily?.pendingDays?.() || []) {
+          await this.daily.flush(day, { text: this.daily.pendingText(day) ?? '' });
+        }
         // A running session writes one last heartbeat at the shutdown instant,
         // so the recovery policy never loses the last heartbeat interval.
         const focusSession = this.focusActive;
@@ -2272,9 +2438,32 @@ export class ShavinApp {
     ]);
   }
 
+  /**
+   * One daily-note change from either editor.  The text is held in memory first
+   * (so a failed write can never lose it) and then written to the day's folder
+   * through the daily storage service; the document's own notes map is only
+   * touched when the host is unavailable and the legacy document is the only
+   * store that exists.
+   */
   setNote(iso, text) {
+    const value = String(text || '');
+    const day = dayFolderName(iso);
+    if (this.daily?.available?.() && day) {
+      // The day folder is the one home of the text.  It is held in memory
+      // first, so a failed write can never lose it, and written through the
+      // daily storage service; the document's map is updated as the index the
+      // derived views read, never as a second home.
+      this.daily.draft(day, value);
+      this.indexNote(day, value);
+      this.paintDailyNoteState(day);
+      return this.saveDailyNote(day, value);
+    }
+    // No folder store (browser build, or a host that predates P2): the
+    // document's `notes` map is the home of the text, exactly as before P2.
+    // The index write is inline for the same reason as `persistableView`'s:
+    // this path is exercised on a partial object by the contract tests.
     const key = this.noteKey(iso);
-    if (String(text || '').trim()) this.data.notes[key] = String(text);
+    if (value.trim()) this.data.notes[key] = value;
     else delete this.data.notes[key];
     this._changeSeq += 1;
     this._dirty = true;
@@ -2282,6 +2471,283 @@ export class ShavinApp {
     this._saveDebounced();
     this.renderDock();
     this.renderPopupSummaryOnly();
+    return Promise.resolve({ ok: true, document: true });
+  }
+
+  /**
+   * Writes one day's note through the daily storage service.  Blank text deletes
+   * the note and the host applies the documented empty-folder policy; nothing is
+   * created for an empty day.  A failure keeps the text in memory, records the
+   * code and offers the two ways out (retry, change location).
+   */
+  async saveDailyNote(iso, text = null) {
+    const day = dayFolderName(iso);
+    if (!day) return { ok: false, code: 'invalid-date' };
+    if (this._readOnlyReason) {
+      // The document is read-only (a newer schema), so the store is never
+      // written either; the text stays in the editor and in memory.
+      this.paintDailyNoteState(day);
+      return { ok: false, code: 'unsupported' };
+    }
+    const value = text === null ? this.getNote(day) : String(text ?? '');
+    this.daily.draft(day, value);
+    const result = await this.daily.flush(day, { text: value });
+    this.paintDailyNoteState(day);
+    this.renderDailyStoreState();
+    if (!result.ok) {
+      showToast(`${this.t('dailySaveFailed')}: ${this.t(dailySaveErrorKey(result.code))}`, 'error');
+    }
+    return result;
+  }
+
+  /** Retries the note whose write failed, so the unsaved text is never lost. */
+  async retryDailyNote() {
+    const pending = this.daily.pendingDays();
+    const day = (this._mode === 'popup' ? this.popupISO() : this.selectedISO);
+    const target = this.daily.pendingText(day) !== null ? day : pending[0];
+    if (!target) return { ok: true };
+    return this.saveDailyNote(target, this.daily.pendingText(target) ?? this.getNote(target));
+  }
+
+  /**
+   * Loads one day from the store the first time it is shown.  Reading never
+   * creates a folder; the answer is either the stored text, an empty note or an
+   * error code that keeps the in-memory text untouched.
+   */
+  async loadDailyNote(iso) {
+    const day = dayFolderName(iso);
+    if (!day || !this.daily || !bridge.isHost) return;
+    if (this._dailyLoaded.has(day)) return;
+    this._dailyLoaded.add(day);
+    const result = await this.daily.load(day);
+    // The note the host confirmed is now authoritative for the day it belongs
+    // to, so a newly read note repaints the editor that is showing that day.
+    // A failed read keeps whatever is already in the editor: nothing is cleared.
+    if (result.ok && result.text) {
+      if (this._mode === 'popup') {
+        if (day === this.popupISO()) this.renderPopupSummaryOnly();
+      } else if (day === this.selectedISO) {
+        this.updateNotes();
+      }
+    }
+    this.paintDailyNoteState(day);
+  }
+
+  /**
+   * After the storage location changed, the notes of the days already read are
+   * read again from the new place.  Nothing is written and no folder is created:
+   * a day whose new location holds no note comes back empty.
+   */
+  async reloadDailyNotes() {
+    if (!this.daily || !bridge.isHost) return;
+    for (const day of this._dailyLoaded) {
+      await this.daily.load(day);
+      if (this._mode === 'popup') {
+        if (day === this.popupISO()) this.renderPopupSummaryOnly();
+      } else if (day === this.selectedISO) {
+        this.updateNotes();
+      }
+      this.paintDailyNoteState(day);
+    }
+    this.renderDailyStoreState();
+  }
+
+  /**
+   * The one controlled migration of the notes the document already holds.  The
+   * host writes and verifies each folder, then answers with the keys it
+   * confirmed; only those leave the document, so a failed or unmappable note
+   * stays where it was and a later launch cannot import it twice.
+   */
+  async migrateDailyNotes() {
+    if (!this.daily || !bridge.isHost || this._dailyMigrated || this._readOnlyReason) return null;
+    this._dailyMigrated = true;
+    const entry = dailyMigrationEntryOf(this.data);
+    if (entry?.complete) return entry;
+    const notes = this.data.notes && typeof this.data.notes === 'object' ? this.data.notes : {};
+    const keys = Object.keys(notes).filter((key) => String(notes[key] ?? '').trim());
+    if (!keys.length) return null;
+    const result = await bridge.dailyMigrateNotes(notes);
+    if (!result?.ok) {
+      this._dailyMigrated = false;
+      return null;
+    }
+    const migrated = Array.isArray(result.migrated) ? result.migrated : [];
+    const present = Array.isArray(result.alreadyPresent) ? result.alreadyPresent : [];
+    const conflicts = Array.isArray(result.conflicts) ? result.conflicts : [];
+    const failed = Array.isArray(result.failed) ? result.failed : [];
+    // A verified key stops being *stored* in the document: the day folder is
+    // now its one home.  The text stays in the in-memory index the derived views
+    // read (search, review, activity, the day dot, the note counter), which is
+    // why this is not simply a delete: the entry changes owner, it does not
+    // disappear.  Only a key whose write was verified may move, and a conflict
+    // keeps the document's text intact beside the folder's own copy.
+    let changed = false;
+    for (const key of migrated) {
+      const text = this.data.notes[key];
+      if (typeof text !== 'string' || !text.trim()) continue;
+      const iso = this.dailyIsoForKey(key);
+      if (!iso) continue;                      // unreadable key: leave it where it is
+      this.daily.setConfirmed(iso, text);      // the folder now owns this text
+      changed = true;
+    }
+    for (const key of present) {
+      // Already in its folder from an earlier run; the index entry is refilled
+      // by the listing below, so the stale document copy can go.
+      if (Object.hasOwn(this.data.notes, key)) {
+        delete this.data.notes[key];
+        changed = true;
+      }
+    }
+    // The ledger entry records the one import; it is not a schema migration, so
+    // the document's schema version is unchanged (ADR-014).
+    const ledger = Array.isArray(this.data.meta?.schemaMigrations) ? [...this.data.meta.schemaMigrations] : [];
+    const nextEntry = dailyMigrationLedgerEntry({
+      total: keys.length,
+      migrated: migrated.length,
+      preserved: present.length + conflicts.length,
+      failed: failed.length
+    });
+    const index = ledger.findIndex((item) => item && item.key === DAILY_MIGRATION_KEY);
+    if (index >= 0) ledger[index] = nextEntry;
+    else ledger.push(nextEntry);
+    this.data.meta = { ...(this.data.meta || {}), schemaMigrations: ledger };
+    changed = true;
+    this.daily.setMigration({ done: nextEntry.complete, ...nextEntry });
+    if (changed) {
+      this._changeSeq += 1;
+      this._dirty = true;
+      this.invalidate();
+      this._saveDebounced();
+    }
+    this.renderDailyStoreState();
+    if (migrated.length) {
+      showToast(this.t('dailyMigrationDone', { n: this.localize(migrated.length) }), 'success');
+    }
+    if (failed.length) {
+      showToast(this.t('dailyMigrationPartial', { n: this.localize(failed.length) }), 'warning');
+    }
+    return nextEntry;
+  }
+
+  /** The store state both surfaces show: location, availability, migration. */
+  async refreshDailyStore() {
+    if (!this.daily || !bridge.isHost) return;
+    await this.daily.refreshStatus();
+    this.renderDailyStoreState();
+  }
+
+  /** Paints the store line in both surfaces without rebuilding the dialog. */
+  renderDailyStoreState() {
+    const state = this.daily?.state || {};
+    const kind = this.daily?.statusKind?.() || 'unknown';
+    // The whole row (attach action, retry, save state, location) only means
+    // something when the host really provides the day-folder store.  With no
+    // store — the browser build, or a host that predates P2 — the row is hidden
+    // so the note editor keeps exactly its pre-P2 height: a row that could only
+    // answer "unsupported" must not take space above the task filters.
+    const rowVisible = this.daily?.available?.() === true;
+    for (const row of document.querySelectorAll('.daily-store-row')) row.hidden = !rowVisible;
+    for (const id of ['popupDailyStore', 'fullDailyStore']) {
+      const el = byId(id);
+      if (!el) continue;
+      const parts = [];
+      if (state.root) parts.push(state.root);
+      if (kind === 'ok') parts.push(this.t('dailyStoreReady'));
+      else if (kind === 'root-missing') parts.push(this.t('dailyStoreRootMissing'));
+      else if (kind === 'drive-missing') parts.push(this.t('dailySaveErrorDriveUnavailable'));
+      else if (kind === 'error') parts.push(this.t(dailyRootErrorKey(state.problem || 'settings-unreadable')));
+      el.textContent = parts.join(' · ');
+      el.dataset.dailyState = kind;
+    }
+    this.paintDailyRetry();
+  }
+
+  /** The save state of one day's note, for both editors. */
+  paintDailyNoteState(iso) {
+    const day = dayFolderName(iso);
+    const state = day ? this.daily?.saveState(day) : null;
+    const kind = state?.phase === 'failed' ? 'failed' : (day && this.daily?.pendingText(day) !== null ? 'pending' : (state?.phase === 'saved' ? 'saved' : 'idle'));
+    const label = kind === 'failed'
+      ? `${this.t('dailySaveFailed')}: ${this.t(dailySaveErrorKey(state?.code))}`
+      : kind === 'pending' ? this.t('dailySavePending')
+        : kind === 'saved' ? this.t('dailySaved') : this.t('autoSave');
+    // The document's own autosave indicator (`popupSaveState`/`fullSaveState`) is
+    // written by the save path only; the daily note's state has its own elements,
+    // so a note write and a document save never overwrite each other's message.
+    for (const id of ['popupDailyNoteState', 'fullDailyNoteState']) {
+      const el = byId(id);
+      if (!el) continue;
+      el.textContent = label;
+      el.dataset.dailySave = kind;
+    }
+    this.paintDailyRetry();
+  }
+
+  /** The retry action appears exactly while a day's note is still unsaved. */
+  paintDailyRetry() {
+    const failed = Boolean(this.daily?.lastError);
+    for (const id of ['popupDailyRetry', 'fullDailyRetry']) {
+      const el = byId(id);
+      if (el) el.hidden = !failed;
+    }
+  }
+
+  /** Adds one attachment to the day's folder through the native picker. */
+  async attachDailyFile() {
+    const day = this._mode === 'popup' ? this.popupISO() : this.selectedISO;
+    if (!dayFolderName(day) || !bridge.isHost) {
+      showToast(this.t('dailySaveErrorUnsupported'), 'error');
+      return { ok: false, code: 'unsupported' };
+    }
+    const result = await bridge.dailyAttachFile(day);
+    if (result?.cancelled) return { ok: false, code: 'cancelled' };
+    if (result?.ok) {
+      showToast(this.t('dailyAttachmentSaved', { name: result.fileName || '' }), 'success');
+      this.renderDailyStoreState();
+    } else {
+      showToast(`${this.t('dailySaveFailed')}: ${this.t(dailySaveErrorKey(result?.error))}`, 'error');
+    }
+    return result;
+  }
+
+  /** Picks the storage root with the native folder dialog. */
+  async pickDailyRoot() {
+    const result = await bridge.dailyPickRoot();
+    if (result?.cancelled) return result;
+    if (result?.status) this.daily.applyStatus(result.status);
+    this.renderDailyStoreState();
+    if (result?.ok) {
+      showToast(this.t('dailyRootSaved'), 'success');
+      await this.reloadDailyNotes();
+    } else if (!result?.unsupported) showToast(`${this.t('dailyRootRejected')}: ${this.t(dailyRootErrorKey(result?.error))}`, 'error');
+    return result;
+  }
+
+  /** Accepts a typed root; the host validates it with the picker's own rules. */
+  async setDailyRoot(path) {
+    if (!isPlausibleRoot(path)) {
+      showToast(`${this.t('dailyRootRejected')}: ${this.t(dailyRootErrorKey('not-absolute'))}`, 'error');
+      return { ok: false, error: 'not-absolute' };
+    }
+    const result = await bridge.dailySetRoot(path);
+    if (result?.status) this.daily.applyStatus(result.status);
+    this.renderDailyStoreState();
+    if (result?.ok) {
+      showToast(this.t('dailyRootSaved'), 'success');
+      await this.reloadDailyNotes();
+    } else if (!result?.unsupported) showToast(`${this.t('dailyRootRejected')}: ${this.t(dailyRootErrorKey(result?.error))}`, 'error');
+    return result;
+  }
+
+  async resetDailyRoot() {
+    const result = await bridge.dailyResetRoot();
+    if (result?.status) this.daily.applyStatus(result.status);
+    this.renderDailyStoreState();
+    if (result?.ok) {
+      showToast(this.t('dailyRootReset'), 'success');
+      await this.reloadDailyNotes();
+    }
+    return result;
   }
 
   // ---------- preferences ----------
@@ -5582,6 +6048,16 @@ export class ShavinApp {
     if (popupNoteLabel) popupNoteLabel.textContent = this.t('dailyNoteToday');
     const fullNoteLabel = document.querySelector('label[for="fullNote"]');
     if (fullNoteLabel) fullNoteLabel.textContent = this.t('notes');
+    // Daily storage (P2): the attachment action, the retry action and the store
+    // line are the same in both surfaces, so they are labelled in one place.
+    text('popupAttachFile', `+ ${this.t('dailyAttach')}`);
+    text('fullAttachFile', `+ ${this.t('dailyAttach')}`);
+    text('popupDailyRetry', this.t('dailyRetrySave'));
+    text('fullDailyRetry', this.t('dailyRetrySave'));
+    label('popupAttachFile', this.t('dailyAttach'));
+    label('fullAttachFile', this.t('dailyAttach'));
+    this.renderDailyStoreState();
+    this.paintDailyNoteState(this._mode === 'popup' ? this.popupISO() : this.selectedISO);
     const period = byId('periodLabel');
     if (period) period.title = this.t('chooseDate');
     label('taskStatusFilter', this.t('filterStatus'));
@@ -5740,6 +6216,7 @@ export class ShavinApp {
     const note = byId('popupNote');
     if (note && document.activeElement !== note) note.value = this.getNote(iso);
     fitTextarea(note);
+    this.paintDailyNoteState(iso);
   }
 
   monthGridFor(iso, weeks) {
@@ -5925,10 +6402,15 @@ export class ShavinApp {
       const el = byId(id);
       if (el) el.placeholder = this.t('notePlaceholder');
     }
-    for (const id of ['popupSaveState', 'fullSaveState']) {
-      const el = byId(id);
-      if (el) el.textContent = this.t('autoSave');
-    }
+    // The save state of the day on screen, not one shared sentence: an unsaved
+    // or failed write must stay visible in both surfaces.
+    this.paintDailyNoteState(popupIso);
+    this.paintDailyNoteState(this.selectedISO);
+    this.renderDailyStoreState();
+    // Reading a day never creates its folder; the store is asked only for a day
+    // that is actually being shown.
+    void this.loadDailyNote(popupIso);
+    void this.loadDailyNote(this.selectedISO);
     this.fitNoteFields();
   }
 
@@ -6567,6 +7049,13 @@ export class ShavinApp {
       });
     }
     click('popupClearNote', () => { byId('popupNote').value = ''; fitTextarea(byId('popupNote')); this.setNote(this.popupISO(), ''); this.renderPopupSummaryOnly(); });
+    // Daily storage (P2): the attachment picker and the one retry action for an
+    // unsaved note.  Neither creates a folder on its own: the host writes only
+    // when a file was really chosen or the save really ran.
+    click('popupAttachFile', () => { void this.attachDailyFile(); });
+    click('fullAttachFile', () => { void this.attachDailyFile(); });
+    click('popupDailyRetry', () => { void this.retryDailyNote(); });
+    click('fullDailyRetry', () => { void this.retryDailyNote(); });
     click('fullClose', () => this.closeToDock());
     click('fullPopup', () => this.openPopup());
     click('fullFullscreen', () => bridge.fullscreen(!this._fullscreen));

@@ -96,6 +96,15 @@
           <button class="text-btn" id="popupClearNote" type="button">پاک کردن</button>
         </div>
         <textarea id="popupNote" rows="7" placeholder="یادداشتی برای امروز بنویسید..."></textarea>
+        <!-- Daily storage (P2): the day's folder holds the note and the files the
+             user attaches to it.  The store line reports the selected location;
+             the retry action only appears while a write is unsaved. -->
+        <div class="daily-store-row">
+          <button class="text-btn" id="popupAttachFile" type="button">+ پیوست</button>
+          <button class="text-btn" id="popupDailyRetry" type="button" hidden>تلاش دوباره</button>
+          <span id="popupDailyNoteState" class="daily-note-state" role="status" aria-live="polite"></span>
+          <span id="popupDailyStore" class="daily-store-state" role="status" aria-live="polite"></span>
+        </div>
       </section>
       <section class="selected-summary" id="popupSummary" aria-live="polite"></section>
       <section class="quick-list" id="popupEvents" data-wheel-scroll aria-label="رویدادهای امروز"></section>
@@ -182,6 +191,14 @@
               <span id="fullStorageState" class="storage-state" role="status" aria-live="polite"></span>
             </div>
             <textarea id="fullNote" rows="6" placeholder="یادداشت‌ها به‌صورت خودکار ذخیره می‌شوند..."></textarea>
+            <!-- Daily storage (P2): one folder per date under the selected root,
+                 created only when this note or an attachment is really saved. -->
+            <div class="daily-store-row">
+              <button class="text-btn" id="fullAttachFile" type="button">+ پیوست</button>
+              <button class="text-btn" id="fullDailyRetry" type="button" hidden>تلاش دوباره</button>
+              <span id="fullDailyNoteState" class="daily-note-state" role="status" aria-live="polite"></span>
+              <span id="fullDailyStore" class="daily-store-state" role="status" aria-live="polite"></span>
+            </div>
           </div>
           <div class="panel-quick-actions" aria-labelledby="quickActionsTitle">
             <div class="panel-section-title"><span id="quickActionsTitle">اقدام‌های سریع</span></div>

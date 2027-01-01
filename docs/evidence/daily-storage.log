@@ -1,0 +1,72 @@
+# P2 — user-selectable daily notes and attachment storage: local gate evidence
+# Date: 2027-01-01 (UTC) · Linux sandbox · .NET SDK 10.0.400 · Node 22
+# NOT RUN here: WPF/WebView2 runtime (Windows only), Playwright browser suites
+# (no Chromium download available in this environment).
+
+## 1. JS unit / contract suites (node --test tests-js/*.test.js)
+# tests 1456
+# pass 1454
+# fail 0
+# skipped 2   (the two pre-existing skips, unchanged)
+
+## 2. P2-specific JS contract suites
+tests-js/daily-storage.test.js       17 passed / 0 failed
+tests-js/daily-storage-host.test.js   5 passed / 0 failed  (static host-side contract)
+tests-js/daily-storage-browser.test.js   7 passed / 0 failed  (browser build: no host)
+tests-js/daily-storage-host-mode.test.js 3 passed / 0 failed  (simulated host, folder store)
+
+## 2a. Host handler harness (node scripts/verify-daily-handlers.mjs)
+# Extracts the daily-storage handler block VERBATIM from MainWindow.xaml.cs
+# (333 lines; only `private` -> `internal` on the nine handler signatures so the
+# harness can call them), compiles it as a net10.0 console project against the
+# real ShavinCalendar.Core project with minimal WinForms dialog stand-ins, and
+# drives 20 bridge round trips into a real temporary folder.
+OK — host round trips through the verbatim handler block: status, picker
+(cancel + choose), set/reset root, read, save, delete, attach (stored + duplicate
++ cancel), list, migrate (moved + preserved conflict + idempotent), invalid dates
+and a refused root.
+Extracted 333 lines from MainWindow.xaml.cs verbatim (one change: private -> internal).
+NOT proven: the real WinForms folder dialog UI, the WebView2 postMessage channel,
+Windows filesystem semantics.
+
+## 2b. Standalone host-contract report (node scripts/verify-daily-host.mjs)
+OK — 9 actions dispatched, validated and answered in all three layers.
+OK — payload fields match the Core records; dialog guard, no elevation, no note text in the log.
+# negative check: renaming `text` to `bodyText` in HandleDailyReadNoteAsync fails
+# tests-js/daily-storage-host.test.js test 3 (drift between host payload and Core record).
+
+## 3. Core suite (~/dotnet/dotnet test src/ShavinCalendar.Core.Tests --no-restore)
+Passed!  - Failed: 0, Passed: 740, Skipped: 0, Total: 740, Duration: 9 s
+
+## 4. P2-specific Core suite (--filter DailyStorage)
+# tests 56, pass 56, fail 0
+
+## 5. Syntax gate (node scripts/check-syntax.mjs)
+Syntax check passed for 171 files.
+
+## 6. Note index (the second defect) — negative checks
+Both new browser/host suites were checked to fail when the fix is reverted:
+- routing a note to the store without a capability gate: 6 of 7 browser tests fail.
+- migration deleting the key AND no index refill from dailyListDays: the host-mode
+  migration test fails (the derived views lose both migrated notes).
+
+## 7. Browser suites (Playwright/Chromium, all four shards, run locally)
+A Chromium build was installed from the npm registry (@sparticuz/chromium) because
+the Playwright CDN is unreachable here; the binary was placed where Playwright
+resolves it, so the suites themselves were not modified.
+  shard 1  19/19 passed   shard 2  19/19 passed
+  shard 3  19/19 passed   shard 4  18/18 passed
+  (75 suites total; the runner's own summary: artifacts/browser-suites/summary.json)
+
+Two real defects this run found, both fixed and re-verified:
+  - the note editor's debounce went straight to saveDailyNote instead of through
+    setNote -> a note in a build with no folder store reached neither the folder
+    nor the document (tests-js/browser/shutdown-flush.mjs, "the pending note edit
+    must reach the host document").
+  - the daily-storage row in the note editor and the daily-root row in Settings
+    were always painted, pushing the task filters and the storage panel past
+    their budgets (layout-polish.mjs, settings-nav.mjs).  Both rows now paint
+    only when the host really provides the day-folder store; the settings row
+    stays registered and searchable in every build.
+NOT RUN still: WebView2 itself, the native WinForms folder dialog, Windows
+filesystem semantics.

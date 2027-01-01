@@ -1123,6 +1123,29 @@ body[data-fullscreen="true"] .drag-zone{cursor:default}
    under the selected day heading, with a comfortable writing height instead of
    the old 64px strip below both lists. */
 .panel-daily-note{border-top:none;padding-top:2px;margin-top:6px}
+/* Daily storage (P2): the store line stays quiet and readable in both surfaces,
+   and the retry action only shows while a write is unsaved. */
+.daily-store-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;min-width:0}
+.daily-store-row[hidden]{display:none}
+.daily-store-row .text-btn{min-height:32px;display:inline-flex;align-items:center;padding-inline:8px}
+.daily-store-state{flex:1 1 120px;min-width:0;font-size:var(--fs-10);line-height:var(--leading-snug);color:var(--muted);overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:start}
+.daily-store-state[data-daily-state="error"]{color:var(--red)}
+.daily-store-state[data-daily-state="root-missing"]{color:var(--red)}
+.daily-note-state{flex:0 1 auto;min-width:0;font-size:var(--fs-10);line-height:var(--leading-snug);color:var(--muted);overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:start}
+.daily-note-state[data-daily-save="failed"]{color:var(--red)}
+.daily-note-state[data-daily-save="pending"]{color:var(--gold)}
+/* Storage settings (P2): the root path, the editable value and the layout rule
+   read as one block.  The input and the rule use the settings form's own type
+   scale so the row matches the rows around it. */
+.daily-root-settings{display:flex;flex-direction:column;gap:6px;min-width:0}
+.daily-root-top{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.daily-root-top .daily-root-input{flex:1 1 220px}
+.daily-root-top .modal-actions{flex:0 0 auto;margin:0;flex-wrap:nowrap}
+.daily-root-path{min-width:0;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:start}
+.daily-root-path[data-daily-state="error"]{color:var(--red)}
+.daily-root-input{width:100%;min-width:0;padding:6px 8px;border:1px solid var(--line-strong);border-radius:8px;background:var(--field);color:var(--text);font-size:var(--fs-12);direction:ltr;unicode-bidi:plaintext;text-align:start}
+.daily-root-input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.daily-root-rule{min-width:0;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:start}
 .panel-daily-note textarea{height:128px;min-height:118px;max-height:264px;font-size:var(--fs-13)}
 .panel-quick-actions .quick-actions-row{display:flex;gap:6px;flex-wrap:wrap}
 .panel-quick-actions .quick-actions-row .subtle-btn{flex:1 1 0;min-width:0;padding-inline:6px}
@@ -1479,6 +1502,9 @@ body.show-week-numbers .weeknum-col{display:grid}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px;align-items:start}
 .form-row{display:flex;flex-direction:column;gap:6px;min-width:0}
 .form-row.span-full,.form-grid.span-full{grid-column:1/-1}
+/* A hidden row takes no space: the daily-root row (P2) is still registered and
+   searchable in a browser build, but it only paints where the store exists. */
+.form-row[hidden]{display:none}
 /* A label is one quiet line above its control: same size, weight and leading
    in the settings surface, the editors and every dialog. */
 .form-row label,.form-row .form-label{font-size:var(--fs-12);font-weight:var(--label-weight);line-height:var(--leading-snug);color:var(--muted);overflow-wrap:anywhere}
