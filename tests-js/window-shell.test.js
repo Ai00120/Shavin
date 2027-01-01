@@ -99,19 +99,50 @@ test('a refused native drag never changes the window presentation', () => {
   // SHV-15: the refusal used to be decided after a maximized window had been
   // restored, so a gesture that was already over produced Normal -> Maximized
   // for a window that never moved. Every refusal now returns before either
-  // assignment, and the restore/re-maximize pair is gated by the accepted plan.
+  // state change, and the restore/re-maximize pair is gated by the accepted plan.
   const drag = mainWindow.match(/private bool TryNativeDrag\(\)[\s\S]*?private WindowDragFacts ReadDragFacts/)?.[0] ?? '';
   const decision = drag.indexOf('WindowDragPolicy.Plan(ReadDragFacts())');
   const refusal = drag.indexOf('ReportDragRefusal(plan.Refusal)');
-  const restore = drag.indexOf('WindowState = WindowState.Normal');
-  const reMaximize = drag.indexOf('WindowState = WindowState.Maximized');
+  const restore = drag.indexOf('RestoreFromMaximizedForDrag()');
+  const reMaximize = drag.indexOf('ReMaximizeAfterDrag()');
   assert.ok(decision > 0, 'the drag facts are decided by the pure policy');
   assert.ok(refusal > decision, 'a refusal is reported before the window is touched');
   assert.ok(restore > refusal, 'the restore runs only after the request was accepted');
   assert.ok(reMaximize > restore, 'the re-maximize runs only after the drag loop');
-  assert.match(drag, /if \(plan\.RestoreFromMaximized\) WindowState = WindowState\.Normal;/);
-  assert.match(drag, /if \(!moved && plan\.RestoreFromMaximized && !_fullscreen && _mode == "full" &&\s*WindowState == WindowState\.Normal\)\s*\{\s*WindowState = WindowState\.Maximized;/);
+  assert.match(drag, /if \(plan\.RestoreFromMaximized\) RestoreFromMaximizedForDrag\(\);/);
+  assert.match(drag, /if \(!moved && plan\.RestoreFromMaximized && !_fullscreen && _mode == "full" &&\s*WindowState == WindowState\.Normal\)\s*\{\s*ReMaximizeAfterDrag\(\);/);
   assert.doesNotMatch(drag, /var wasMaximized/, 'the presentation fact comes from the plan, not from a mid-drag read');
+  // Both state changes run under the host-owned guard, so they are not logged
+  // as a user transition and not persisted as a presentation choice.
+  const hosted = mainWindow.match(/private void SetWindowStateForDrag\(WindowState state\)[\s\S]*?\n    \}/)?.[0] ?? '';
+  assert.match(hosted, /_settingWindowState = true;[\s\S]*?WindowState = state;[\s\S]*?_settingWindowState = false;/);
+});
+
+test('a title-bar restore is anchored to the pointer before the drag loop starts', () => {
+  // P4: Windows restores a maximized window to its old restore-down position,
+  // so the pointer would jump off the header. The box is placed first, and only
+  // then does the drag loop read its start point.
+  const restore = mainWindow.match(/private void RestoreFromMaximizedForDrag\(\)[\s\S]*?\n    \}/)?.[0] ?? '';
+  assert.ok(restore.length > 0, 'the restore helper exists');
+  const captured = restore.indexOf('_dragRestorePlacement = CaptureFullPlacement();');
+  const restored = restore.indexOf('SetWindowStateForDrag(WindowState.Normal);');
+  const anchored = restore.indexOf('WindowRestoreAnchor.Anchor(');
+  const placed = restore.indexOf('ApplyWindowPosition(left, top);');
+  assert.ok(captured > 0 && captured < restored, 'the restore-down box is read before Windows restores the window');
+  assert.ok(restored < anchored && anchored < placed, 'the box is placed after the restore and before the loop');
+  const drag = mainWindow.match(/private bool TryNativeDrag\(\)[\s\S]*?private WindowDragFacts ReadDragFacts/)?.[0] ?? '';
+  assert.ok(drag.indexOf('RestoreFromMaximizedForDrag()') < drag.indexOf('RunDragLoop()'), 'the anchor runs before the loop reads its start');
+  // A press that never moves re-maximizes with the pre-drag restore box, not the
+  // anchored position.
+  const remax = mainWindow.match(/private void ReMaximizeAfterDrag\(\)[\s\S]*?\n    \}/)?.[0] ?? '';
+  assert.match(remax, /_fullPlacement = _dragRestorePlacement;/);
+  assert.doesNotMatch(remax, /CaptureFullPlacement\(\);/);
+  // A drag that moved ends Normal: the presentation and the notification follow.
+  const complete = mainWindow.match(/private void CompleteWindowDrag\(\)[\s\S]*?\n    \}/)?.[0] ?? '';
+  assert.match(complete, /_fullPresentation = WindowPresentation\.Normal;[\s\S]*?SaveFullPlacement\(\);[\s\S]*?NotifyWindowState\(\);/);
+  const core = read('src/ShavinCalendar.Core/WindowRestoreAnchor.cs');
+  assert.match(core, /public static \(double Left, double Top\) Anchor\(/);
+  assert.match(core, /DockGeometry\.ClampIntoWorkArea\(left, top, width, height, area, 0\)/);
 });
 
 test('window transitions are logged once per change with a source and a repeat count', () => {

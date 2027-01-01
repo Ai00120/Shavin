@@ -21,7 +21,7 @@ Code was read, not executed. "Read" below means the code path was inspected agai
 | # | Area | Finding | Status |
 |---|------|---------|--------|
 | 1 | Title-bar click on maximized Full | An accepted gesture that never moves restores the window (`Normal`) and re-maximizes it. Both assignments ran through the user-transition branch of `OnWindowStateChanged`, so each was logged as `Source=native`, persisted a transient Normal box, and could trip `Window state is repeating`. | **Changed** (`RestoreForDrag` / `ReMaximizeAfterDrag`). Not compiled, not run. |
-| 2 | Restore from maximized during drag | The window jumps to its restore-down box before the pointer travels. Fixing it needs proportional re-anchoring of the box to the cursor. | Open. Needs a design change and Windows validation. |
+| 2 | Restore from maximized during drag | Windows restores a maximized window to its old restore-down position, so the pointer left the header. | **Changed.** `RestoreFromMaximizedForDrag` places the restored box first using the pure `WindowRestoreAnchor.Anchor` (same horizontal fraction and header offset, clamped to the work area). The drag loop then starts from that position. A click that never moves re-maximizes with the pre-drag restore box (`_dragRestorePlacement`). Core tests: `WindowRestoreAnchorTests`. Not compiled or run on Windows. |
 | 3 | Restore box shrink | `WindowPresentationPlanner.Restore` shrinks an oversized restore box to fit the work area, and `SetMode` saves that box. After a DPI or resolution change the user's 1100×780 size can be lost. | Open. Needs a separate "preferred box" store; not changed to avoid a schema/persistence change without tests. |
 | 4 | Mixed-DPI monitor metrics | `MonitorMap` uses `GetDpiForMonitor` only when the process is per-monitor aware (`app.manifest`: `PerMonitorV2`). | Read only. Core conversions have existing tests. |
 | 5 | Dock / popup placement and snap | `DockGeometry.PlaceDock`/`PlacePopup`/`ResolvePopup` and `DockSnap.Snap` use the owning monitor's work area in DIPs. | Read only. Existing Core tests cover these. |
@@ -36,15 +36,18 @@ Taskbar and work-area change handling under live conditions, resolution changes,
 
 ### Brief items not completed
 
+- Finding 3 (restore box shrink) is still open; it needs a separate preferred-box store.
+
 - Deterministic tests for the new App-level behaviour. The change lives in `MainWindow.xaml.cs`, which only builds on Windows, so it cannot be unit-tested on the Linux host. No new Core tests were added because they could not be compiled or run here.
 - Windows harness execution (`Invoke-WindowScenarios.ps1`) at 100/125/150/200% DPI, single-monitor, and mixed-DPI multi-monitor.
 - The branch name `agent/P4-native-window-stability` was not used; the session branch `arena/649125ae-shavin` is fixed.
 
-## Changed native files
+## Changed files
 
-- `src/ShavinCalendar.App/MainWindow.xaml.cs` — `TryNativeDrag` now calls
-  `RestoreForDrag` / `ReMaximizeAfterDrag` instead of assigning `WindowState`
-  directly. The drag-refusal order (PR #100) is unchanged.
+- `src/ShavinCalendar.App/MainWindow.xaml.cs` — title-bar restore and re-maximize run under the host-owned guard (`SetWindowStateForDrag`); the restored box is anchored to the pointer before the drag loop; `CompleteWindowDrag` marks the accepted move as Normal and notifies the page. The drag-refusal order (PR #100) is unchanged.
+- `src/ShavinCalendar.Core/WindowRestoreAnchor.cs` (new) — pure anchor geometry.
+- `src/ShavinCalendar.Core.Tests/WindowRestoreAnchorTests.cs` (new) — xUnit tests for the anchor.
+- `tests-js/window-shell.test.js` — contract for the drag order was updated to the new helpers; ordering guarantees are kept. Added a contract for the anchor.
 
 ## Automated tests
 

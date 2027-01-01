@@ -182,6 +182,10 @@ public partial class MainWindow : Window
     // independent of the dock position and survives a fullscreen round-trip.
     private WindowPlacement _fullPlacement;
     private bool _hasFullPlacement;
+    // The restore-down box of a maximized Full window that a title-bar drag
+    // has restored. Kept so a press that never moves re-maximizes with the same
+    // box instead of the anchored one.
+    private WindowPlacement _dragRestorePlacement;
     // The presentation the full surface was left in (WIN-WINDOW-01). Maximized
     // and genuine fullscreen are different states: only the first is persisted,
     // because a crash inside fullscreen must not reopen the window over the
@@ -1156,7 +1160,7 @@ public partial class MainWindow : Window
             // A title-bar drag on a maximized window restores it first; without
             // this SetWindowPos would leave the maximized box where Windows put
             // it. The dock is never maximized, so this only affects Full.
-            if (plan.RestoreFromMaximized) RestoreForDrag();
+            if (plan.RestoreFromMaximized) RestoreFromMaximizedForDrag();
             var moved = RunDragLoop();
             // A click that never travelled or Escape must put a maximized window
             // back instead of leaving it restored.
@@ -1178,29 +1182,68 @@ public partial class MainWindow : Window
         }
     }
 
-    // A title-bar drag restores a maximized Full window. That change belongs to
-    // the host's own gesture, so it is marked as host-owned: OnWindowStateChanged
-    // must not persist the transient Normal box as the user's choice. The
-    // presentation is saved once the gesture completes (CompleteWindowDrag).
-    private void RestoreForDrag()
+    // Host-owned state change: OnWindowStateChanged must not read it as the
+    // user's maximize/restore, so it is not logged as Source=native and not
+    // persisted as a presentation choice.
+    private void SetWindowStateForDrag(WindowState state)
     {
         _settingWindowState = true;
-        try { WindowState = WindowState.Normal; }
+        try { WindowState = state; }
         finally { _settingWindowState = false; }
-        _fullPresentation = WindowPresentation.Normal;
-        NotifyWindowState();
     }
 
-    // A press that never moved puts the maximized window back. It is host-owned
-    // for the same reason, and the restored-down box is not written twice: the
-    // maximized presentation is persisted once, with its restore-down box.
+    // Restoring a maximized Full window for a title-bar drag. Windows would put
+    // the restored box at its old restore-down position, so the pointer would
+    // jump away from the header. The box is placed first so the pointer keeps
+    // the same relative position over the title bar it had on the maximized
+    // window (WindowRestoreAnchor), and the drag loop then follows from there.
+    private void RestoreFromMaximizedForDrag()
+    {
+        // Read the pointer, the maximized box and the restore-down box before
+        // Windows changes them. The restore-down box is kept so a press that
+        // never moves can re-maximize without saving the anchored position as
+        // the user's restore size.
+        var hasCursor = NativeMethods.TryGetCursorPosition(out var cursorX, out var cursorY);
+        var hasMaximized = TryReadWindowPixels(out var maximized);
+        var restore = RestoreBounds;
+        var captured = CaptureFullPlacement();
+        // A maximized window that Windows reports without a restore box would
+        // capture a 1x1 box; the documented 1100x780 size is used instead.
+        var hasRestoreBox = !restore.IsEmpty && restore.Width >= 1 && restore.Height >= 1;
+        _dragRestorePlacement = hasRestoreBox
+            ? captured
+            : captured with { WidthDip = FullWidth, HeightDip = FullHeight };
+        var restoreWidthDip = _dragRestorePlacement.WidthDip;
+        var restoreHeightDip = _dragRestorePlacement.HeightDip;
+
+        SetWindowStateForDrag(WindowState.Normal);
+        if (!hasCursor || !hasMaximized) return;
+
+        var monitors = GetMonitors();
+        var index = DockGeometry.FindMonitorIndex(
+            monitors, maximized.Left, maximized.Top,
+            maximized.Right - maximized.Left, maximized.Bottom - maximized.Top);
+        if (index < 0) return;
+        var scale = DockGeometry.SafeScale(monitors[index].Scale);
+        var (left, top) = WindowRestoreAnchor.Anchor(
+            cursorX, cursorY,
+            maximized.Left, maximized.Top, maximized.Right - maximized.Left,
+            DockGeometry.ToPhysical(restoreWidthDip, scale),
+            DockGeometry.ToPhysical(restoreHeightDip, scale),
+            monitors[index]);
+        ApplyWindowPosition(left, top);
+    }
+
+    // A press that never moved puts the maximized window back. The maximized
+    // presentation is saved once with its restore-down box, and the page is
+    // told the new presentation, because host-owned changes are not notified
+    // by OnWindowStateChanged.
     private void ReMaximizeAfterDrag()
     {
-        _settingWindowState = true;
-        try { WindowState = WindowState.Maximized; }
-        finally { _settingWindowState = false; }
+        _fullPlacement = _dragRestorePlacement;
+        _hasFullPlacement = true;
+        SetWindowStateForDrag(WindowState.Maximized);
         _fullPresentation = WindowPresentation.Maximized;
-        CaptureFullPlacement();
         SaveFullPlacement();
         NotifyWindowState();
     }
@@ -1411,10 +1454,14 @@ public partial class MainWindow : Window
     {
         if (_mode != "full" || _fullscreen || !IsLoaded) return;
         if (WindowState != WindowState.Normal) return;
+        // A maximized title-drag that moved has been restored by now; its
+        // presentation is the normal one the user moved the window to.
+        _fullPresentation = WindowPresentation.Normal;
         CaptureFullPlacement();
         ApplyFullMinimumSize(GetFullTargetMonitor());
         _fullSaveTimer?.Stop();
         SaveFullPlacement();
+        NotifyWindowState();
     }
 
     // A popup drag has no edge snapping, but the dropped box is clamped into
