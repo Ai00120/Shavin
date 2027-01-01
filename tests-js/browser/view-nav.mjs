@@ -260,7 +260,29 @@ assert.equal(await page.evaluate(() => document.activeElement?.id), 'viewMore', 
 await page.keyboard.press('Tab');
 assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'viewMore', 'the next Tab leaves the navigation');
 
+// Every row prints its digit and announces the same digit, so the menu and the
+// key handler cannot disagree about a shortcut.
+const rowShortcuts = await page.evaluate(() => [...document.querySelectorAll('#viewMenu .view-menu-item')]
+  .map((row) => ({ view: row.dataset.view, printed: row.querySelector('kbd')?.textContent.trim() ?? '', announced: row.getAttribute('aria-keyshortcuts') })));
+assert.deepEqual(
+  rowShortcuts,
+  SECONDARY_VIEWS.map((view) => ({ view, printed: shortcutFor(view) ?? '', announced: shortcutFor(view) })),
+  'each row prints and announces the digit the one table gives it'
+);
+
+// The digit works from inside the menu too, and the menu does not stay open
+// behind the page it opened.
+await page.locator('#viewMore').focus();
+await page.keyboard.press('Enter');
+await page.waitForTimeout(150);
+await page.keyboard.press(shortcutFor('history'));
+await page.waitForTimeout(300);
+await waitForView(page, 'history');
+assert.equal(await page.evaluate(() => window.ShavinApp.viewMode), 'history', 'a digit inside the menu opens that page');
+assert.equal(await menuOpen(), false, 'the digit closes the menu it was pressed in');
+
 // A press outside closes it and keeps the view, and it opens no dialog.
+await openView(page, 'nownext');
 await page.locator('#viewMore').focus();
 await page.keyboard.press('Enter');
 await page.waitForTimeout(150);

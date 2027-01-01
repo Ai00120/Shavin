@@ -3240,12 +3240,17 @@ export class ShavinApp {
         tabindex: '-1',
         class: `view-menu-item${view === this.viewMode ? ' active' : ''}`,
         'aria-checked': String(view === this.viewMode),
+        // The printed digit is decorative for a screen reader; the shortcut
+        // itself is announced from the same table.
+        ...(shortcutFor(view) ? { 'aria-keyshortcuts': shortcutFor(view) } : {}),
         dataset: { view },
         onclick: () => this.activateViewMenuItem(view)
       }, [
         h('span', { class: 'view-menu-icon', 'aria-hidden': 'true' }, [createIcon(VIEW_ICONS[view])]),
         h('span', { class: 'view-menu-name' }, this.t(viewLabelKey(view))),
-        h('kbd', { class: 'view-menu-key', 'aria-hidden': 'true' }, shortcutFor(view) || '')
+        // Three supporting pages have no digit (the table is unchanged), so an
+        // empty key cap is left out rather than drawn as a blank box.
+        ...(shortcutFor(view) ? [h('kbd', { class: 'view-menu-key', 'aria-hidden': 'true' }, shortcutFor(view))] : [])
       ]))
     ])));
   }
@@ -6585,7 +6590,17 @@ export class ShavinApp {
         }
         const count = viewMenu.querySelectorAll('.view-menu-item').length;
         const next = menuIndexFor(event.key, this._viewMenuIndex, count);
-        if (next === null) return;
+        if (next === null) {
+          // A digit is the shortcut the row prints, so it opens that page from
+          // inside the menu too and the menu does not stay open behind it.
+          const shortcutView = viewForShortcut(event.key);
+          if (!shortcutView) return;
+          event.preventDefault();
+          event.stopPropagation();
+          this.closeViewMenu();
+          this.setView(shortcutView);
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         this.focusViewMenuItem(next);
