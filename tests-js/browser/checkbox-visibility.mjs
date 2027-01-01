@@ -15,6 +15,7 @@
 // checkbox-before-*.png were captured from the pre-fix build, and every run
 // rewrites checkbox-after-*.png with the current build.
 import { chromium } from 'playwright';
+import { SETTINGS_SECTIONS, selectSettingsSection } from '../support/settings-nav.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createDefaultData } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
@@ -112,7 +113,7 @@ async function setTheme(page, theme) {
 
 async function openSettings(page) {
   await page.evaluate(() => document.getElementById('fullSettings').click());
-  await page.waitForSelector('#appearanceSection');
+  await page.waitForSelector('#settingsPanels');
   await page.waitForTimeout(250);
 }
 
@@ -126,7 +127,12 @@ async function closeSettings(page) {
 // 16px overrides) or a gradient that never paints would both pass a text grep
 // and fail a user.
 async function readCheckboxes(page) {
-  return page.evaluate(() => [...document.querySelectorAll('.modal-card input[type="checkbox"]')].map((el, index) => {
+  // The dialog paints one section at a time; a checkbox in a hidden panel has
+  // no box to measure, so every section is visited and the readings are merged.
+  const all = [];
+  for (const section of SETTINGS_SECTIONS) {
+    await selectSettingsSection(page, section);
+    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-settings-panel]:not([hidden]) input[type="checkbox"]')].map((el, index) => {
     const style = getComputedStyle(el);
     const after = getComputedStyle(el, '::after');
     const rect = el.getBoundingClientRect();
@@ -152,7 +158,10 @@ async function readCheckboxes(page) {
       afterColor: tick,
       afterBackground: after.backgroundColor
     };
-  }));
+    }));
+    all.push(...rows);
+  }
+  return all;
 }
 
 // The tick is a 45deg-rotated rectangle; its axis-aligned box is
@@ -175,8 +184,19 @@ function over(theme, color) {
 }
 
 async function capturePair(page, file) {
+  // The pair must be painted, so the first section that shows a checked and an
+  // unchecked row together supplies the clip.
+  for (const section of SETTINGS_SECTIONS) {
+    await selectSettingsSection(page, section);
+    const found = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('[data-settings-panel]:not([hidden]) .check-row')];
+      return rows.some((row) => row.querySelector('input[type="checkbox"]:checked'))
+        && rows.some((row) => row.querySelector('input[type="checkbox"]:not(:checked)'));
+    });
+    if (found) break;
+  }
   const clip = await page.evaluate(() => {
-    const rows = [...document.querySelectorAll('.modal-card .check-row')];
+    const rows = [...document.querySelectorAll('[data-settings-panel]:not([hidden]) .check-row')];
     const checked = rows.find((row) => row.querySelector('input[type="checkbox"]:checked'));
     const unchecked = rows.find((row) => row.querySelector('input[type="checkbox"]:not(:checked)'));
     const rects = [checked, unchecked].filter(Boolean).map((row) => row.getBoundingClientRect());
@@ -269,6 +289,7 @@ for (const theme of THEMES) {
   else fail(`${theme}: the before/after pair could not be framed`);
 
   if (theme === 'light') {
+    await selectSettingsSection(page, 'clocks');
     await page.locator('.zone-list').scrollIntoViewIfNeeded();
     await page.waitForTimeout(250);
     await page.locator('.zone-list').screenshot({ path: path.join(OUT, 'checkbox-after-zone.png') });
@@ -282,10 +303,13 @@ for (const theme of THEMES) {
 {
   await setTheme(page, 'dark');
   await openSettings(page);
-  const boxes = page.locator('.modal-card input[type="checkbox"]');
-  const count = await boxes.count();
   let hovered = false;
-  for (let index = 0; index < count && !hovered; index += 1) {
+  for (const section of SETTINGS_SECTIONS) {
+    if (hovered) break;
+    await selectSettingsSection(page, section);
+    const boxes = page.locator('[data-settings-panel]:not([hidden]) input[type="checkbox"]');
+    const count = await boxes.count();
+    for (let index = 0; index < count && !hovered; index += 1) {
     const isChecked = await boxes.nth(index).isChecked();
     if (isChecked) continue;
     await boxes.nth(index).hover();
@@ -305,6 +329,7 @@ for (const theme of THEMES) {
       pass('hover paints the accent border on an unchecked box');
     } else {
       fail(`hover border was ${state.border}, accent ${state.accent}`);
+    }
     }
   }
   if (!hovered) fail('no unchecked checkbox was available to hover');

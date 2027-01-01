@@ -448,7 +448,10 @@ test('the settings surface wires every profile action to the controller', () => 
   const app = fs.readFileSync(
     path.join(ROOT, 'src/ShavinCalendar.App/Web/js/ui/app.js'), 'utf8'
   );
-  assert.match(settings, /id: 'profilesSection'/, 'the settings surface has one profiles section');
+  // The dialog builds one panel per section id, so the profiles panel is
+  // `#profilesSection` and it exists exactly once.
+  assert.match(settings, /\{ id: 'profiles', titleKey: 'profiles'/, 'the settings surface has one profiles section');
+  assert.match(settings, /id: `\$\{section\.id\}Section`/, 'every section panel id derives from its section id');
   assert.match(settings, /dataset: \{ profileApply:/, 'every row can be applied');
   assert.match(settings, /dataset: \{ profileExport:/, 'every row can be exported');
   assert.match(settings, /dataset: \{ profileDelete:/, 'a saved row can be deleted');

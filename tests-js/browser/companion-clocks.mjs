@@ -3,6 +3,7 @@
 // offset; a session shows its local hours and open/closed state; and a zone can
 // be switched off and on from settings without losing its label.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -79,7 +80,8 @@ await page.screenshot({ path: path.join(OUT, 'companion-clocks-fa-dark.png') });
 
 // AC-2: the settings surface lists each zone with a toggle and label.
 await page.locator('#fullSettings').click();
-await page.waitForSelector('#modalRoot .modal-card');
+await page.waitForSelector('#settingsPanels');
+await selectSettingsSection(page, 'clocks');
 await page.waitForTimeout(200);
 const settingsSnapshot = await page.evaluate(() => ({
   rows: [...document.querySelectorAll('.zone-row')].map((row) => ({
@@ -122,7 +124,8 @@ await page.waitForTimeout(300);
 
 // The session editor accepts a new session without losing the existing one.
 await page.locator('#fullSettings').click();
-await page.waitForSelector('#modalRoot .modal-card');
+await page.waitForSelector('#settingsPanels');
+await selectSettingsSection(page, 'clocks');
 await page.getByRole('button', { name: 'افزودن جلسه' }).click();
 await page.waitForTimeout(600);
 const sessionCount = await page.evaluate(() => window.ShavinApp.data.preferences.tradingSessions.length);

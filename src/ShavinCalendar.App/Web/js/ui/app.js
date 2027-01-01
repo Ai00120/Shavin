@@ -1141,6 +1141,10 @@ export class ShavinApp {
   // The Trash is a derived view over the same document: nothing is copied and
   // nothing is stored twice.  Every action below assigns only the arrays a pure
   // planner returned and lets the one validated save path write them.
+  openSettingsSection(sectionId = '') {
+    openSettings(this, sectionId);
+  }
+
   get trashRetentionEnabled() {
     return this.prefs.trashRetentionEnabled !== false;
   }
@@ -1391,7 +1395,7 @@ export class ShavinApp {
       h('div', { class: 'storage-banner-actions' }, [
         bannerAction(this.t('saveFailedExportMemory'), 'subtle-btn', { storageAction: 'export-unsaved' }, () => { void this.exportUnsavedDocument(); }),
         bannerAction(this.t('saveFailedBackupDisk'), 'subtle-btn', { storageAction: 'backup-saved' }, () => { void this.backupSavedDocument(); }),
-        bannerAction(this.t('saveFailedOpenStorage'), 'subtle-btn', { storageAction: 'open-storage' }, () => openSettings(this)),
+        bannerAction(this.t('saveFailedOpenStorage'), 'subtle-btn', { storageAction: 'open-storage' }, () => openSettings(this, 'storage')),
         bannerAction(this.t('saveFailedDismiss'), 'text-btn', { storageAction: 'dismiss' }, () => { void this.dismissSaveFailure(); })
       ])
     ]);
@@ -3140,6 +3144,8 @@ export class ShavinApp {
     else if (id === 'add-task') this.addTask(iso);
     else if (id === 'search') openSearch(this);
     else if (id === 'settings') openSettings(this);
+    // A page that talks about storage can open the dialog on that section
+    // instead of dropping the reader at the top of the list.
     else if (id === 'pin') this.cyclePin();
     else if (id === 'close') this.dismissPopup();
   }

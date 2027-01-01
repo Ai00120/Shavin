@@ -34,6 +34,16 @@ import {
 import { evaluateReleaseGates, evaluateEvidenceLevels, SUITE_KEYS } from '../src/ShavinCalendar.App/Web/js/core/release-gate.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// The collector only re-hashes a recorded path that resolves inside the
+// checkout, so the two staging tests below publish their bytes under
+// `artifacts/`. That folder is gitignored and a fresh clone does not contain it,
+// so the parent is created here: the suite must not depend on another step (CI
+// used to create it only as a side effect of `dotnet test`) having run first.
+const ARTIFACTS_ROOT = path.join(ROOT, 'artifacts');
+function stagedWorkDir(prefix) {
+  mkdirSync(ARTIFACTS_ROOT, { recursive: true });
+  return mkdtempSync(path.join(ARTIFACTS_ROOT, prefix));
+}
 // A checkout on Windows keeps CRLF, so every contract read is normalised first
 // and the anchored patterns below describe line structure, not platform endings.
 const readText = (file) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
@@ -453,7 +463,7 @@ test('the current checkout is reported as an unsigned developer preview', () => 
 });
 
 test('a packaging run without a certificate still passes the unsigned preview gate', () => {
-  const work = mkdtempSync(path.join(ROOT, 'artifacts', '.signing-preview-'));
+  const work = stagedWorkDir('.signing-preview-');
   try {
     const publishDir = path.join(work, 'publish');
     mkdirSync(publishDir, { recursive: true });
@@ -506,7 +516,7 @@ test('a packaging run without a certificate still passes the unsigned preview ga
 });
 
 test('the collector verifies the record against the bytes on disk', () => {
-  const work = mkdtempSync(path.join(ROOT, 'artifacts', '.signing-test-'));
+  const work = stagedWorkDir('.signing-test-');
   try {
     const publishDir = path.join(work, 'publish');
     mkdirSync(publishDir, { recursive: true });

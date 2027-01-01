@@ -442,3 +442,31 @@ test('the CLI writes the report where CI uploads it', () => {
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+// A fresh clone has no `artifacts/` folder (it is gitignored), so the collector
+// must read that as "no record" and never fail or create the input folders.
+test('the CLI runs on a checkout that has no artifacts folder yet', () => {
+  const work = mkdtempSync(path.join(tmpdir(), 'shavin-gate-fresh-'));
+  try {
+    const absent = path.join(work, 'artifacts');
+    const out = path.join(work, 'evidence', 'release-gate.json');
+    const result = spawnSync(process.execPath, [
+      CLI, '--json',
+      '--installer-lifecycle', path.join(absent, 'installer-lifecycle', 'report.json'),
+      '--signature', path.join(absent, 'signing', 'signature-verification.json'),
+      '--windows-dir', path.join(absent, 'windows'),
+      '--suites', path.join(absent, 'suites.json'),
+      '--out', out
+    ], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, AUTHENTICODE_PFX_BASE64: '', AUTHENTICODE_PFX_PASSWORD: '' } });
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.evidenceLevels.find((level) => level.id === 'installer-lifecycle-ci').status, 'not-run');
+    assert.equal(report.signing.present, false);
+    assert.equal(report.artifacts.length, 0);
+    // Reading a missing record is not a write: only the output parent is created.
+    assert.equal(existsSync(absent), false, 'the collector must not create its input folders');
+    assert.equal(existsSync(out), true, 'the collector creates its own output parent');
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});

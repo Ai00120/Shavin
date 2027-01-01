@@ -3,6 +3,7 @@
 // WPF/WebView2, native DPI, or screen-reader runtime evidence.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import { createDefaultData } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import { THEME_IDS, THEME_LABEL_KEYS, THEME_ACCENTS, THEME_BACKGROUNDS, resolveAccent } from '../../src/ShavinCalendar.App/Web/js/core/appearance.js';
 import { STRINGS } from '../../src/ShavinCalendar.App/Web/js/core/i18n.js';
@@ -368,17 +369,26 @@ try {
       await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
       await openSettings(page);
       await page.keyboard.press('Tab');
-      const forced = await page.evaluate(() => {
-        const targets = ['.theme-option.on', '[data-theme-choice="light"]', '#fontFamilySelect', '#profileKindSelect',
-          '#modalRoot .check-row input[type="checkbox"]'];
-        return targets.map((selector) => {
+      // Each control lives in its own section of the split dialog, and a
+      // hidden control cannot take focus, so the section is painted first.
+      const targets = [
+        { selector: '.theme-option.on', section: 'general' },
+        { selector: '[data-theme-choice="light"]', section: 'general' },
+        { selector: '#fontFamilySelect', section: 'appearance' },
+        { selector: '#profileKindSelect', section: 'profiles' },
+        { selector: '[data-settings-panel]:not([hidden]) .check-row input[type="checkbox"]', section: 'dock' }
+      ];
+      const forced = [];
+      for (const target of targets) {
+        await selectSettingsSection(page, target.section);
+        forced.push(await page.evaluate((selector) => {
           const element = document.querySelector(selector);
           element.focus();
           const style = getComputedStyle(element);
           return { selector, outline: style.outlineStyle, width: parseFloat(style.outlineWidth), offset: style.outlineOffset,
             shadow: style.boxShadow, focused: element.matches(':focus-visible') };
-        });
-      });
+        }, target.selector));
+      }
       for (const item of forced) {
         equal(item.focused, true, `${locale.id}: forced colors ${item.selector} is keyboard focused`);
         equal(item.outline, 'solid', `${locale.id}: forced colors preserves ${item.selector} outline`);

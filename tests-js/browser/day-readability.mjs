@@ -5,9 +5,11 @@
 //   - the secondary Gregorian number under the day is a readable size and
 //     weight, and it is not clipped by its cell at 960x700, 1366x768 and
 //     1920x1080;
-//   - an out-of-month day keeps at least 3:1 against its own cell background
-//     (the old whole-cell opacity dropped the light theme to ~1.3:1) and the
-//     weekend/holiday hues stay distinguishable on those days;
+//   - an out-of-month day keeps WCAG AA (4.5:1, 5:1 in the dark family) for
+//     its number and its Gregorian line against the composited cell background
+//     (an ancestor walk to the first opaque layer, then the alpha layers over
+//     --bg, so the maths is the shared a11y module and not a second copy), and
+//     the weekend/holiday hues stay distinguishable on those days;
 //   - today is a filled accent marker behind the number, the selected day is a
 //     ring around the cell, and a day that is both shows both, identically in
 //     the popup, the full month grid and the week/day headers;
@@ -27,12 +29,18 @@ const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('docs/screenshots/ui-polish');
 fs.mkdirSync(OUT, { recursive: true });
 
-const THEMES = ['dark', 'light', 'high-contrast'];
-const OUTSIDE_MIN = 3;
+const THEMES = ['dark', 'light', 'high-contrast', 'obsidian', 'midnight', 'nordic'];
+// The dark family sits at the edge of the scale, so it keeps the 5:1 floor the
+// token table documents instead of stopping at AA.
+const OUTSIDE_FLOOR_DARK = 5;
 const GREG_POPUP_PX = 10;
 const GREG_FULL_PX = 10;
 const GREG_WEIGHT_MIN = 500;
 const FULL_SIZES = [[960, 700], [1366, 768], [1920, 1080]];
+// Only the three original identities keep reference frames: the screenshot set
+// is already a tracked ~60 MB tree (P3-3 debt), so a new theme is measured but
+// no new image is added for it.
+const SHOT_THEMES = ['dark', 'light', 'high-contrast'];
 
 const browser = await chromium.launch();
 const failures = [];
@@ -132,6 +140,21 @@ async function readDays(page, rootSelector) {
       const style = getComputedStyle(el);
       const cell = el.closest('.day');
       const cellStyle = cell ? getComputedStyle(cell) : null;
+      // The cell background is translucent, so the real colour is the stack of
+      // every ancestor layer from the first opaque one down to the cell.
+      const layers = [];
+      let node = cell;
+      while (node) {
+        const layerStyle = getComputedStyle(node);
+        const layer = layerStyle.backgroundColor;
+        if (layer && layer !== 'rgba(0, 0, 0, 0)' && layer !== 'transparent') {
+          layers.push(layer);
+          const parsed = layer.match(/rgba?\(([^)]+)\)/);
+          const parts = parsed ? parsed[1].split(',').map((part) => Number(part)) : [];
+          if (parts.length < 4 || parts[3] >= 0.999) break;
+        }
+        node = node.parentElement;
+      }
       const box = el.getBoundingClientRect();
       const cellBox = cell ? cell.getBoundingClientRect() : null;
       return {
@@ -146,6 +169,7 @@ async function readDays(page, rootSelector) {
         outlineColor: style.outlineColor,
         cellBackground: cellStyle ? cellStyle.backgroundColor : null,
         cellImage: cellStyle ? cellStyle.backgroundImage : null,
+        paintedLayers: layers,
         cellBox: cellBox ? { left: cellBox.left, right: cellBox.right, top: cellBox.top, bottom: cellBox.bottom, height: cellBox.height } : null,
         box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom },
         tokens: {
@@ -187,12 +211,12 @@ async function readDays(page, rootSelector) {
 }
 
 function cellBackground(entry) {
-  const bg = parseColor(entry.tokens.bg);
-  const glass = compositeOver(entry.tokens.glass, bg);
-  const base = compositeOver(entry.cellBackground, glass);
-  // A normal cell also paints its surface gradient on top; include that layer
-  // so the measurement uses the strongest background the text can sit on.
-  return entry.cellImage && entry.cellImage !== 'none' ? compositeOver(entry.tokens.surface, base) : base;
+  // Outermost layer first, composited over --bg: the same model
+  // scripts/contrast-audit.mjs uses for the token table.
+  return entry.paintedLayers.reduceRight(
+    (base, layer) => compositeOver(layer, base),
+    parseColor(entry.tokens.bg)
+  );
 }
 
 function contrastOf(entry) {
@@ -227,7 +251,8 @@ async function shot(page, name, selector) {
   else await page.screenshot({ path: path.join(OUT, name) });
 }
 
-function checkStates(label, view, days, direction = 'rtl') {
+function checkStates(label, view, days, direction = 'rtl', theme = 'light') {
+  const outsideFloor = theme === 'dark' ? OUTSIDE_FLOOR_DARK : A11Y_TEXT_CONTRAST_MIN;
   // ---- secondary number: size, weight, contrast --------------------------
   const expectedGreg = view === 'popup' ? GREG_POPUP_PX : GREG_FULL_PX;
   if (Math.abs(days.normalGreg.fontSize - expectedGreg) < 0.1) {
@@ -255,19 +280,19 @@ function checkStates(label, view, days, direction = 'rtl') {
   for (const [name, entry] of [['number', days.outsideNum], ['Gregorian number', days.outsideGreg]]) {
     if (!entry) { fail(`${label}: no outside ${name} was found`); continue; }
     const ratio = contrastOf(entry);
-    if (ratio >= OUTSIDE_MIN) pass(`${label}: the outside ${name} keeps ${ratio.toFixed(2)}:1`);
-    else fail(`${label}: the outside ${name} is ${ratio.toFixed(2)}:1, below ${OUTSIDE_MIN}:1`);
+    if (ratio >= outsideFloor) pass(`${label}: the outside ${name} keeps ${ratio.toFixed(2)}:1`);
+    else fail(`${label}: the outside ${name} is ${ratio.toFixed(2)}:1, below ${outsideFloor}:1`);
   }
   const outsideBase = days.outsideNum?.color;
   const weekendRatio = days.outsideWeekend ? contrastOf(days.outsideWeekend) : 0;
-  if (days.outsideWeekend && weekendRatio >= OUTSIDE_MIN) pass(`${label}: the outside weekend keeps ${weekendRatio.toFixed(2)}:1`);
-  else fail(`${label}: the outside weekend is ${weekendRatio.toFixed(2)}:1`);
+  if (days.outsideWeekend && weekendRatio >= outsideFloor) pass(`${label}: the outside weekend keeps ${weekendRatio.toFixed(2)}:1`);
+  else fail(`${label}: the outside weekend is ${weekendRatio.toFixed(2)}:1, below ${outsideFloor}:1`);
   if (days.outsideWeekend && outsideBase && !sameColor(days.outsideWeekend.color, outsideBase)) pass(`${label}: the outside weekend keeps its own hue`);
   else fail(`${label}: the outside weekend uses the plain outside colour`);
 
   const holidayRatio = days.outsideHoliday ? contrastOf(days.outsideHoliday) : 0;
-  if (days.outsideHoliday && holidayRatio >= OUTSIDE_MIN) pass(`${label}: the outside holiday keeps ${holidayRatio.toFixed(2)}:1`);
-  else fail(`${label}: the outside holiday is ${holidayRatio.toFixed(2)}:1`);
+  if (days.outsideHoliday && holidayRatio >= outsideFloor) pass(`${label}: the outside holiday keeps ${holidayRatio.toFixed(2)}:1`);
+  else fail(`${label}: the outside holiday is ${holidayRatio.toFixed(2)}:1, below ${outsideFloor}:1`);
   if (days.outsideHoliday && outsideBase && !sameColor(days.outsideHoliday.color, outsideBase)) pass(`${label}: the outside holiday keeps its own hue`);
   else fail(`${label}: the outside holiday uses the plain outside colour`);
   if (days.outsideWeekend && days.outsideHoliday && !sameColor(days.outsideWeekend.color, days.outsideHoliday.color)) {
@@ -339,7 +364,7 @@ for (const theme of THEMES) {
   await setMode(page, 'popup', 400, 650);
   const popup = await readDays(page, '#popupGrid');
   if (!popup) { fail(`${theme}: the popup grid did not render`); continue; }
-  checkStates(`${theme} popup`, 'popup', popup);
+  checkStates(`${theme} popup`, 'popup', popup, 'rtl', theme);
   const fit = await page.evaluate(() => {
     const popupView = document.getElementById('popupView');
     return {
@@ -351,7 +376,7 @@ for (const theme of THEMES) {
   else fail(`${theme} popup: the grid is clipped at 400x650`);
   if (!fit.overflowX) pass(`${theme} popup: no horizontal overflow`);
   else fail(`${theme} popup: the document overflows horizontally`);
-  await shot(page, `day-readability-popup-${theme}.png`, '#popupGrid');
+  if (SHOT_THEMES.includes(theme)) await shot(page, `day-readability-popup-${theme}.png`, '#popupGrid');
 
   // The compact 360 DIP window must still fit the taller number line.
   await setMode(page, 'popup', 360, 600);
@@ -371,12 +396,12 @@ for (const theme of THEMES) {
     await setMode(page, 'full', width, height);
     const full = await readDays(page, '#calendarStage');
     if (!full) { fail(`${theme} full ${width}x${height}: the month grid did not render`); continue; }
-    checkStates(`${theme} full ${width}x${height}`, 'full', full);
+    checkStates(`${theme} full ${width}x${height}`, 'full', full, 'rtl', theme);
     checkLayout(`${theme} full ${width}x${height}`, full, { width, height }, 'rtl');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     if (!overflow) pass(`${theme} full ${width}x${height}: no horizontal overflow`);
     else fail(`${theme} full ${width}x${height}: the document overflows horizontally`);
-    if (width === 1366) await shot(page, `day-readability-full-${theme}.png`);
+    if (width === 1366 && SHOT_THEMES.includes(theme)) await shot(page, `day-readability-full-${theme}.png`);
     if (theme === 'light') await shot(page, `day-readability-full-${width}x${height}.png`);
   }
 
@@ -405,7 +430,7 @@ for (const theme of THEMES) {
   else fail(`${theme} week: today's header marker is ${week.marker?.background}`);
   if (week.hasSelected && week.ring?.style === 'solid' && week.ring.width >= 2) pass(`${theme} week: the selected header is ringed`);
   else fail(`${theme} week: the selected header has no ring`);
-  await shot(page, `day-readability-week-${theme}.png`);
+  if (SHOT_THEMES.includes(theme)) await shot(page, `day-readability-week-${theme}.png`);
 
   await page.evaluate(() => { window.ShavinApp.setView('day'); window.ShavinApp.paintActiveSurface(); });
   await page.waitForTimeout(250);
@@ -424,7 +449,7 @@ for (const theme of THEMES) {
   else fail(`${theme} day: the selected header has no ring`);
   if (!dayView.today || (dayView.marker && sameColor(dayView.marker.background, dayView.accent))) pass(`${theme} day: today's header marker matches the month grid`);
   else fail(`${theme} day: today's header marker is ${dayView.marker?.background}`);
-  await shot(page, `day-readability-day-${theme}.png`);
+  if (SHOT_THEMES.includes(theme)) await shot(page, `day-readability-day-${theme}.png`);
 }
 
 // ---------- LTR mirror: the marker and the number follow the direction ----------
@@ -434,13 +459,36 @@ await page.waitForTimeout(300);
 await setMode(page, 'full', 1366, 768);
 const ltr = await readDays(page, '#calendarStage');
 if (ltr) {
-  checkStates('en full', 'full', ltr, 'ltr');
+  checkStates('en full', 'full', ltr, 'ltr', 'dark');
   checkLayout('en full', ltr, { width: 1366, height: 768 }, 'ltr');
 }
 const ltrOverflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 if (!ltrOverflow) pass('en full: no horizontal overflow');
 else fail('en full: the document overflows horizontally');
 await shot(page, 'day-readability-full-en.png');
+
+// ---------- English LTR, every theme: the same outside floor ----------
+await setMode(page, 'full', 1366, 768);
+for (const theme of THEMES) {
+  await setTheme(page, theme);
+  await page.evaluate(() => { window.ShavinApp.setView('month'); window.ShavinApp.paintActiveSurface(); });
+  await page.waitForTimeout(200);
+  const en = await readDays(page, '#calendarStage');
+  if (!en) { fail(`en ${theme}: the month grid did not render`); continue; }
+  const floor = theme === 'dark' ? OUTSIDE_FLOOR_DARK : A11Y_TEXT_CONTRAST_MIN;
+  const entries = [
+    ['number', en.outsideNum],
+    ['Gregorian number', en.outsideGreg],
+    ['weekend number', en.outsideWeekend],
+    ['holiday number', en.outsideHoliday]
+  ];
+  for (const [name, entry] of entries) {
+    if (!entry) { fail(`en ${theme}: no outside ${name} was found`); continue; }
+    const ratio = contrastOf(entry);
+    if (ratio >= floor) pass(`en ${theme}: the outside ${name} keeps ${ratio.toFixed(2)}:1`);
+    else fail(`en ${theme}: the outside ${name} is ${ratio.toFixed(2)}:1, below ${floor}:1`);
+  }
+}
 await page.evaluate(() => window.ShavinApp.setLocale('fa'));
 
 if (errors.length) fail(`page errors: ${errors.join(' | ')}`);

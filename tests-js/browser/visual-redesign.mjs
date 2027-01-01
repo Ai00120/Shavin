@@ -13,6 +13,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -558,66 +559,75 @@ async function checkFull(page, label) {
 async function checkSettings(page, label) {
   await setMode(page, 'full', FULL_BOX);
   await page.evaluate(() => document.getElementById('fullSettings').click());
-  await page.waitForSelector('#appearanceSection');
+  await page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(page, 'appearance');
   await page.evaluate(() => document.getElementById('appearanceSection').scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(300);
 
-  const dialog = await page.evaluate(() => {
+  // The dialog paints one section at a time; the look group is split over the
+  // appearance and dock sections, so both are measured.
+  const readPanel = () => page.evaluate(() => {
     const card = document.querySelector('.modal-backdrop .modal-card');
-    const cardBox = card.getBoundingClientRect();
-    const rows = [...document.querySelectorAll('#appearanceSection .form-row')].map((row) => {
-      const label = row.querySelector(':scope > label, :scope > .form-label');
+    const panel = document.querySelector('[data-settings-panel]:not([hidden])');
+    const boxOf = (element) => (element ? element.getBoundingClientRect().toJSON() : null);
+    const rows = [...panel.querySelectorAll('.form-row')].map((row) => {
+      const rowLabel = row.querySelector(':scope > label, :scope > .form-label');
       const control = row.querySelector(':scope > :not(label):not(.form-label):not(.hint)');
-      const boxOf = (element) => (element ? element.getBoundingClientRect().toJSON() : null);
       // A check row (SHV-11) is one labelled control: the wrapping label holds
       // the input and the visible name, so there is no separate control box.
-      return { label: boxOf(label), control: boxOf(control), checkRow: Boolean(row.querySelector(':scope > .check-row')) };
+      return { label: boxOf(rowLabel), control: boxOf(control), checkRow: Boolean(row.querySelector(':scope > .check-row')) };
     });
-    const sections = [...document.querySelectorAll('#appearanceSection, #appearanceSection + .settings-section')]
-      .map((section) => section.getBoundingClientRect().toJSON());
-    const checkboxes = [...card.querySelectorAll('input[type="checkbox"]')].map((input) => input.getBoundingClientRect().toJSON());
     return {
-      card: cardBox.toJSON(),
+      card: card.getBoundingClientRect().toJSON(),
       cardScrollWidth: card.scrollWidth,
       cardClientWidth: card.clientWidth,
+      panel: panel.getBoundingClientRect().toJSON(),
+      panelId: panel.dataset.settingsPanel,
       rows,
-      sections,
-      checkboxes,
-      sectionTitle: document.querySelector('#appearanceSection h4').getBoundingClientRect().toJSON(),
+      checkboxes: [...panel.querySelectorAll('input[type="checkbox"]')].map((input) => input.getBoundingClientRect().toJSON()),
+      sectionTitle: boxOf(panel.querySelector('h4, .settings-section-title, [data-settings-heading]')),
       firstRow: rows[0]
     };
   });
+
+  const appearance = await readPanel();
+  await selectSettingsSection(page, 'dock');
+  await page.waitForTimeout(150);
+  const dock = await readPanel();
+  await selectSettingsSection(page, 'appearance');
+  await page.waitForTimeout(150);
+
+  const dialog = appearance;
   expect(dialog.card.width > 0 && dialog.card.height > 0, `${label} settings: the dialog paints a box`);
   expect(dialog.card.left >= -1 && dialog.card.right <= FULL_BOX.width + 1, `${label} settings: the dialog stays inside the window`);
   expect(dialog.cardScrollWidth <= dialog.cardClientWidth + 1, `${label} settings: the dialog never scrolls sideways`);
-  expect(dialog.rows.length >= 7, `${label} settings: the appearance group keeps one row per key (${dialog.rows.length})`);
-  for (const [index, row] of dialog.rows.entries()) {
-    if (row.checkRow) {
-      expect(row.label && row.label.width > 0, `${label} settings: check row ${index} keeps its labelled control`);
-      continue;
+  const lookRows = appearance.rows.length + dock.rows.length;
+  expect(lookRows >= 7, `${label} settings: the appearance and dock sections keep one row per key (${lookRows})`);
+  for (const panel of [appearance, dock]) {
+    for (const [index, row] of panel.rows.entries()) {
+      const where = `${label} settings: ${panel.panelId} row ${index}`;
+      if (row.checkRow) {
+        expect(row.label && row.label.width > 0, `${where} keeps its labelled control`);
+        continue;
+      }
+      expect(row.label && row.control, `${where} keeps its label and control`);
+      if (!row.label || !row.control) continue;
+      expect(!intersects(row.label, row.control), `${where} never overlaps its own control`);
+      expect(row.label.width > 0 && row.control.width > 0, `${where} paints both parts`);
     }
-    expect(row.label && row.control, `${label} settings: row ${index} keeps its label and control`);
-    if (!row.label || !row.control) continue;
-    expect(!intersects(row.label, row.control), `${label} settings: row ${index} never overlaps its own control`);
-    expect(row.label.width > 0 && row.control.width > 0, `${label} settings: row ${index} paints both parts`);
+    // A painted section is one column inside the card's padding box.
+    expect(panel.panel.left >= panel.card.left + 8 && panel.panel.right <= panel.card.right - 8,
+      `${label} settings: ${panel.panelId} stays inside the card padding`);
+    expect(panel.panel.width >= panel.card.width * 0.5,
+      `${label} settings: ${panel.panelId} fills its column (${panel.panel.width} of ${panel.card.width})`);
+    for (const checkbox of panel.checkboxes) {
+      expect(Math.abs(checkbox.width - 20) <= 1 && Math.abs(checkbox.height - 20) <= 1,
+        `${label} settings: a checkbox paints the 20px box (${checkbox.width}x${checkbox.height})`);
+    }
   }
-  expect(dialog.sections.length >= 2, `${label} settings: the appearance section and its neighbour are present`);
-  // Sections are siblings in one column: equal width, and inside the card's
-  // padding box rather than hanging over its border.
-  const [firstSection, ...restSections] = dialog.sections;
-  for (const section of restSections) {
-    expect(Math.abs(section.width - firstSection.width) <= 1, `${label} settings: sections share one width`);
-  }
-  for (const section of dialog.sections) {
-    expect(section.left >= dialog.card.left + 8 && section.right <= dialog.card.right - 8,
-      `${label} settings: a section stays inside the card padding`);
-    expect(section.width >= dialog.card.width * 0.8, `${label} settings: a section fills the dialog width`);
-  }
-  expect(dialog.sectionTitle.bottom <= dialog.firstRow.label.top + 1, `${label} settings: the heading clears the first row`);
-  for (const checkbox of dialog.checkboxes) {
-    expect(Math.abs(checkbox.width - 20) <= 1 && Math.abs(checkbox.height - 20) <= 1,
-      `${label} settings: a checkbox paints the 20px box (${checkbox.width}x${checkbox.height})`);
-  }
+  expect(appearance.sectionTitle && appearance.firstRow.label
+    && appearance.sectionTitle.bottom <= appearance.firstRow.label.top + 1,
+  `${label} settings: the heading clears the first row`);
   const consistency = await page.evaluate(() => {
     const controls = [...document.querySelectorAll('#appearanceSection .appearance-control > select, #appearanceSection .appearance-reset, #appearanceSection .accent-input')];
     const heights = controls.map((el) => el.getBoundingClientRect().height);
@@ -634,7 +644,11 @@ async function checkSettings(page, label) {
       const kind = row.querySelector('.profile-kind')?.textContent?.trim();
       return Boolean(name && kind && name === kind);
     }).length;
-    const actionHeights = [...document.querySelectorAll('.modal-backdrop .modal-actions button')].map((btn) => btn.getBoundingClientRect().height);
+    // Only the painted section and the footer are measured; a hidden section
+    // keeps its action rows in the DOM with a zero box.
+    const actionHeights = [...document.querySelectorAll('.modal-backdrop .modal-actions button')]
+      .map((btn) => btn.getBoundingClientRect().height)
+      .filter((height) => height > 0);
     return {
       controlHeightSpread: heights.length ? Math.max(...heights) - Math.min(...heights) : 0,
       actionHeightSpread: actionHeights.length > 1 ? Math.max(...actionHeights) - Math.min(...actionHeights) : 0,

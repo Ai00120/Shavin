@@ -9,6 +9,7 @@
 // The suite sets the viewport to the native window box each state would have on
 // Windows; it does not exercise WPF/WebView2 itself (see docs/evidence/windows).
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -249,11 +250,14 @@ await setPrefs({
 });
 await setMode('popup', { width: 360, height: 600 });
 await page.locator('#popupSettings').click();
-await page.waitForSelector('.modal-card');
+await page.waitForSelector('#settingsPanels');
+await selectSettingsSection(page, 'appearance');
 await page.waitForTimeout(300);
 const settings = await page.evaluate(() => {
   const card = document.querySelector('.modal-card');
-  const grid = document.querySelector('.settings-grid');
+  // The dialog paints one section at a time, so measure the grid of the
+  // section that is actually shown.
+  const grid = document.querySelector('[data-settings-panel]:not([hidden]) .settings-grid');
   const session = document.querySelector('.session-editor-grid');
   return {
     gridTracks: getComputedStyle(grid).gridTemplateColumns.split(' ').length,

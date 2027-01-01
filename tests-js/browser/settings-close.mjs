@@ -11,6 +11,7 @@
 //     leave the surface in the same click.
 // Repeated open/close cycles must not leave a backdrop or a focus trap behind.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import { createDefaultData } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
@@ -95,14 +96,14 @@ async function setMode(page, next) {
 async function openFullSettings(page) {
   await setMode(page, 'full');
   await page.evaluate(() => document.getElementById('fullSettings').click());
-  await page.waitForSelector('#appearanceSection');
+  await page.waitForSelector('#settingsPanels');
   await page.waitForTimeout(120);
 }
 
 async function openPopupSettings(page) {
   await setMode(page, 'popup');
   await page.evaluate(() => document.getElementById('popupSettings').click());
-  await page.waitForSelector('#appearanceSection');
+  await page.waitForSelector('#settingsPanels');
   await page.waitForTimeout(120);
 }
 

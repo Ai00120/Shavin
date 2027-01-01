@@ -4,6 +4,7 @@
 // switching leaves no class behind, and the popup, full view and dialog get
 // their entrance motion.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -293,7 +294,7 @@ await check('popup, full view and dialog get short entrance motion', async () =>
     assert.ok(popup.duration > 0 && popup.duration < 0.2, `popup motion is under 200ms (${popup.duration}s)`);
 
     await page.evaluate(() => document.getElementById('popupSettings').click());
-    await page.waitForSelector('#appearanceSection');
+    await page.waitForSelector('#settingsPanels');
     const dialog = await page.evaluate(() => {
       const card = document.querySelector('#modalRoot .modal-card');
       const style = getComputedStyle(card);

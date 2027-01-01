@@ -5,6 +5,7 @@
 // The settings surface adds a non-trading date and the choice survives a
 // reload, which is the restart-persistence path the UI owns.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -127,7 +128,8 @@ assert.equal(await page.locator('.day-session-legend .session-band-chip').count(
 // AC-4: the settings surface lists the stored non-trading date, adds a new one
 // and the choice is written to the document.
 await page.locator('#fullSettings').click();
-await page.waitForSelector('#modalRoot .modal-card');
+await page.waitForSelector('#settingsPanels');
+await selectSettingsSection(page, 'clocks');
 await page.waitForTimeout(250);
 const chipBefore = await page.evaluate(() => [...document.querySelectorAll('.session-exception-chip')].map((node) => node.dataset.sessionException));
 assert.deepEqual(chipBefore, [dates.today], 'the stored non-trading date is shown');

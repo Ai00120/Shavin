@@ -31,6 +31,11 @@
 - روزهای تقویم نام کامل دارند: تاریخ، روز هفته، امروز/انتخاب‌شده، آخر هفته، تعطیلی و شمارش رویداد/کار/یادداشت.
 - دیالوگ با `role="dialog"`، `aria-modal="true"` و `aria-labelledby` به heading خودش معرفی می‌شود.
 - tablist یک Tab stop است؛ ArrowLeft در RTL به تب بعدی و ArrowRight به تب قبلی می‌رود و در LTR برعکس.
+- دیالوگ تنظیمات یک tablist عمودی برای بخش‌ها دارد (`role="tablist"` +
+  `role="tabpanel"`، `aria-selected`، roving tabindex، Arrow/Home/End)؛ زیر
+  ۷۲۰px همان فهرست یک `<select>` می‌شود و focus اولیه روی همان نوار است، پس یک
+  Tab به اولین کنترل بخش می‌رسد. `#settingsSearch` برچسب و راهنمای خود را دارد و
+  Escape فقط فیلد را پاک می‌کند، نه دیالوگ را.
 
 ## focus و صفحه‌کلید
 

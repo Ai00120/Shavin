@@ -3,6 +3,7 @@
 // one native drag and never opens the popup, pointercancel is inert, and the
 // persisted snap distance reaches the host on load and from the settings UI.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -254,6 +255,7 @@ await page.locator('#dockBtn').click();
 await page.waitForTimeout(120);
 await page.locator('#popupSettings').click();
 await page.waitForTimeout(250);
+await selectSettingsSection(page, 'dock');
 const snapSelect = page.locator('#modalRoot select:has(option[value="8"])');
 assert.equal(await snapSelect.count(), 1, 'the settings surface has a snap distance select');
 assert.equal(await snapSelect.inputValue(), '8', 'the stored value is shown');

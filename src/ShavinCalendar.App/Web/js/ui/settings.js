@@ -11,6 +11,7 @@ import { SESSION_EXCEPTIONS_MAX, isValidSessionDate } from '../core/trading-sess
 import { HOLIDAY_CATEGORIES } from '../core/holidays.js';
 import { HOTKEY_DEFAULT_GESTURE, HOTKEY_MAX_LENGTH, normalizeHotkeyGesture } from '../core/hotkey.js';
 import { formatBytes, storageUsageRows } from '../core/storage-health.js';
+import { buildSettingsIndex, searchSettings } from '../core/settings-search.js';
 import {
   resolveAccent, THEME_IDS, THEME_LABEL_KEYS, TEXT_SIZES, DENSITIES, POPUP_SIZES,
   WINDOW_OPACITY_MIN_PERCENT, WINDOW_OPACITY_MAX_PERCENT,
@@ -26,12 +27,136 @@ import {
   REMINDER_REPEAT_MAX_REPEATS_MIN, REMINDER_REPEAT_MAX_REPEATS_MAX
 } from '../core/reminders.js';
 
+// The dialog's information architecture.  Each row is created once and placed
+// in exactly one section, so a setting cannot be left without a destination and
+// the search index, the navigation and the painted panels all read one table.
+// `rowIds` covers every rendered row (51); sections without rows hold a list
+// (profiles, companion clocks, sessions) or the about block.
+export const SETTINGS_SECTIONS = Object.freeze([
+  {
+    id: 'general', titleKey: 'settingsSectionGeneral', icon: 'settings',
+    rowIds: ['general.language', 'general.theme', 'general.firstDay', 'general.digits', 'general.timeFormat']
+  },
+  {
+    id: 'calendar', titleKey: 'settingsSectionCalendar', icon: 'calendar',
+    rowIds: ['calendar.primary', 'calendar.secondary', 'calendar.timeZone', 'calendar.weekNumbers', 'calendar.reducedMotion']
+  },
+  {
+    id: 'dock', titleKey: 'settingsSectionDock', icon: 'dock-mark',
+    rowIds: ['dock.snapDistance', 'dock.hoverOpen', 'dock.hoverOpenDelay', 'dock.hoverCloseDelay', 'dock.pinSticky',
+      'dock.size', 'dock.popupSize', 'dock.windowOpacity']
+  },
+  {
+    id: 'dockIdle', titleKey: 'settingsSectionDockIdle', icon: 'moon',
+    rowIds: ['dockIdle.enabled', 'dockIdle.delay', 'dockIdle.opacity', 'dockIdle.preview']
+  },
+  {
+    id: 'appearance', titleKey: 'appearance', icon: 'palette',
+    rowIds: ['appearance.accent', 'appearance.fontFamily', 'appearance.textSize', 'appearance.density']
+  },
+  { id: 'profiles', titleKey: 'profiles', icon: 'duplicate', rowIds: [] },
+  { id: 'clocks', titleKey: 'settingsSectionClocks', icon: 'timer', rowIds: [] },
+  {
+    id: 'holidays', titleKey: 'holidays', icon: 'target',
+    rowIds: ['holidays.show', 'holidays.country', 'holidays.region', 'holidays.coverage', 'holidays.hijriMethod', 'holidays.hijriAdjust']
+  },
+  {
+    id: 'reminders', titleKey: 'reminders', icon: 'bell',
+    rowIds: ['reminders.enabled', 'reminders.notifications', 'reminders.scheduler', 'reminders.repeatMode',
+      'reminders.repeatInterval', 'reminders.repeatMax']
+  },
+  {
+    id: 'automation', titleKey: 'settingsSectionAutomation', icon: 'pin',
+    rowIds: ['automation.quietEnabled', 'automation.quietStart', 'automation.quietEnd',
+      'automation.startup', 'automation.hotkeyEnabled', 'automation.hotkey']
+  },
+  {
+    id: 'storage', titleKey: 'settingsSectionStorage', icon: 'database',
+    rowIds: ['storage.capacity', 'storage.usage', 'storage.trash', 'storage.trashRetention']
+  },
+  {
+    id: 'backup', titleKey: 'backup', icon: 'restore',
+    rowIds: ['backup.health', 'backup.dataPath', 'backup.restore']
+  },
+  { id: 'about', titleKey: 'about', icon: 'info', rowIds: [] }
+]);
+
+// The searchable name of every row.  `keywordKeys` adds the words a user is
+// likely to type but that are not in the label (e.g. «۲۴» for the time format).
+export const SETTINGS_ROWS = Object.freeze({
+  'general.language': { section: 'general', titleKey: 'language' },
+  'general.theme': { section: 'general', titleKey: 'theme' },
+  'general.firstDay': { section: 'general', titleKey: 'firstDayOfWeek' },
+  'general.digits': { section: 'general', titleKey: 'digits', keywordKeys: ['persianDigits', 'latinDigits'] },
+  'general.timeFormat': { section: 'general', titleKey: 'timeFormat', keywordKeys: ['twentyFour', 'twelve'] },
+  'calendar.primary': { section: 'calendar', titleKey: 'primaryCalendar' },
+  'calendar.secondary': { section: 'calendar', titleKey: 'secondaryCalendars' },
+  'calendar.timeZone': { section: 'calendar', titleKey: 'timeZone' },
+  'calendar.weekNumbers': { section: 'calendar', titleKey: 'weekNumbers', hintKey: 'weekNumbersHint' },
+  'calendar.reducedMotion': { section: 'calendar', titleKey: 'reducedMotion', hintKey: 'reducedMotionHint' },
+  'dock.snapDistance': { section: 'dock', titleKey: 'dockSnapDistance' },
+  'dock.hoverOpen': { section: 'dock', titleKey: 'hoverOpen', hintKey: 'hoverOpenHint' },
+  'dock.hoverOpenDelay': { section: 'dock', titleKey: 'hoverOpenDelay' },
+  'dock.hoverCloseDelay': { section: 'dock', titleKey: 'hoverCloseDelay' },
+  'dock.pinSticky': { section: 'dock', titleKey: 'pinStickySetting', hintKey: 'pinStickyHint' },
+  'dock.size': { section: 'dock', titleKey: 'dockSize', hintKey: 'dockSizeHint' },
+  'dock.popupSize': { section: 'dock', titleKey: 'popupSize', hintKey: 'popupSizeHint' },
+  'dock.windowOpacity': { section: 'dock', titleKey: 'windowOpacity', hintKey: 'opacityHint' },
+  'dockIdle.enabled': { section: 'dockIdle', titleKey: 'dockIdleDim', hintKey: 'dockIdleDimHint' },
+  'dockIdle.delay': { section: 'dockIdle', titleKey: 'dockIdleDelay', hintKey: 'dockIdleDelayHint' },
+  'dockIdle.opacity': { section: 'dockIdle', titleKey: 'dockIdleOpacity', hintKey: 'dockIdleOpacityHint' },
+  'dockIdle.preview': { section: 'dockIdle', titleKey: 'dockIdlePreview', hintKey: 'dockIdlePreviewHint' },
+  'appearance.accent': { section: 'appearance', titleKey: 'accent' },
+  'appearance.fontFamily': { section: 'appearance', titleKey: 'fontFamily' },
+  'appearance.textSize': { section: 'appearance', titleKey: 'fontSize', hintKey: 'textSizeHint' },
+  'appearance.density': { section: 'appearance', titleKey: 'density', hintKey: 'densityHint' },
+  'holidays.show': { section: 'holidays', titleKey: 'showHolidays', hintKey: 'showHolidaysHint' },
+  'holidays.country': { section: 'holidays', titleKey: 'holidayCountry' },
+  'holidays.region': { section: 'holidays', titleKey: 'holidayRegion' },
+  'holidays.coverage': { section: 'holidays', titleKey: 'holidayCoverage' },
+  'holidays.hijriMethod': { section: 'holidays', titleKey: 'hijriMethod' },
+  'holidays.hijriAdjust': { section: 'holidays', titleKey: 'hijriAdjust' },
+  'reminders.enabled': { section: 'reminders', titleKey: 'remindersEnabled', hintKey: 'remindersEnabledHint' },
+  'reminders.notifications': { section: 'reminders', titleKey: 'notifications', hintKey: 'notificationsHint' },
+  'reminders.scheduler': { section: 'reminders', titleKey: 'reminderScheduler' },
+  'reminders.repeatMode': { section: 'reminders', titleKey: 'reminderRepeatMode' },
+  'reminders.repeatInterval': { section: 'reminders', titleKey: 'reminderRepeatIntervalMinutes' },
+  'reminders.repeatMax': { section: 'reminders', titleKey: 'reminderRepeatMax', hintKey: 'reminderRepeatHint' },
+  'automation.quietEnabled': { section: 'automation', titleKey: 'reminderQuietEnabled', hintKey: 'reminderQuietEnabledHint' },
+  'automation.quietStart': { section: 'automation', titleKey: 'reminderQuietStart' },
+  'automation.quietEnd': { section: 'automation', titleKey: 'reminderQuietEnd', hintKey: 'reminderQuietHint' },
+  'automation.startup': { section: 'automation', titleKey: 'startup', hintKey: 'startupHint' },
+  'automation.hotkeyEnabled': { section: 'automation', titleKey: 'quickCaptureHotkeyEnabled', hintKey: 'quickCaptureEnabledHint' },
+  'automation.hotkey': { section: 'automation', titleKey: 'quickCaptureHotkey' },
+  'storage.capacity': { section: 'storage', titleKey: 'storageCapacity' },
+  'storage.usage': { section: 'storage', titleKey: 'storageUsageTitle' },
+  'storage.trash': { section: 'storage', titleKey: 'trash' },
+  'storage.trashRetention': { section: 'storage', titleKey: 'trashRetentionLabel', hintKey: 'trashRetentionHint' },
+  'backup.health': { section: 'backup', titleKey: 'backupHealth' },
+  'backup.dataPath': { section: 'backup', titleKey: 'dataPath' },
+  'backup.restore': { section: 'backup', titleKey: 'restore' }
+});
+
+export const SETTINGS_SECTION_IDS = Object.freeze(SETTINGS_SECTIONS.map((section) => section.id));
+
+// The section the dialog was last showing.  Session state only: it is never
+// stored in the document and never sent over the bridge.
+let lastSectionId = '';
+
 // A row toggle has no visible text label, so wrapping it keeps the same
 // comfortable click target as a check row without changing the box size.
 const toggleHit = (input) => h('label', { class: 'check-hit' }, [input]);
 
-export function openSettings(state) {
+export function openSettings(state, sectionId = '') {
   const t = state.t;
+  // A named destination wins; otherwise the dialog returns to the section the
+  // user was last in, so a nested dialog (a backup passphrase, a confirmation)
+  // never sends them back to the top of the list.
+  const requested = SETTINGS_SECTION_IDS.includes(sectionId)
+    ? sectionId
+    : (SETTINGS_SECTION_IDS.includes(lastSectionId) ? lastSectionId : SETTINGS_SECTION_IDS[0]);
+  let activeSection = requested;
+  lastSectionId = requested;
   const prefs = state.prefs;
   const previewing = state.previewActive;
   // One label per check row: the wrapping label carries the only visible name,
@@ -45,15 +170,16 @@ export function openSettings(state) {
   // The durable scheduler state belongs to the host; asking again when the page
   // opens keeps the line truthful after a resume or a settings change.
   void state.refreshReminderSchedulerState();
-  const card = h('div', {});
+  const card = h('div', { class: 'settings-dialog' });
   if (previewing) card.dataset.settingsPreview = 'on';
   // A dialog that only needs to repaint (language, reset, profile) must not end
   // the preview; closing it any other way cancels and restores the snapshot.
   let keepPreview = false;
   const rerender = () => {
     keepPreview = true;
+    const section = activeSection;
     modal.close();
-    openSettings(state);
+    openSettings(state, section);
   };
   const closeBtn = h('button', { type: 'button', class: 'icon-btn modal-close', title: t('close'), 'aria-label': t('close'), onclick: () => modal.close() }, [createIcon('close')]);
 
@@ -1071,8 +1197,7 @@ export function openSettings(state) {
   const profileKindSelect = select(PROFILE_KINDS.map((kind) => ({
     value: kind, label: profileKindLabel(kind)
   })), 'personal', { id: 'profileKindSelect', 'aria-label': t('profileKind') });
-  const profilesSection = h('div', { class: 'settings-section', id: 'profilesSection' }, [
-    h('h4', {}, t('profiles')),
+  const profilesBody = h('div', { class: 'settings-stack' }, [
     h('p', { class: 'hint' }, t('profilesHint')),
     h('div', {
       class: 'hint profile-state',
@@ -1110,6 +1235,18 @@ export function openSettings(state) {
           if (profile) rerender();
         }
       }, t('profileImport'))
+    ])
+  ]);
+
+  const companionBody = h('div', { class: 'settings-stack' }, [
+    h('p', { class: 'hint' }, t('companionHint')),
+    companionZoneList,
+    h('div', { class: 'zone-add' }, [zoneAddSelect, zoneAddBtn, customZoneInput, customZoneBtn])
+  ]);
+  const sessionsBody = h('div', { class: 'settings-stack' }, [
+    sessionList,
+    h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
+      button(t('addSession'), 'subtle-btn', addSession)
     ])
   ]);
 
@@ -1167,167 +1304,386 @@ export function openSettings(state) {
     setTimeout(() => { void applyPreview(); }, 0);
   });
 
-  const sections = [
-    h('h3', {}, t('settings')),
-    state.previewActive
-      ? h('div', {
-        class: 'hint settings-preview-banner',
-        id: 'settingsPreviewBanner',
-        role: 'status'
-      }, t('settingsPreviewHint'))
-      : null,
-    h('div', { class: 'settings-grid' }, [
-      formRow(t('language'), langButtons),
-      formRow(t('theme'), themePicker),
-      formRow(t('primaryCalendar'), primarySelect),
-      formRow(t('secondaryCalendars'), secondaryBox),
-      formRow(t('firstDayOfWeek'), firstDaySelect),
-      formRow(t('digits'), digitsSelect),
-      formRow(t('timeFormat'), hourCycleSelect),
-      formRow(t('dockSnapDistance'), dockSnapSelect),
-      checkRow('hoverOpen', hoverOpenEnabled, 'hoverOpenHint'),
-      formRow(t('hoverOpenDelay'), hoverDelaySelect),
-      formRow(t('hoverCloseDelay'), hoverCloseDelaySelect),
-      checkRow('pinStickySetting', pinSticky, 'pinStickyHint'),
-      formRow(t('timeZone'), timezoneSelect),
-      checkRow('weekNumbers', weekNumbers, 'weekNumbersHint'),
-      checkRow('reducedMotion', reducedMotion, 'reducedMotionHint')
-    ]),
-    h('div', { class: 'settings-section', id: 'appearanceSection' }, [
-      h('h4', {}, t('appearance')),
+  // ---- rows -------------------------------------------------------------
+  // One element per setting, created once and then placed in its section, so
+  // the section map (SETTINGS_SECTIONS) and the painted dialog cannot drift.
+  const rows = new Map();
+  const row = (id, element) => {
+    element.dataset.settingRow = id;
+    rows.set(id, element);
+    return element;
+  };
+
+  row('general.language', formRow(t('language'), langButtons));
+  row('general.theme', formRow(t('theme'), themePicker, { full: true }));
+  row('general.firstDay', formRow(t('firstDayOfWeek'), firstDaySelect));
+  row('general.digits', formRow(t('digits'), digitsSelect));
+  row('general.timeFormat', formRow(t('timeFormat'), hourCycleSelect));
+
+  row('calendar.primary', formRow(t('primaryCalendar'), primarySelect));
+  row('calendar.secondary', formRow(t('secondaryCalendars'), secondaryBox));
+  row('calendar.timeZone', formRow(t('timeZone'), timezoneSelect));
+  row('calendar.weekNumbers', checkRow('weekNumbers', weekNumbers, 'weekNumbersHint'));
+  row('calendar.reducedMotion', checkRow('reducedMotion', reducedMotion, 'reducedMotionHint'));
+
+  row('dock.snapDistance', formRow(t('dockSnapDistance'), dockSnapSelect));
+  row('dock.hoverOpen', checkRow('hoverOpen', hoverOpenEnabled, 'hoverOpenHint'));
+  row('dock.hoverOpenDelay', formRow(t('hoverOpenDelay'), hoverDelaySelect));
+  row('dock.hoverCloseDelay', formRow(t('hoverCloseDelay'), hoverCloseDelaySelect));
+  row('dock.pinSticky', checkRow('pinStickySetting', pinSticky, 'pinStickyHint'));
+  row('dock.size', formRow(t('dockSize'), h('div', { class: 'appearance-control' }, [
+    dockSizeSelect, resetButton('dockSize', 'dockSize')
+  ]), { hint: t('dockSizeHint') }));
+  row('dock.popupSize', formRow(t('popupSize'), h('div', { class: 'appearance-control' }, [
+    popupSizeSelect, resetButton('popupSize', 'popupSize')
+  ]), { hint: t('popupSizeHint') }));
+  row('dock.windowOpacity', formRow(t('windowOpacity'), h('div', { class: 'appearance-control' }, [
+    opacitySelect, resetButton('windowOpacity', 'windowOpacity')
+  ]), { hint: t('opacityHint') }));
+
+  row('dockIdle.enabled', checkRow('dockIdleDim', dockIdleEnabled, 'dockIdleDimHint'));
+  row('dockIdle.delay', formRow(t('dockIdleDelay'), h('div', { class: 'appearance-control' }, [
+    dockIdleDelaySelect, resetButton('dockIdleDelayMs', 'dockIdleDelay')
+  ]), { hint: t('dockIdleDelayHint') }));
+  row('dockIdle.opacity', formRow(t('dockIdleOpacity'), h('div', { class: 'appearance-control' }, [
+    dockIdleOpacitySelect, resetButton('dockIdleOpacity', 'dockIdleOpacity')
+  ]), { hint: t('dockIdleOpacityHint') }));
+  row('dockIdle.preview', formRow(t('dockIdlePreview'), h('div', { class: 'appearance-control' }, [
+    dockIdlePreview
+  ]), { hint: t('dockIdlePreviewHint') }));
+
+  row('appearance.accent', formRow(t('accent'), h('div', { class: 'appearance-control' }, [
+    accentInput, themeAccentBtn, resetButton('accent', 'accent')
+  ]), { hint: accentHint }));
+  row('appearance.fontFamily', formRow(t('fontFamily'), h('div', { class: 'appearance-control' }, [
+    fontSelect, resetButton('fontFamily', 'fontFamily')
+  ])));
+  row('appearance.textSize', formRow(t('fontSize'), h('div', { class: 'appearance-control' }, [
+    textSizeControl, resetButton('textSize', 'fontSize')
+  ]), { hint: t('textSizeHint') }));
+  row('appearance.density', formRow(t('density'), h('div', { class: 'appearance-control' }, [
+    densityControl, resetButton('density', 'density')
+  ]), { hint: t('densityHint') }));
+
+  row('holidays.show', checkRow('showHolidays', showHolidays, 'showHolidaysHint'));
+  row('holidays.country', formRow(t('holidayCountry'), countrySelect));
+  row('holidays.region', formRow(t('holidayRegion'), regionSelect));
+  row('holidays.coverage', formRow(t('holidayCoverage'), coverageInfo));
+  row('holidays.hijriMethod', formRow(t('hijriMethod'), hijriProvider));
+  row('holidays.hijriAdjust', formRow(t('hijriAdjust'), hijriAdjust));
+
+  row('reminders.enabled', checkRow('remindersEnabled', remindersEnabled, 'remindersEnabledHint'));
+  row('reminders.notifications', checkRow('notifications', notificationsEnabled, 'notificationsHint'));
+  row('reminders.scheduler', formRow(t('reminderScheduler'), h('div', {
+    class: 'hint reminder-scheduler-state',
+    id: 'reminderSchedulerState',
+    role: 'status',
+    'aria-live': 'polite'
+  }, state.reminderSchedulerText()), { full: true }));
+  row('reminders.repeatMode', formRow(t('reminderRepeatMode'), repeatModeSelect));
+  row('reminders.repeatInterval', formRow(t('reminderRepeatIntervalMinutes'), repeatIntervalInput));
+  row('reminders.repeatMax', formRow(t('reminderRepeatMax'), repeatMaxInput, { hint: t('reminderRepeatHint') }));
+
+  row('automation.quietEnabled', checkRow('reminderQuietEnabled', quietEnabled, 'reminderQuietEnabledHint'));
+  row('automation.quietStart', formRow(t('reminderQuietStart'), quietStart));
+  row('automation.quietEnd', formRow(t('reminderQuietEnd'), quietEnd, { hint: t('reminderQuietHint') }));
+  row('automation.startup', checkRow('startup', startupEnabled, 'startupHint'));
+  row('automation.hotkeyEnabled', checkRow('quickCaptureHotkeyEnabled', hotkeyEnabled, 'quickCaptureEnabledHint'));
+  row('automation.hotkey', formRow(t('quickCaptureHotkey'), h('div', { class: 'hotkey-row' }, [
+    hotkeyInput,
+    h('div', { class: 'hint' }, t('quickCaptureHotkeyHint', { gesture: HOTKEY_DEFAULT_GESTURE })),
+    hotkeyStateLine
+  ])));
+
+  row('storage.capacity', formRow(t('storageCapacity'), storageBox, { full: true }));
+  row('storage.usage', formRow(t('storageUsageTitle'), usageBox, { full: true }));
+  row('storage.trash', formRow(t('trash'), trashControls, { full: true }));
+  row('storage.trashRetention', trashRetentionRow);
+  row('backup.health', formRow(t('backupHealth'), backupHealthBox, { full: true }));
+  row('backup.dataPath', formRow(t('dataPath'), dataPath, { full: true }));
+  row('backup.restore', formRow(t('restore'), backupSelect, { full: true }));
+
+  // Scoped reset (P7-03) stays the appearance group's own action; the keys it
+  // clears (APPEARANCE_RESET_KEYS) span the appearance, dock and idle panels,
+  // and the confirmation text still names the whole group.
+  const resetAppearanceActions = h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
+    h('button', {
+      type: 'button',
+      class: 'subtle-btn',
+      dataset: { resetAppearance: '' },
+      onclick: async () => {
+        const ok = await openConfirm(state, t('confirmResetAppearance'), {
+          title: t('resetAppearance'), okLabel: t('resetAppearance'), danger: true
+        });
+        if (!ok) { rerender(); return; }
+        state.resetAppearance();
+        rerender();
+      }
+    }, t('resetAppearance'))
+  ]);
+
+  const grid = (...ids) => h('div', { class: 'settings-grid' }, ids.map((id) => rows.get(id)));
+  const panelContent = {
+    general: [grid('general.language', 'general.theme', 'general.firstDay', 'general.digits', 'general.timeFormat')],
+    calendar: [grid('calendar.primary', 'calendar.secondary', 'calendar.timeZone', 'calendar.weekNumbers', 'calendar.reducedMotion')],
+    dock: [grid('dock.snapDistance', 'dock.hoverOpen', 'dock.hoverOpenDelay', 'dock.hoverCloseDelay', 'dock.pinSticky',
+      'dock.size', 'dock.popupSize', 'dock.windowOpacity')],
+    dockIdle: [
+      h('p', { class: 'hint' }, t('dockIdleDimHint')),
+      grid('dockIdle.enabled', 'dockIdle.delay', 'dockIdle.opacity', 'dockIdle.preview')
+    ],
+    appearance: [
       h('p', { class: 'hint' }, t('appearanceHint')),
-      h('div', { class: 'settings-grid' }, [
-        formRow(t('accent'), h('div', { class: 'appearance-control' }, [
-          accentInput, themeAccentBtn, resetButton('accent', 'accent')
-        ]), { hint: accentHint }),
-        formRow(t('fontFamily'), h('div', { class: 'appearance-control' }, [
-          fontSelect, resetButton('fontFamily', 'fontFamily')
-        ])),
-        formRow(t('fontSize'), h('div', { class: 'appearance-control' }, [
-          textSizeControl, resetButton('textSize', 'fontSize')
-        ]), { hint: t('textSizeHint') }),
-        formRow(t('density'), h('div', { class: 'appearance-control' }, [
-          densityControl, resetButton('density', 'density')
-        ]), { hint: t('densityHint') }),
-        formRow(t('dockSize'), h('div', { class: 'appearance-control' }, [
-          dockSizeSelect, resetButton('dockSize', 'dockSize')
-        ]), { hint: t('dockSizeHint') }),
-        formRow(t('popupSize'), h('div', { class: 'appearance-control' }, [
-          popupSizeSelect, resetButton('popupSize', 'popupSize')
-        ]), { hint: t('popupSizeHint') }),
-        formRow(t('windowOpacity'), h('div', { class: 'appearance-control' }, [
-          opacitySelect, resetButton('windowOpacity', 'windowOpacity')
-        ]), { hint: t('opacityHint') }),
-        checkRow('dockIdleDim', dockIdleEnabled, 'dockIdleDimHint'),
-        formRow(t('dockIdleDelay'), h('div', { class: 'appearance-control' }, [
-          dockIdleDelaySelect, resetButton('dockIdleDelayMs', 'dockIdleDelay')
-        ]), { hint: t('dockIdleDelayHint') }),
-        formRow(t('dockIdleOpacity'), h('div', { class: 'appearance-control' }, [
-          dockIdleOpacitySelect, resetButton('dockIdleOpacity', 'dockIdleOpacity')
-        ]), { hint: t('dockIdleOpacityHint') }),
-        formRow(t('dockIdlePreview'), h('div', { class: 'appearance-control' }, [
-          dockIdlePreview
-        ]), { hint: t('dockIdlePreviewHint') })
-      ]),
-      // Scoped reset (P7-03): the appearance group only.  It is destructive, so
-      // it asks first, and it is visibly separate from "reset all settings".
-      h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
-        h('button', {
-          type: 'button',
-          class: 'subtle-btn',
-          dataset: { resetAppearance: '' },
-          onclick: async () => {
-            const ok = await openConfirm(state, t('confirmResetAppearance'), {
-              title: t('resetAppearance'), okLabel: t('resetAppearance'), danger: true
-            });
-            if (!ok) { openSettings(state); return; }
-            state.resetAppearance();
-            openSettings(state);
-          }
-        }, t('resetAppearance'))
-      ])
-    ]),
-    profilesSection,
-    h('div', { class: 'settings-section' }, [
-      h('h4', {}, t('companionClocks')),
-      h('p', { class: 'hint' }, t('companionHint')),
-      companionZoneList,
-      h('div', { class: 'zone-add' }, [zoneAddSelect, zoneAddBtn, customZoneInput, customZoneBtn])
-    ]),
-    h('div', { class: 'settings-section' }, [
-      h('h4', {}, t('tradingSessions')),
-      sessionList,
-      h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [button(t('addSession'), 'subtle-btn', addSession)])
-    ]),
-    h('div', { class: 'settings-section' }, [
-      h('h4', {}, t('holidays')),
-      h('div', { class: 'settings-grid' }, [
-        checkRow('showHolidays', showHolidays, 'showHolidaysHint'),
-        formRow(t('holidayCountry'), countrySelect),
-        formRow(t('holidayRegion'), regionSelect),
-        formRow(t('holidayCoverage'), coverageInfo),
-        formRow(t('hijriMethod'), hijriProvider),
-        formRow(t('hijriAdjust'), hijriAdjust)
-      ]),
+      grid('appearance.accent', 'appearance.fontFamily', 'appearance.textSize', 'appearance.density'),
+      resetAppearanceActions
+    ],
+    profiles: [profilesBody],
+    clocks: [companionBody, sessionsBody],
+    holidays: [
+      grid('holidays.show', 'holidays.country', 'holidays.region', 'holidays.coverage', 'holidays.hijriMethod', 'holidays.hijriAdjust'),
       categoryToggles,
       datasetsInfo
-    ]),
-    h('div', { class: 'settings-section' }, [
-      h('h4', {}, t('reminders')),
-      h('div', { class: 'settings-grid' }, [
-        checkRow('remindersEnabled', remindersEnabled, 'remindersEnabledHint'),
-        checkRow('notifications', notificationsEnabled, 'notificationsHint'),
-        formRow(t('reminderScheduler'), h('div', {
-          class: 'hint reminder-scheduler-state',
-          id: 'reminderSchedulerState',
-          role: 'status',
-          'aria-live': 'polite'
-        }, state.reminderSchedulerText()), { full: true }),
-        formRow(t('reminderRepeatMode'), repeatModeSelect),
-        formRow(t('reminderRepeatIntervalMinutes'), repeatIntervalInput),
-        formRow(t('reminderRepeatMax'), repeatMaxInput, { hint: t('reminderRepeatHint') }),
-        checkRow('reminderQuietEnabled', quietEnabled, 'reminderQuietEnabledHint'),
-        formRow(t('reminderQuietStart'), quietStart),
-        formRow(t('reminderQuietEnd'), quietEnd, { hint: t('reminderQuietHint') }),
-        checkRow('startup', startupEnabled, 'startupHint'),
-        checkRow('quickCaptureHotkeyEnabled', hotkeyEnabled, 'quickCaptureEnabledHint'),
-        formRow(t('quickCaptureHotkey'), h('div', { class: 'hotkey-row' }, [
-          hotkeyInput,
-          h('div', { class: 'hint' }, t('quickCaptureHotkeyHint', { gesture: HOTKEY_DEFAULT_GESTURE })),
-          hotkeyStateLine
-        ]))
-      ])
-    ]),
-    h('div', { class: 'settings-section' }, [
-      h('h4', {}, t('backup')),
-      formRow(t('storageCapacity'), storageBox, { full: true }),
-      formRow(t('storageUsageTitle'), usageBox, { full: true }),
-      formRow(t('trash'), trashControls, { full: true }),
-      trashRetentionRow,
-      formRow(t('backupHealth'), backupHealthBox, { full: true }),
-      formRow(t('dataPath'), dataPath, { full: true }),
-      formRow(t('restore'), backupSelect, { full: true }),
+    ],
+    reminders: [
+      grid('reminders.enabled', 'reminders.notifications', 'reminders.scheduler', 'reminders.repeatMode',
+        'reminders.repeatInterval', 'reminders.repeatMax')
+    ],
+    automation: [
+      grid('automation.quietEnabled', 'automation.quietStart', 'automation.quietEnd',
+        'automation.startup', 'automation.hotkeyEnabled', 'automation.hotkey')
+    ],
+    storage: [
+      grid('storage.capacity', 'storage.usage', 'storage.trash', 'storage.trashRetention')
+    ],
+    backup: [
+      grid('backup.health', 'backup.dataPath', 'backup.restore'),
       dataButtons,
       h('p', { class: 'muted', id: 'encryptedBackupHint' }, t('encryptedBackupPlaintextHint')),
       encryptedButtons
-    ]),
-    h('div', { class: 'settings-section' }, [
-      h('h4', {}, t('about')),
+    ],
+    about: [
       h('p', { class: 'muted' }, `${t('appName')} ${state.appVersion} — ${t('dataSafe')}`),
       h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
         button(t('resetSettings'), 'subtle-btn', async () => {
           const ok = await openConfirm(state, t('confirmResetSettings'), {
             title: t('resetSettings'), okLabel: t('resetSettings'), danger: true
           });
-          if (!ok) { openSettings(state); return; }
+          if (!ok) { rerender(); return; }
           state.resetSettings();
-          openSettings(state);
+          rerender();
         }, { dataset: { resetAllSettings: '' } })
       ])
-    ]),
-    footer
-  ];
-  card.append(closeBtn, ...sections.filter(Boolean));
+    ]
+  };
+
+  // ---- panels, navigation and search ------------------------------------
+  const panels = new Map();
+  for (const section of SETTINGS_SECTIONS) {
+    panels.set(section.id, h('div', {
+      class: 'settings-section settings-panel',
+      id: `${section.id}Section`,
+      role: 'tabpanel',
+      'aria-labelledby': `settingsTab-${section.id}`,
+      dataset: { settingsPanel: section.id },
+      hidden: section.id !== activeSection
+    }, [h('h4', {}, t(section.titleKey)), ...(panelContent[section.id] || [])]));
+  }
+
+  const tabs = new Map();
+  for (const section of SETTINGS_SECTIONS) {
+    tabs.set(section.id, h('button', {
+      type: 'button',
+      class: `settings-tab${section.id === activeSection ? ' on' : ''}`,
+      id: `settingsTab-${section.id}`,
+      role: 'tab',
+      'aria-selected': section.id === activeSection ? 'true' : 'false',
+      'aria-controls': `${section.id}Section`,
+      tabindex: section.id === activeSection ? '0' : '-1',
+      dataset: { settingsTab: section.id },
+      onclick: () => selectSection(section.id)
+    }, [createIcon(section.icon), h('span', {}, t(section.titleKey))]));
+  }
+
+  const nav = h('div', {
+    class: 'settings-nav',
+    id: 'settingsNav',
+    role: 'tablist',
+    'aria-orientation': 'vertical',
+    'aria-label': t('settingsSections')
+  }, [...tabs.values()]);
+
+  // Narrow surfaces cannot show a column, so the same list becomes one select.
+  const navSelect = h('select', {
+    class: 'settings-nav-select',
+    id: 'settingsNavSelect',
+    'aria-label': t('settingsSections'),
+    onchange: (event) => selectSection(event.target.value)
+  }, SETTINGS_SECTIONS.map((section) => h('option', {
+    value: section.id,
+    selected: section.id === activeSection
+  }, t(section.titleKey))));
+
+  const panelsWrap = h('div', { class: 'settings-panels', id: 'settingsPanels' }, [...panels.values()]);
+
+  const searchInput = h('input', {
+    type: 'search',
+    class: 'settings-search',
+    id: 'settingsSearch',
+    autocomplete: 'off',
+    placeholder: t('settingsSearchPlaceholder'),
+    'aria-label': t('settingsSearch')
+  });
+  const searchClear = h('button', {
+    type: 'button',
+    class: 'icon-btn settings-search-clear',
+    id: 'settingsSearchClear',
+    title: t('settingsSearchClear'),
+    'aria-label': t('settingsSearchClear'),
+    hidden: true,
+    onclick: () => { searchInput.value = ''; applySearch(); searchInput.focus(); }
+  }, [createIcon('close')]);
+  const searchRow = h('div', { class: 'settings-search-row' }, [
+    createIcon('search', { className: 'icon settings-search-icon' }),
+    searchInput,
+    searchClear
+  ]);
+  const resultsPanel = h('div', {
+    class: 'settings-panel settings-results',
+    id: 'settingsSearchResults',
+    role: 'region',
+    'aria-label': t('settingsSearch'),
+    hidden: true
+  });
+  panelsWrap.append(resultsPanel);
+
+  function selectSection(id, { focusTab = false, focusRow = false } = {}) {
+    if (!panels.has(id)) return;
+    activeSection = id;
+    lastSectionId = id;
+    for (const [key, panel] of panels) panel.hidden = key !== id;
+    for (const [key, tab] of tabs) {
+      const on = key === id;
+      tab.classList.toggle('on', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.tabIndex = on ? 0 : -1;
+    }
+    navSelect.value = id;
+    if (searchInput.value.trim()) {
+      searchInput.value = '';
+      applySearch();
+    }
+    panelsWrap.scrollTop = 0;
+    if (focusTab) tabs.get(id).focus();
+    if (focusRow) {
+      panels.get(id)?.querySelector('input, select, textarea, button')?.focus();
+    }
+  }
+
+  // Arrow/Home/End move between tabs (roving tabindex), as the tablist pattern
+  // requires; the dialog keeps its own Tab trap and Escape.
+  nav.addEventListener('keydown', (event) => {
+    const ids = SETTINGS_SECTION_IDS;
+    const current = ids.indexOf(activeSection);
+    let next = null;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = ids[(current + 1) % ids.length];
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = ids[(current - 1 + ids.length) % ids.length];
+    else if (event.key === 'Home') next = ids[0];
+    else if (event.key === 'End') next = ids[ids.length - 1];
+    if (!next) return;
+    event.preventDefault();
+    selectSection(next, { focusTab: true });
+  });
+
+  const searchIndex = buildSettingsIndex(SETTINGS_SECTIONS, SETTINGS_ROWS, t);
+  const searchStatus = h('p', {
+    class: 'hint settings-search-status',
+    id: 'settingsSearchStatus',
+    role: 'status',
+    'aria-live': 'polite'
+  }, t('settingsSearchHint'));
+
+  const jumpToRow = (rowId, sectionId) => {
+    selectSection(sectionId);
+    const target = rows.get(rowId);
+    if (!target) return;
+    target.scrollIntoView({ block: 'nearest' });
+    target.querySelector('input, select, textarea, button')?.focus();
+  };
+
+  function applySearch() {
+    const result = searchSettings(searchIndex, searchInput.value);
+    const searching = Boolean(result.query);
+    searchClear.hidden = !searching;
+    if (!searching) {
+      resultsPanel.hidden = true;
+      for (const [key, panel] of panels) panel.hidden = key !== activeSection;
+      for (const tab of tabs.values()) tab.hidden = false;
+      searchStatus.textContent = t('settingsSearchHint');
+      return;
+    }
+    const matching = new Set(result.sections.map((section) => section.id));
+    for (const [key, tab] of tabs) tab.hidden = !matching.has(key);
+    for (const panel of panels.values()) panel.hidden = true;
+    resultsPanel.hidden = false;
+    if (result.empty) {
+      searchStatus.textContent = t('settingsSearchNoResults');
+      resultsPanel.replaceChildren(h('p', { class: 'hint', id: 'settingsSearchEmpty' }, t('settingsSearchNoResults')));
+      return;
+    }
+    searchStatus.textContent = t('settingsSearchResults', { count: state.localize(result.total) });
+    const entries = [];
+    for (const section of result.sections) {
+      for (const match of section.rows) {
+        const info = SETTINGS_ROWS[match.rowId];
+        const rowTitle = t(info.titleKey);
+        entries.push(h('button', {
+          type: 'button',
+          class: 'settings-result',
+          dataset: { settingsResult: match.rowId },
+          'aria-label': t('settingsSearchResultLabel', { section: section.title, row: rowTitle }),
+          onclick: () => jumpToRow(match.rowId, section.id)
+        }, [
+          h('span', { class: 'settings-result-section' }, section.title),
+          h('span', { class: 'settings-result-title' }, rowTitle)
+        ]));
+      }
+    }
+    resultsPanel.replaceChildren(...entries);
+  }
+
+  searchInput.addEventListener('input', () => applySearch());
+  searchInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      // Clearing the field is local to the search; the dialog keeps its own
+      // Escape-to-cancel, so this one must not bubble.
+      event.stopPropagation();
+      event.preventDefault();
+      searchInput.value = '';
+      applySearch();
+      return;
+    }
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const first = resultsPanel.querySelector('[data-settings-result]');
+    if (!first) return;
+    const rowId = first.dataset.settingsResult;
+    jumpToRow(rowId, SETTINGS_ROWS[rowId].section);
+  });
+
+  const shell = h('div', { class: 'settings-shell' }, [
+    // The hint belongs to the field it explains, so it rides in the column and
+    // never takes a line from the panel below.
+    h('div', { class: 'settings-nav-column' }, [searchRow, searchStatus, nav, navSelect]),
+    panelsWrap
+  ]);
+  const previewBanner = state.previewActive
+    ? h('div', {
+      class: 'hint settings-preview-banner',
+      id: 'settingsPreviewBanner',
+      role: 'status'
+    }, t('settingsPreviewHint'))
+    : null;
+  card.append(...[closeBtn, h('h3', {}, t('settings')), previewBanner, shell, footer].filter(Boolean));
   const modal = openModal(card, {
     wide: true,
     onClose: () => {
@@ -1337,4 +1693,11 @@ export function openSettings(state) {
       keepPreview = false;
     }
   });
+  // The navigation is the first stop, not the first field: one Tab from the
+  // open dialog reaches the section's first control.  A narrow surface hides
+  // the tablist and shows the select instead, and a hidden tab cannot take
+  // focus, so the select is the navigation there.
+  const collapsed = nav.getClientRects().length === 0;
+  (collapsed ? navSelect : tabs.get(activeSection))?.focus();
+  applySearch();
 }

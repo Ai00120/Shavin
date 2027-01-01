@@ -32,35 +32,47 @@ python3 scripts/make_manifest.py --final
   - `build` (`windows-latest`, 15 min, 22-27) is the required status check and
     keeps that name for branch protection: restore the solution once (50),
     build the app `-c Release --no-restore` (53), `dotnet test` the Core test
-    project `--no-restore` with the TRX in `artifacts/dotnet-tests` (56),
-    `node --test tests-js/*.test.js` (59), then `npm run check` (62).
+    project `--no-restore` with the TRX in `artifacts/dotnet-tests` (56), an
+    explicit `New-Item -ItemType Directory -Force artifacts` step (62-64, so the
+    JS suite never depends on `dotnet test` having created the gitignored folder
+    first), `node --test tests-js/*.test.js` (66-67), then `npm run check` (69).
     `check` is `scripts/check-syntax.mjs`, which discovers every `*.js`/`*.mjs`
     under `src/ShavinCalendar.App/Web/js`, `scripts/` and `tests-js/browser` and
     runs `node --check` on each, failing with the offending path, so a new
     module is covered without editing a list. It records the runner environment
-    in `artifacts/ci/windows-environment.txt` (65-83), writes a `Validation
-    scope` step summary that names every check it does **not** run (85-118,
-    including the conditional Umm al-Qura hijri test at 105-111), and uploads
+    in `artifacts/ci/windows-environment.txt` (72-90), writes a `Validation
+    scope` step summary that names every check it does **not** run (92-125,
+    including the conditional Umm al-Qura hijri test at 112-118), and uploads
     `artifacts/dotnet-tests/**` plus `artifacts/ci/**` as
-    `pr-windows-test-evidence` with `if: always()` (120-129). No step uses
+    `pr-windows-test-evidence` with `if: always()` (127-136). No step uses
     `continue-on-error`, so a build or test failure fails the required check.
     This job has no npm ci, no Chromium, no publish, no NSIS and no installer
     execution.
-  - `browser-shards` (`ubuntu-24.04`, 15 min, 131-140) is a
+  - `browser-shards` (`ubuntu-24.04`, 15 min, 138-147) is a
     `strategy.matrix.shard: [1, 2, 3, 4]` with `fail-fast: false`: each shard
-    runs `npm ci` (152-153), `npx playwright install --with-deps chromium`
-    (163-164) and `node scripts/run-browser-suites.mjs --shard-index N
-    --shard-count 4 --json artifacts/browser-suites/shard-N.json` (166-171),
+    runs `npm ci` (159-160), `npx playwright install --with-deps chromium`
+    (170-171) and `node scripts/run-browser-suites.mjs --shard-index N
+    --shard-count 4 --json artifacts/browser-suites/shard-N.json` (173-178),
     then uploads that file as `pr-browser-suite-shard-N` with `if: always()`
-    (173-180). The image is pinned to `ubuntu-24.04` rather than
-    `ubuntu-latest` (135); the workflow comment there explains the sharding,
+    (180-187). The image is pinned to `ubuntu-24.04` rather than
+    `ubuntu-latest` (142); the workflow comment there explains the sharding,
     not the pin, so the pin's reason is not recorded in the checkout and a
     Playwright/26.04 support gap is only a plausible cause, NOT a verified one
     (`playwright` is `^1.56.1` in `package.json:78`).
-  - `browser` (`ubuntu-24.04`, 5 min, 182-189, `needs: [browser-shards]`,
+  - `browser` (`ubuntu-24.04`, 5 min, 189-196, `needs: [browser-shards]`,
     `if: always()`) runs no test: it fails unless the matrix result is `success`
-    (191-206), which keeps the former single `browser` check context available
+    (198-212), which keeps the former single `browser` check context available
     to branch protection.
+- `artifacts/` is gitignored, so a fresh checkout does not contain it, and
+  `tests-js/signing.test.js` stages the published bytes its signature records
+  describe there (the collector only re-hashes a recorded path that resolves
+  inside the checkout). The suite therefore creates that parent itself
+  (`stagedWorkDir` → `mkdirSync(..., { recursive: true })`) and removes every
+  temporary child in `finally`, and both Windows tiers create the folder
+  explicitly before `node --test`; nothing may rely on `dotnet test
+  --results-directory artifacts/dotnet-tests` having run first. `rm -rf
+  artifacts && node --test tests-js/*.test.js` is the check, and it leaves no
+  tracked file behind.
 - `push` to main runs nothing: PR validation is `pull_request` only (3-12), the
   nightly workflow is `schedule`/`workflow_dispatch`/`workflow_call` (3-7) and
   the release workflow is `v*` tags or manual (3-11).
@@ -71,22 +83,23 @@ python3 scripts/make_manifest.py --final
     (33-46), so `tests-js/installer-contract.test.js` performs its real
     **compile** on Windows instead of skipping — a compile check only, the Setup
     file is never executed, upgraded, repaired or uninstalled there; restore
-    (56), build (59), .NET tests (62), `npm ci` (65), `node --test
-    tests-js/*.test.js` (68), `npm run check` (71), the runner record (74-95), a
+    (56), build (59), .NET tests (62), `npm ci` (65), the same explicit
+    `artifacts` folder step (70-72), `node --test tests-js/*.test.js` (74-75),
+    `npm run check` (77-78), the runner record (80-101), a
     `Validation scope` summary that states the Chromium suites are not WebView2
-    and that runtime, installer execution and signing are NOT RUN (97-129), and
+    and that runtime, installer execution and signing are NOT RUN (103-135), and
     the upload of `artifacts/dotnet-tests/**` plus `artifacts/ci/**` as
-    `full-validation-windows-evidence` with `if: always()` (131-139). It does
+    `full-validation-windows-evidence` with `if: always()` (137-145). It does
     not run the browser suites.
-  - `installer-lifecycle` (`windows-latest`, 30 min, 142-149) publishes
-    win-x64 (175-180), builds the Setup (182-197), runs
+  - `installer-lifecycle` (`windows-latest`, 30 min, 148-155) publishes
+    win-x64 (181-186), builds the Setup (188-203), runs
     `installer/tests/Invoke-InstallerSmoke.ps1` in a disposable directory
-    (199-207), prints the report and the evidence levels (209-243) and uploads
+    (205-213), prints the report and the evidence levels (215-249) and uploads
     `artifacts/installer-lifecycle/**` as `installer-lifecycle-report`
-    (245-252). File-transaction evidence only: it never launches the app.
-  - `browser-shards` (255-264) and `browser` (306-311) are the same four-shard
+    (251-259). File-transaction evidence only: it never launches the app.
+  - `browser-shards` (261-270) and `browser` (312-317) are the same four-shard
     Chromium matrix as PR, with the `nightly-browser-suite-shard-N` artifacts
-    (297-303) and the same aggregate gate (313-328).
+    (303-309) and the same aggregate gate (319-334).
   - The process that executes a shard owns the static server on
     `127.0.0.1:8099` (`scripts/run-browser-suites.mjs`, `HOST`/`PORT` at 23-25,
     `listen` at 144), discovers every `tests-js/browser/*.mjs`, keeps going
@@ -223,8 +236,11 @@ python3 scripts/make_manifest.py --final
   borders, the today fill, the glow and the focus ring. Today is a filled,
   ringed cell and the selected day is a separate outline, so both read at once.
   `scripts/contrast-audit.mjs` (`npm run audit:contrast`) composites every
-  translucent surface over its `--bg` and checks 294 text/control pairs (49 per
-  theme, six themes) at 4.5:1; `node scripts/ui-screenshots.mjs --core-only`
+  translucent surface over its `--bg` and checks 444 text/control pairs (74 per
+  theme, six themes) at 4.5:1, including the four `--outside*` day tokens on
+  every effective surface (the dark family keeps a 5:1 floor) and the selected
+  tab/theme-option text on its own fill;
+  `node scripts/ui-screenshots.mjs --core-only`
   writes the 84 Dock, Popup, Full month and Settings identity reference shots
   in `docs/screenshots/ui-polish/theme-identities/`, separate from historical
   captures. Guarded by the existing appearance and a11y tests; docs live in
@@ -286,6 +302,37 @@ python3 scripts/make_manifest.py --final
   `tests-js/settings-preview.test.js` and
   `tests-js/browser/settings-preview.mjs`; docs live in
   `docs/SETTINGS_PREVIEW_FA.md`.
+- The settings dialog is a sectioned surface, not one long column
+  (SETTINGS-NAV-01): `SETTINGS_SECTIONS` and `SETTINGS_ROWS` in
+  `js/ui/settings.js` are the one table — every one of the 51 rendered rows
+  carries a stable id (`appearance.accent`, `storage.capacity`, …) and belongs
+  to exactly one of the 13 sections (`general`, `calendar`, `dock`, `dockIdle`,
+  `appearance`, `profiles`, `clocks`, `holidays`, `reminders`, `automation`,
+  `storage`, `backup`, `about`), so the navigation, the search index and the
+  painted panels cannot drift apart. The appearance preference group is split
+  across `appearance` and `dock` for reading only: `APPEARANCE_RESET_KEYS` and
+  reset-all keep their exact key lists. Each section is one `role="tabpanel"`
+  (`#<id>Section`) and the list is one `role="tablist"` with a roving tabindex,
+  Arrow/Home/End keys and `aria-selected`; the open dialog focuses the
+  navigation — the active tab, or the collapsed select, because a hidden tab
+  cannot take focus — so one Tab reaches the section's first control. Above
+  720px the list is a side column (logical properties place it inline-start,
+  so RTL puts it on the right), below that it collapses to `#settingsNavSelect`
+  with no horizontal scroll. `#settingsSearch` filters live through the pure
+  `js/core/settings-search.js` (`buildSettingsIndex`/`searchSettings`, reusing
+  `normalizeSearchText` so Persian digits and ZWNJ match), Enter jumps to the
+  first result's row, Escape clears only the field, and a section-name match
+  reaches its rows. The dialog shell is fixed and `#settingsPanels` is the only
+  scroll container, so moving between sections never commits or cancels the
+  preview draft, Escape/× still cancel and Enter/Apply still persist once
+  (P7-03 is untouched). `openSettings(state, sectionId)` is the public entry:
+  the save-failure banner opens `storage` and the Trash page's
+  `#trashStorageSettings` opens the same section. Guarded by
+  `tests-js/settings-sections.test.js`, `tests-js/settings-search.test.js` and
+  `tests-js/browser/settings-nav.mjs` (click and keyboard navigation, search
+  reach, draft preservation, Escape writes nothing, Apply persists once, the
+  400×650 collapse and the ≤3 Tab stops), with the existing settings suites
+  unchanged; docs live in `docs/SETTINGS_PREVIEW_FA.md`.
 - Settings labels are one visible name per control, not two: the `checkRow`
   helper in `settings.js` wraps the input in the only label and passes an
   optional short hint, and `formRow` skips its row label when the wrapper
@@ -1523,9 +1570,12 @@ python3 scripts/make_manifest.py --final
   clears 4.5:1. An out-of-month day (`.day.outside`, `.mini-day.outside`) is
   de-emphasised by its text colour (`--outside`, `--outside-faint`, `--outside-red`,
   `--outside-gold`, one block per theme) instead of an opacity on the whole
-  cell, because `opacity:.38`/`.25` took the light theme under 3:1; the weekend
-  hue, the holiday hue and their dotted underline/`◆` mark survive at 3:1 or
-  better. The state language is shared by both grids and by the week/day
+  cell, because `opacity:.38`/`.25` also faded the number itself. Those four
+  tokens are text, not decoration, so each one holds WCAG AA (4.5:1, and 5:1 in
+  the dark family) against every effective cell surface — the light theme used
+  to paint 3.39:1 and Nordic 3.22:1 — while the weekend hue, the holiday hue and
+  their dotted underline/`◆` mark keep their meaning at 3:1 or better for the
+  non-text marks. The state language is shared by both grids and by the week/day
   headers: today is a filled accent marker behind the number
   (`.day.today .num`, `.col-head.today .dnum`), the selected day is a 2px
   accent ring around the cell (`.day.selected`, `.col-head.selected`), and a

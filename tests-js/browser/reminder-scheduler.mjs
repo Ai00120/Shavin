@@ -8,6 +8,7 @@
 // The C# host and the Task Scheduler themselves are covered by the Core tests and
 // still need a real Windows run (see docs/REMINDER_SCHEDULER_FA.md).
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -221,7 +222,8 @@ assert.equal(tick.afterNew, tick.before + 1, 'a tick delivers the reminder that 
 
 // ---------- AC-4: the scheduler and notification state are explained ----------
 await page.locator('#fullSettings').click();
-await page.waitForSelector('.modal-card');
+await page.waitForSelector('#settingsPanels');
+await selectSettingsSection(page, 'reminders');
 await page.waitForTimeout(400);
 const taskLine = await page.locator('#reminderSchedulerState').innerText();
 assert.match(taskLine, /Windows scheduler is registered/i);

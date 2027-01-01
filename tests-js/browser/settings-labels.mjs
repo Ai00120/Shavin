@@ -82,7 +82,7 @@ await page.waitForTimeout(350);
 await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForFunction(() => document.body.dataset.mode === 'full');
 await page.evaluate(() => document.getElementById('fullSettings').click());
-await page.waitForSelector('#appearanceSection');
+await page.waitForSelector('#settingsPanels');
 await page.waitForTimeout(150);
 
 async function checkLocale(locale) {
@@ -133,7 +133,7 @@ await checkLocale('fa');
 // The language buttons rebuild the dialog; the English labels must satisfy the
 // same contract and the control ids must survive the re-render.
 await page.locator('.modal-card button', { hasText: 'English' }).click();
-await page.waitForSelector('#appearanceSection');
+await page.waitForSelector('#settingsPanels');
 await page.waitForFunction(() => document.documentElement.dir === 'ltr');
 await page.waitForTimeout(150);
 await checkLocale('en');
