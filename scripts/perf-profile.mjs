@@ -224,9 +224,12 @@ async function measureBrowser(browser, base, documentJson, datasetLabel, expecte
   }
   const monthChangeCounters = await readCounters();
 
-  // Full-surface refresh: the active surface is the calendar stage.
+  // Full-surface refresh: the active surface is the calendar stage. The stage
+  // rebuild counter (P3) separates a renderFull call from an actual grid
+  // rebuild, so a gated refresh that skips the rebuild is visible.
   await evaluate(() => window.ShavinBridge.mode('full'));
   await resetCounters();
+  await evaluate(() => { window.ShavinApp.__stageRebuilds = 0; });
   const fullRefresh = [];
   for (let run = 0; run < RUNS; run += 1) {
     fullRefresh.push(await evaluate(() => {
@@ -236,6 +239,7 @@ async function measureBrowser(browser, base, documentJson, datasetLabel, expecte
     }));
   }
   const fullCounters = await readCounters();
+  const stageRebuilds = await evaluate(() => window.ShavinApp.__stageRebuilds || 0);
 
   // Search: the first query builds the index, the following ones reuse it.
   await evaluate(() => window.ShavinApp.setView('search'));
@@ -285,6 +289,10 @@ async function measureBrowser(browser, base, documentJson, datasetLabel, expecte
       popupMonthChange: monthChangeCounters,
       fullRefresh: fullCounters
     },
+    // Actual stage-grid rebuilds during the full-refresh loop (P3). Before the
+    // repaint gate this equals the number of refreshes; after it, a refresh
+    // that leaves the view/selection/document unchanged rebuilds zero times.
+    stageRebuilds,
     cpu: {
       taskSeconds: round((final.taskSeconds ?? 0) - (before.taskSeconds ?? 0)),
       scriptSeconds: round((final.scriptSeconds ?? 0) - (before.scriptSeconds ?? 0)),
@@ -350,7 +358,17 @@ async function measureStress(browser, base, documentJson) {
 
 // ---------- main ----------
 const { server, base } = await startServer();
-const browser = await chromium.launch();
+// The browser measurements need Chromium. When it cannot be launched (a
+// sandbox without the browser binary, for example) the storage hot path is
+// still measured and the browser portion is recorded as NOT RUN instead of
+// crashing the whole profile, so a baseline is never lost to an environment.
+let browser = null;
+let browserError = null;
+try {
+  browser = await chromium.launch();
+} catch (error) {
+  browserError = String(error?.message || error);
+}
 const results = {
   label: LABEL,
   generatedAt: new Date().toISOString(),
@@ -360,11 +378,13 @@ const results = {
     cpu: os.cpus()[0]?.model || 'unknown',
     cores: os.cpus().length,
     runs: RUNS,
-    chromium: browser.version()
+    chromium: browser ? browser.version() : 'NOT RUN',
+    browserAvailable: Boolean(browser)
   },
   storage: [],
   browser: [],
-  stress: null
+  stress: null,
+  browserError
 };
 
 try {
@@ -381,12 +401,14 @@ try {
   ];
   for (const [label, data] of storageDocs) results.storage.push(measureStorage(label, data));
 
-  for (const [label, data] of [['500', small], ['5000', atCap]]) {
-    results.browser.push(await measureBrowser(browser, base, JSON.stringify(data), label, data.events.length));
+  if (browser) {
+    for (const [label, data] of [['500', small], ['5000', atCap]]) {
+      results.browser.push(await measureBrowser(browser, base, JSON.stringify(data), label, data.events.length));
+    }
+    results.stress = await measureStress(browser, base, JSON.stringify(small));
   }
-  results.stress = await measureStress(browser, base, JSON.stringify(small));
 } finally {
-  await browser.close();
+  if (browser) await browser.close();
   server.close();
 }
 
@@ -403,6 +425,9 @@ console.log('\n-- storage hot path (Node, median of runs) --');
 for (const entry of results.storage) {
   console.log(`${entry.label}: ${entry.megabytes} MB, validate ${entry.validateMs} ms, serialize ${entry.serializeMs} ms, parse ${entry.parseMs} ms, heap ${entry.heapMb} MB`);
 }
+if (!results.environment.browserAvailable) {
+  console.log('\n-- browser: NOT RUN (Chromium is not available in this environment) --');
+}
 for (const entry of results.browser) {
   console.log(`\n-- browser: ${entry.dataset} events (${entry.heapMb} MB JS heap) --`);
   console.log(line('cold start', entry.coldStartMs));
@@ -418,6 +443,7 @@ for (const entry of results.browser) {
   console.log(`renders per refresh: popup mode ${JSON.stringify(entry.renders.popupRefresh)}`);
   console.log(`renders per month change: popup mode ${JSON.stringify(entry.renders.popupMonthChange)}`);
   console.log(`renders per refresh: full mode ${JSON.stringify(entry.renders.fullRefresh)}`);
+  console.log(`stage grid rebuilds per full refresh loop: ${entry.stageRebuilds}`);
   console.log(`cpu: task ${entry.cpu.taskSeconds} s, script ${entry.cpu.scriptSeconds} s, layout ${entry.cpu.layoutSeconds} s, style ${entry.cpu.styleSeconds} s`);
   if (entry.errors.length) console.log(`page errors: ${entry.errors.join(' | ')}`);
 }

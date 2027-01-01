@@ -1,0 +1,48 @@
+{
+  "label": "p3-storage-baseline",
+  "generatedAt": "2027-01-01T19:21:26.993Z",
+  "environment": {
+    "node": "v22.22.3",
+    "platform": "linux 6.1.158+",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+    "cores": 2,
+    "runs": 5,
+    "chromium": "NOT RUN",
+    "browserAvailable": false
+  },
+  "storage": [
+    {
+      "label": "500 events",
+      "bytes": 569338,
+      "megabytes": 0.54,
+      "events": 500,
+      "validateMs": 1.42,
+      "serializeMs": 4.64,
+      "parseMs": 11.45,
+      "heapMb": 27.56
+    },
+    {
+      "label": "2000 events (~2 MB)",
+      "bytes": 2080475,
+      "megabytes": 1.98,
+      "events": 2000,
+      "validateMs": 4.5,
+      "serializeMs": 13.48,
+      "parseMs": 37.58,
+      "heapMb": 30.68
+    },
+    {
+      "label": "5000 events (~5 MB cap)",
+      "bytes": 5124885,
+      "megabytes": 4.89,
+      "events": 5000,
+      "validateMs": 11.07,
+      "serializeMs": 32.54,
+      "parseMs": 97.52,
+      "heapMb": 36.87
+    }
+  ],
+  "browser": [],
+  "stress": null,
+  "browserError": "browserType.launch: Executable doesn't exist at /home/user/.cache/ms-playwright/chromium_headless_shell-1194/chrome-linux/headless_shell\n╔═════════════════════════════════════════════════════════════════════════╗\n║ Looks like Playwright Test or Playwright was just installed or updated. ║\n║ Please run the following command to download new browsers:              ║\n║                                                                         ║\n║     npx playwright install                                              ║\n║                                                                         ║\n║ <3 Playwright Team                                                      ║\n╚═════════════════════════════════════════════════════════════════════════╝"
+}
