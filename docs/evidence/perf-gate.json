@@ -1,0 +1,31 @@
+{
+  "profile": "P3 repaint-gate policy (deterministic, no DOM)",
+  "method": "scripts/perf-gate.mjs: the old policy rebuilds the stage tree on every refresh; the gated policy rebuilds only when stageSignature changes. The stage tree is a 42-button month grid built as plain objects.",
+  "environment": {
+    "node": "v22.22.3",
+    "platform": "linux",
+    "arch": "x64",
+    "runs": 30
+  },
+  "workload": {
+    "events": 32
+  },
+  "before": {
+    "stageRebuilds": 32,
+    "nodesBuilt": 5408,
+    "medianMs": 0.12
+  },
+  "after": {
+    "stageRebuilds": 4,
+    "nodesBuilt": 676,
+    "medianMs": 0.09
+  },
+  "signatureOverhead": {
+    "msPer1000Refreshes": 1.81
+  },
+  "reduction": {
+    "rebuilds": "32 -> 4 (87.5% fewer)",
+    "nodes": "5408 -> 676 (87.5% fewer)",
+    "medianMs": "0.12 -> 0.09 ms (27.14% faster)"
+  }
+}

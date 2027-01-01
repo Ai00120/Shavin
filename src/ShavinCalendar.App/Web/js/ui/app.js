@@ -14,6 +14,9 @@ import { normalizeWindowState, windowPresentation } from './window-state.js';
 import { buildWindowChrome } from './window-chrome.js';
 import { createResizeCoalescer } from './resize-coalescer.js';
 import { renderPlan } from './render-plan.js';
+import {
+  createRenderGate, stageSignature, panelSignature, popupSummarySignature, companionSignature
+} from './render-cache.js';
 import { createIcon, setIcon, VIEW_ICONS } from './icons.js';
 import { canHostOverlay } from './overlay-fit.js';
 import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
@@ -190,6 +193,13 @@ export class ShavinApp {
     this._dayCache = new Map();
     this._visibleIndex = null;
     this._visibleRange = null;
+    // Repaint gates (P3): a tree is rebuilt only when the signature of the
+    // state that feeds its DOM changes, so a clock tick, a save or a reminder
+    // poll never rebuilds a calendar grid that is already correct.
+    this._renderGate = createRenderGate();
+    // The dock's fitted font sizes, cached by (text, box width, base size) so a
+    // repaint that repeats the same two lines does not re-measure them (P3).
+    this._dockLineCache = null;
     this._fired = new Set(this.data.meta?.firedReminders || []);
     // Reminder action state (P5-03): done/later/snooze/reschedule/cancel per
     // reminder instance, kept in `meta` so an action never rewrites the record.
@@ -4084,6 +4094,24 @@ export class ShavinApp {
   // the gregorian line's floor is a readable 8px.  Inline sizes reset on
   // every repaint, so a shorter month returns to the token size.
   fitDockLines(primary, gregorian) {
+    // The capsule box and its base font depend only on the appearance tokens,
+    // which are cheap scalars, and the two lines are the formatted date. When
+    // both lines and those tokens are unchanged the sizes fitted on the last
+    // paint are still correct, so the shrink loop — which forces a layout read
+    // and a style write on every half-pixel step — is skipped entirely (P3).
+    // A date rollover, a dock-size/text-size/density/theme change or a wider
+    // font all change the key and force a fresh fit.
+    const key = [
+      primary.textContent, gregorian.textContent,
+      this.prefs.dockSize, this.prefs.textSize, this.prefs.density,
+      document.body.dataset.theme
+    ].join('\u0001');
+    const cached = this._dockLineCache;
+    if (cached && cached.key === key) {
+      primary.style.fontSize = cached.primary == null ? '' : `${cached.primary}px`;
+      gregorian.style.fontSize = cached.gregorian == null ? '' : `${cached.gregorian}px`;
+      return;
+    }
     primary.style.fontSize = '';
     gregorian.style.fontSize = '';
     const gregorianBase = parseFloat(getComputedStyle(gregorian).fontSize);
@@ -4096,6 +4124,11 @@ export class ShavinApp {
     };
     fit(primary, gregorianBase);
     fit(gregorian, 8);
+    this._dockLineCache = {
+      key,
+      primary: primary.style.fontSize ? parseFloat(primary.style.fontSize) : null,
+      gregorian: gregorian.style.fontSize ? parseFloat(gregorian.style.fontSize) : null
+    };
   }
 
   renderPopup() {
@@ -6198,21 +6231,26 @@ export class ShavinApp {
     const iso = this.popupISO();
     const info = this.dayInfo(iso);
     const summary = byId('popupSummary');
-    replace(summary, [
-      h('strong', {}, this.formatDate(iso)),
-      h('span', { class: info.isHoliday ? 'is-holiday' : '' }, info.holidays.length ? info.holidays.map((entry) => entry.title).join(this.locale === 'fa' ? '، ' : ', ') : (info.events.length ? info.events.map((item) => item.event.title).join(this.locale === 'fa' ? '، ' : ', ') : this.t('noEvents')))
-    ]);
-    const list = byId('popupEvents');
-    replace(list, info.events.slice(0, 4).map((item) => h('button', {
-      type: 'button',
-      class: 'quick-item',
-      'aria-label': `${item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)}, ${item.event.title}`,
-      onclick: () => this.openEvent(item.event, item.occurrence)
-    }, [
-      h('i', { class: 'swatch', 'aria-hidden': 'true', style: { background: item.event.color || this.categoryColor(item.event.category) } }),
-      h('span', { class: 'time' }, item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)),
-      h('span', { class: 'label' }, item.event.title)
-    ])));
+    // The summary and the event list depend on the popup's day and the
+    // document; the note field and the save state are painted on every call so
+    // they never go stale while the lists stay correct (P3).
+    if (this._renderGate.shouldRebuild('popupSummary', popupSummarySignature(this))) {
+      replace(summary, [
+        h('strong', {}, this.formatDate(iso)),
+        h('span', { class: info.isHoliday ? 'is-holiday' : '' }, info.holidays.length ? info.holidays.map((entry) => entry.title).join(this.locale === 'fa' ? '، ' : ', ') : (info.events.length ? info.events.map((item) => item.event.title).join(this.locale === 'fa' ? '، ' : ', ') : this.t('noEvents')))
+      ]);
+      const list = byId('popupEvents');
+      replace(list, info.events.slice(0, 4).map((item) => h('button', {
+        type: 'button',
+        class: 'quick-item',
+        'aria-label': `${item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)}, ${item.event.title}`,
+        onclick: () => this.openEvent(item.event, item.occurrence)
+      }, [
+        h('i', { class: 'swatch', 'aria-hidden': 'true', style: { background: item.event.color || this.categoryColor(item.event.category) } }),
+        h('span', { class: 'time' }, item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)),
+        h('span', { class: 'label' }, item.event.title)
+      ])));
+    }
     const note = byId('popupNote');
     if (note && document.activeElement !== note) note.value = this.getNote(iso);
     fitTextarea(note);
@@ -6225,6 +6263,16 @@ export class ShavinApp {
   }
 
   beginVisibleRange(fromISO, toISO) {
+    // The occurrence index only changes when the requested range or the
+    // document changes. `invalidate()` nulls `_visibleIndex` on every data or
+    // preference change, so a non-null index already reflects the current
+    // version; rebuilding it on every repaint of the same surface is the same
+    // duplicated calculation the gate removes from the DOM (P3). A surface
+    // switch that changes the range still rebuilds.
+    if (this._visibleIndex && this._visibleRange
+      && this._visibleRange.fromISO === fromISO && this._visibleRange.toISO === toISO) {
+      return;
+    }
     this._visibleRange = { fromISO, toISO };
     this._visibleIndex = this.buildOccurrenceIndex(fromISO, toISO);
   }
@@ -6258,21 +6306,32 @@ export class ShavinApp {
       stage.setAttribute('aria-labelledby', activeTab ? activeTab.id : 'viewMore');
       if (!stage.hasAttribute('tabindex')) stage.setAttribute('tabindex', '0');
     }
-    let content;
-    if (this.viewMode === 'month') content = renderMonth(this);
-    else if (this.viewMode === 'week') content = renderWeek(this);
-    else if (this.viewMode === 'day') content = renderDay(this);
-    else if (this.viewMode === 'year') content = renderYear(this);
-    else if (this.viewMode === 'nownext') content = renderNowNext(this);
-    else if (this.viewMode === 'inbox') content = renderInbox(this);
-    else if (this.viewMode === 'history') content = renderActivity(this);
-    else if (this.viewMode === 'focus') content = renderFocus(this);
-    else if (this.viewMode === 'review') content = renderReview(this);
-    else if (this.viewMode === 'reports') content = renderReports(this);
-    else if (this.viewMode === 'trades') content = renderTrades(this);
-    else if (this.viewMode === 'search') content = renderSearch(this);
-    else content = renderAgenda(this);
-    replace(stage, content);
+    // The stage tree is the expensive part of a full repaint (a month grid is
+    // 42 day buttons, a year view 168). It is rebuilt only when the signature
+    // of the state that feeds its DOM changes; a clock tick, a save or a
+    // reminder poll that leaves the view, the selection and the document
+    // untouched repaints the chrome and the day panel but not the grid (P3).
+    if (this._renderGate.shouldRebuild('stage', stageSignature(this))) {
+      let content;
+      if (this.viewMode === 'month') content = renderMonth(this);
+      else if (this.viewMode === 'week') content = renderWeek(this);
+      else if (this.viewMode === 'day') content = renderDay(this);
+      else if (this.viewMode === 'year') content = renderYear(this);
+      else if (this.viewMode === 'nownext') content = renderNowNext(this);
+      else if (this.viewMode === 'inbox') content = renderInbox(this);
+      else if (this.viewMode === 'history') content = renderActivity(this);
+      else if (this.viewMode === 'focus') content = renderFocus(this);
+      else if (this.viewMode === 'review') content = renderReview(this);
+      else if (this.viewMode === 'reports') content = renderReports(this);
+      else if (this.viewMode === 'trades') content = renderTrades(this);
+      else if (this.viewMode === 'search') content = renderSearch(this);
+      else content = renderAgenda(this);
+      replace(stage, content);
+      // Observability hook for the perf harness: counts actual stage rebuilds
+      // (not renderFull calls), so a gated refresh that skips the rebuild is
+      // distinguishable from one that performs it.
+      this.__stageRebuilds = (this.__stageRebuilds || 0) + 1;
+    }
 
     const parts = this.dateParts(this.selectedISO);
     const label = this.viewMode === 'year'
@@ -6325,68 +6384,80 @@ export class ShavinApp {
     const sessionList = byId('sessionList');
     if (!clockList || !sessionList) return;
     const now = new Date();
-    const zones = (this.prefs.companionZones || []).filter((zone) => zone.enabled !== false);
-    const clocks = companionClocks(now, zones);
-    replace(clockList, clocks.length ? clocks.map((clock) => h('div', {
-      class: 'companion-clock', dataset: { zone: clock.id }, title: `${clock.id} · ${clock.offsetLabel}`
-    }, [
-      h('span', { class: 'companion-label' }, clock.label),
-      h('span', { class: 'companion-time' }, this.formatTime(clock.time)),
-      h('span', { class: 'companion-meta' }, `${this.formatDate(clock.date)} · ${clock.offsetLabel}`)
-    ])) : [h('div', { class: 'muted' }, this.t('noCompanionZones'))]);
-    const sessions = (this.prefs.tradingSessions || []).filter((session) => session.enabled !== false);
-    const separator = this.locale === 'fa' ? '، ' : ', ';
-    replace(sessionList, sessions.length ? sessions.map((session) => {
-      const state = sessionStateAt(now, session);
-      const next = nextSessionTransition(now, session);
-      const days = session.weekdays.map((day) => weekdayName(day, this.locale, true)).join(separator);
-      const hours = `${this.formatTime(session.start)}–${this.formatTime(session.end)}`;
-      const nextLabel = next ? this.t(next.type === 'open' ? 'sessionOpensAt' : 'sessionClosesAt', { time: this.formatTime(next.time) }) : '';
-      const localDate = wallParts(now, session.timeZoneId).date;
-      const closedToday = isSessionException(session, localDate);
-      return h('div', { class: `session-item ${state.open ? 'open' : 'closed'}${closedToday ? ' exception' : ''}`, dataset: { session: session.id, state: state.open ? 'open' : 'closed' } }, [
-        h('div', { class: 'session-head' }, [
-          h('span', { class: 'session-label' }, session.label || hours),
-          h('span', { class: 'session-state' }, state.open ? this.t('sessionOpen') : this.t('sessionClosed'))
-        ]),
-        h('div', { class: 'session-meta' }, `${hours} · ${days} · ${session.timeZoneId}`),
-        closedToday ? h('div', { class: 'session-exception' }, this.t('sessionExceptionToday')) : null,
-        nextLabel ? h('div', { class: 'session-next' }, nextLabel) : null
-      ]);
-    }) : [h('div', { class: 'muted' }, this.t('noSessions'))]);
+    // The zone clocks and the session states only change on a minute boundary,
+    // so the 15 s clock tick rebuilds at most once per minute instead of on
+    // every tick. The configured zones/sessions are part of the signature, so
+    // an edit to either forces a rebuild (P3).
+    const wallMinute = Math.floor(now.getTime() / 60000);
+    if (this._renderGate.shouldRebuild('companion', companionSignature(this, wallMinute))) {
+      const zones = (this.prefs.companionZones || []).filter((zone) => zone.enabled !== false);
+      const clocks = companionClocks(now, zones);
+      replace(clockList, clocks.length ? clocks.map((clock) => h('div', {
+        class: 'companion-clock', dataset: { zone: clock.id }, title: `${clock.id} · ${clock.offsetLabel}`
+      }, [
+        h('span', { class: 'companion-label' }, clock.label),
+        h('span', { class: 'companion-time' }, this.formatTime(clock.time)),
+        h('span', { class: 'companion-meta' }, `${this.formatDate(clock.date)} · ${clock.offsetLabel}`)
+      ])) : [h('div', { class: 'muted' }, this.t('noCompanionZones'))]);
+      const sessions = (this.prefs.tradingSessions || []).filter((session) => session.enabled !== false);
+      const separator = this.locale === 'fa' ? '، ' : ', ';
+      replace(sessionList, sessions.length ? sessions.map((session) => {
+        const state = sessionStateAt(now, session);
+        const next = nextSessionTransition(now, session);
+        const days = session.weekdays.map((day) => weekdayName(day, this.locale, true)).join(separator);
+        const hours = `${this.formatTime(session.start)}–${this.formatTime(session.end)}`;
+        const nextLabel = next ? this.t(next.type === 'open' ? 'sessionOpensAt' : 'sessionClosesAt', { time: this.formatTime(next.time) }) : '';
+        const localDate = wallParts(now, session.timeZoneId).date;
+        const closedToday = isSessionException(session, localDate);
+        return h('div', { class: `session-item ${state.open ? 'open' : 'closed'}${closedToday ? ' exception' : ''}`, dataset: { session: session.id, state: state.open ? 'open' : 'closed' } }, [
+          h('div', { class: 'session-head' }, [
+            h('span', { class: 'session-label' }, session.label || hours),
+            h('span', { class: 'session-state' }, state.open ? this.t('sessionOpen') : this.t('sessionClosed'))
+          ]),
+          h('div', { class: 'session-meta' }, `${hours} · ${days} · ${session.timeZoneId}`),
+          closedToday ? h('div', { class: 'session-exception' }, this.t('sessionExceptionToday')) : null,
+          nextLabel ? h('div', { class: 'session-next' }, nextLabel) : null
+        ]);
+      }) : [h('div', { class: 'muted' }, this.t('noSessions'))]);
+    }
   }
 
   renderDayPanel() {
     const info = this.dayInfo(this.selectedISO);
     byId('dayPanelTitle').textContent = this.formatDate(this.selectedISO);
     byId('dayPanelSub').textContent = this.formatSecondary(this.selectedISO);
-    replace(byId('holidayList'), info.holidays.map((entry) => h('div', { class: 'holiday-item', title: `${entry.provider} · ${entry.sourceUrl}` }, [
-      h('span', {}, '◆'), h('span', {}, entry.title), h('span', { class: 'muted' }, entry.category === 'official' ? this.t('official') : this.t('observance'))
-    ])));
-    replace(byId('eventList'), info.events.length ? info.events.map((item) => h('div', { class: 'event-item' }, [
-      h('button', {
-        type: 'button',
-        class: 'event-main',
-        'aria-label': `${item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)}, ${item.event.title}`,
-        onclick: () => this.openEvent(item.event, item.occurrence)
-      }, [
-        h('i', { class: 'swatch', 'aria-hidden': 'true', style: { background: item.event.color || this.categoryColor(item.event.category) } }),
-        h('span', { class: 'label' }, [
-          h('span', { class: 'time' }, item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)),
-          h('strong', {}, item.event.title)
+    // The three lists are rebuilt only when the day, the document or the task
+    // filters change; the title, the note field and the (cheap) filter sync run
+    // on every repaint so the panel never shows stale chrome (P3).
+    if (this._renderGate.shouldRebuild('panel', panelSignature(this))) {
+      replace(byId('holidayList'), info.holidays.map((entry) => h('div', { class: 'holiday-item', title: `${entry.provider} · ${entry.sourceUrl}` }, [
+        h('span', {}, '◆'), h('span', {}, entry.title), h('span', { class: 'muted' }, entry.category === 'official' ? this.t('official') : this.t('observance'))
+      ])));
+      replace(byId('eventList'), info.events.length ? info.events.map((item) => h('div', { class: 'event-item' }, [
+        h('button', {
+          type: 'button',
+          class: 'event-main',
+          'aria-label': `${item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)}, ${item.event.title}`,
+          onclick: () => this.openEvent(item.event, item.occurrence)
+        }, [
+          h('i', { class: 'swatch', 'aria-hidden': 'true', style: { background: item.event.color || this.categoryColor(item.event.category) } }),
+          h('span', { class: 'label' }, [
+            h('span', { class: 'time' }, item.occurrence.allDay ? this.t('allDay') : this.formatTime(item.occurrence.time)),
+            h('strong', {}, item.event.title)
+          ])
+        ]),
+        h('div', { class: 'event-actions' }, [
+          h('button', { type: 'button', title: this.t('edit'), 'aria-label': this.t('edit'), onclick: () => this.openEvent(item.event, item.occurrence) }, [createIcon('edit')]),
+          h('button', { type: 'button', title: this.t('duplicate'), 'aria-label': this.t('duplicate'), onclick: () => this.duplicateEvent(item.event) }, [createIcon('duplicate')]),
+          h('button', { type: 'button', class: 'del', title: this.t('delete'), 'aria-label': this.t('delete'), onclick: () => this.confirmDeleteEvent(item.event, item.occurrence, Boolean(item.event.recurrence)) }, [createIcon('trash')])
         ])
-      ]),
-      h('div', { class: 'event-actions' }, [
-        h('button', { type: 'button', title: this.t('edit'), 'aria-label': this.t('edit'), onclick: () => this.openEvent(item.event, item.occurrence) }, [createIcon('edit')]),
-        h('button', { type: 'button', title: this.t('duplicate'), 'aria-label': this.t('duplicate'), onclick: () => this.duplicateEvent(item.event) }, [createIcon('duplicate')]),
-        h('button', { type: 'button', class: 'del', title: this.t('delete'), 'aria-label': this.t('delete'), onclick: () => this.confirmDeleteEvent(item.event, item.occurrence, Boolean(item.event.recurrence)) }, [createIcon('trash')])
-      ])
-    ])) : [h('div', { class: 'muted' }, this.t('noEvents'))]);
+      ])) : [h('div', { class: 'muted' }, this.t('noEvents'))]);
+      const visibleTasks = filterTasks(info.tasks, this.taskFilters);
+      replace(byId('taskList'), visibleTasks.length
+        ? visibleTasks.map((task) => this.renderTaskItem(task))
+        : [h('div', { class: 'muted' }, info.tasks.length ? this.t('taskFilterEmpty') : this.t('noTasks'))]);
+    }
     this.syncTaskFilters();
-    const visibleTasks = filterTasks(info.tasks, this.taskFilters);
-    replace(byId('taskList'), visibleTasks.length
-      ? visibleTasks.map((task) => this.renderTaskItem(task))
-      : [h('div', { class: 'muted' }, info.tasks.length ? this.t('taskFilterEmpty') : this.t('noTasks'))]);
     const note = byId('fullNote');
     if (note && document.activeElement !== note) note.value = this.getNote(this.selectedISO);
     fitTextarea(note);
