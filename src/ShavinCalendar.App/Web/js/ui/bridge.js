@@ -519,6 +519,52 @@ export const bridge = {
       .slice(0, 500);
     return request('purgeAttachments', { storedIds: list }, 30000);
   },
+  // User-selectable daily storage (P2).  The host owns the folder picker and
+  // every file write; the page only names a day (never a path) and receives the
+  // store's own verdict.  The browser fallback has no file system, so every one
+  // of these answers `unsupported` and the page keeps its text in memory.
+  async dailyStatus() {
+    return HOST ? request('dailyStatus', {}, 20000) : { ok: false, unsupported: true };
+  },
+  async dailyPickRoot() {
+    return HOST ? request('dailyPickRoot', {}, 600000) : { ok: false, unsupported: true };
+  },
+  // A typed path is only a candidate: the host validates it with the same rules
+  // as the picker and never creates a folder that was not explicitly chosen.
+  async dailySetRoot(path, { create = false } = {}) {
+    if (!HOST) return { ok: false, unsupported: true };
+    return request('dailySetRoot', { path: String(path ?? ''), create: Boolean(create) }, 30000);
+  },
+  async dailyResetRoot() {
+    return HOST ? request('dailyResetRoot', {}, 20000) : { ok: false, unsupported: true };
+  },
+  async dailyReadNote(date) {
+    return HOST ? request('dailyReadNote', { date: String(date ?? '') }, 20000) : { ok: false, unsupported: true };
+  },
+  async dailySaveNote(date, text) {
+    return HOST
+      ? request('dailySaveNote', { date: String(date ?? ''), text: String(text ?? '') }, 30000)
+      : { ok: false, unsupported: true };
+  },
+  async dailyAttachFile(date) {
+    return HOST ? request('dailyAttachFile', { date: String(date ?? '') }, 120000) : { ok: false, unsupported: true };
+  },
+  async dailyListDays() {
+    return HOST ? request('dailyListDays', {}, 30000) : { ok: false, unsupported: true, days: [] };
+  },
+  // The document's own notes (Jalali keys) are handed to the host once; it
+  // answers with the keys it verified in their folders, so only those leave the
+  // document.
+  async dailyMigrateNotes(notes) {
+    if (!HOST) return { ok: false, unsupported: true };
+    const payload = {};
+    let count = 0;
+    for (const [key, value] of Object.entries(notes || {})) {
+      if (++count > 20000) break;
+      payload[String(key)] = String(value ?? '');
+    }
+    return request('dailyMigrateNotes', { notes: payload }, 60000);
+  },
   async listBackups() {
     return HOST ? request('listBackups', {}, 30000) : { ok: false, unsupported: true, backups: [] };
   },

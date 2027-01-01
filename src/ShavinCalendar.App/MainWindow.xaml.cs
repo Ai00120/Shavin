@@ -130,6 +130,11 @@ public partial class MainWindow : Window
     // Durable reminder scheduler (P5-04 / REM-03). The UI writes the plan; the
     // host owns the Task Scheduler registration and the notification itself.
     private readonly ReminderPlanStore _reminderPlans = new();
+    // User-selectable daily storage (P2).  The one authoritative home of daily
+    // notes and day attachments: one folder per Gregorian ISO date under the
+    // root the user chose (or the default Documents folder), created only when
+    // something is actually saved.
+    private readonly DailyStorageService _daily = new();
     private ReminderTaskRegistration? _reminderTaskState;
     private bool _reminderTaskEnabled;
     private bool _reminderTaskReported;
@@ -1761,6 +1766,33 @@ public partial class MainWindow : Window
                 case "restoreEncryptedBackup":
                     await HandleRestoreEncryptedBackupAsync(message, requestId);
                     break;
+                case "dailyStatus":
+                    await HandleDailyStatusAsync(requestId);
+                    break;
+                case "dailyPickRoot":
+                    await HandleDailyPickRootAsync(requestId);
+                    break;
+                case "dailySetRoot":
+                    await HandleDailySetRootAsync(message, requestId);
+                    break;
+                case "dailyResetRoot":
+                    await HandleDailyResetRootAsync(requestId);
+                    break;
+                case "dailyReadNote":
+                    await HandleDailyReadNoteAsync(message, requestId);
+                    break;
+                case "dailySaveNote":
+                    await HandleDailySaveNoteAsync(message, requestId);
+                    break;
+                case "dailyAttachFile":
+                    await HandleDailyAttachFileAsync(message, requestId);
+                    break;
+                case "dailyListDays":
+                    await HandleDailyListDaysAsync(requestId);
+                    break;
+                case "dailyMigrateNotes":
+                    await HandleDailyMigrateNotesAsync(message, requestId);
+                    break;
                 case "openDataFolder":
                     Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.RootPath}\"") { UseShellExecute = true });
                     await RespondAsync(requestId, new { ok = true });
@@ -2367,6 +2399,338 @@ public partial class MainWindow : Window
             AppLog.Exception("OpenAttachment", error);
             await RespondAsync(requestId, new { ok = false, error = "open-failed" });
         }
+    }
+
+    // ---------- user-selectable daily storage (P2) ----------
+
+    /// <summary>
+    /// The store's own state: location, whether it was the user's choice, and
+    /// whether the volume and the folder are reachable.  Read-only: asking never
+    /// creates a folder.
+    /// </summary>
+    private async Task HandleDailyStatusAsync(string? requestId)
+    {
+        try
+        {
+            var status = await Task.Run(() => _daily.Status());
+            await RespondAsync(requestId, new
+            {
+                ok = true,
+                root = status.Root,
+                isCustom = status.IsCustom,
+                volume = status.Volume,
+                volumeAvailable = status.VolumeAvailable,
+                rootExists = status.RootExists,
+                writable = status.Writable,
+                problem = status.Problem,
+                state = status.State
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("DailyStatus", error);
+            await RespondAsync(requestId, new { ok = false, error = "daily-status-failed" });
+        }
+    }
+
+    /// <summary>
+    /// The native folder picker.  It opens on a normal folder dialog (which can
+    /// create a new folder and reach any ready drive, including F:), needs no
+    /// administrator rights, and the chosen path is validated before it is
+    /// accepted: a path inside the application folder, on a missing drive or in
+    /// a folder this process cannot write is refused with a code.
+    /// </summary>
+    private async Task HandleDailyPickRootAsync(string? requestId)
+    {
+        _dialogOpen = true;
+        try
+        {
+            using var dialog = new Forms.FolderBrowserDialog
+            {
+                Description = "پوشه ذخیره‌سازی یادداشت‌های روزانه را انتخاب کنید",
+                UseDescriptionForTitle = true,
+                ShowNewFolderButton = true,
+                SelectedPath = Directory.Exists(_daily.Root) ? _daily.Root : string.Empty
+            };
+            if (dialog.ShowDialog() != Forms.DialogResult.OK)
+            {
+                await RespondAsync(requestId, new { ok = false, cancelled = true });
+                return;
+            }
+            var validation = await _daily.SetRootAsync(dialog.SelectedPath, createIfMissing: true);
+            AppLog.Info($"Daily root selection. Ok={validation.Ok}; Code={validation.Code}");
+            await RespondAsync(requestId, new
+            {
+                ok = validation.Ok,
+                root = validation.Root,
+                exists = validation.Exists,
+                created = validation.Created,
+                error = validation.Ok ? null : validation.Code,
+                status = DailyStatusPayload()
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("DailyPickRoot", error);
+            await RespondAsync(requestId, new { ok = false, error = "daily-pick-failed" });
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+    }
+
+    /// <summary>
+    /// Accepts a root the user typed instead of picked.  The same validation
+    /// runs, and an existing folder is never created implicitly here: only the
+    /// picker creates the folder the user just chose.
+    /// </summary>
+    private async Task HandleDailySetRootAsync(BridgeMessage message, string? requestId)
+    {
+        try
+        {
+            var path = GetString(message.Root, "path");
+            var create = GetBool(message.Root, "create", false);
+            var validation = await _daily.SetRootAsync(path, createIfMissing: create);
+            AppLog.Info($"Daily root set. Ok={validation.Ok}; Code={validation.Code}");
+            await RespondAsync(requestId, new
+            {
+                ok = validation.Ok,
+                root = validation.Root,
+                exists = validation.Exists,
+                created = validation.Created,
+                error = validation.Ok ? null : validation.Code,
+                status = DailyStatusPayload()
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("DailySetRoot", error);
+            await RespondAsync(requestId, new { ok = false, error = "daily-set-root-failed" });
+        }
+    }
+
+    private async Task HandleDailyResetRootAsync(string? requestId)
+    {
+        try
+        {
+            var settings = await _daily.ResetRootAsync();
+            await RespondAsync(requestId, new
+            {
+                ok = true,
+                root = settings.Root,
+                isCustom = settings.IsCustom,
+                status = DailyStatusPayload()
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("DailyResetRoot", error);
+            await RespondAsync(requestId, new { ok = false, error = "daily-reset-root-failed" });
+        }
+    }
+
+    private async Task HandleDailyReadNoteAsync(BridgeMessage message, string? requestId)
+    {
+        try
+        {
+            var iso = GetString(message.Root, "date");
+            var record = await _daily.ReadNoteAsync(iso ?? string.Empty);
+            if (record is null)
+            {
+                await RespondAsync(requestId, new { ok = false, error = "invalid-date" });
+                return;
+            }
+            await RespondAsync(requestId, new
+            {
+                ok = true,
+                date = record.Iso,
+                text = record.Text,
+                sha256 = record.Sha256,
+                bytes = record.Bytes
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("DailyReadNote", error);
+            await RespondAsync(requestId, new { ok = false, error = "daily-read-failed" });
+        }
+    }
+
+    /// <summary>
+    /// One note write.  The answer is the store's own verdict: a failed write,
+    /// a failed read-back or an unavailable drive is reported as a code, never as
+    /// success, and the note text never reaches the log.
+    /// </summary>
+    private async Task HandleDailySaveNoteAsync(BridgeMessage message, string? requestId)
+    {
+        try
+        {
+            var iso = GetString(message.Root, "date");
+            var text = GetString(message.Root, "text") ?? string.Empty;
+            var result = await _daily.SaveNoteAsync(iso ?? string.Empty, text);
+            if (result.Ok)
+            {
+                AppLog.Info($"Daily note saved. CreatedFolder={result.CreatedFolder}; Bytes={result.Bytes}");
+            }
+            else
+            {
+                AppLog.Warning($"Daily note refused. Reason={result.Error ?? "write-failed"}");
+            }
+            await RespondAsync(requestId, new
+            {
+                ok = result.Ok,
+                date = result.Iso,
+                sha256 = result.Sha256,
+                bytes = result.Bytes,
+                createdFolder = result.CreatedFolder,
+                deleted = result.Deleted,
+                error = result.Error
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("DailySaveNote", error);
+            await RespondAsync(requestId, new { ok = false, error = "write-failed" });
+        }
+    }
+
+    /// <summary>
+    /// Stores one attachment inside the day folder the caller names.  The source
+    /// file is opened read-only and never moved; an existing file with the same
+    /// name is never overwritten (the copy gets the next free name).
+    /// </summary>
+    private async Task HandleDailyAttachFileAsync(BridgeMessage message, string? requestId)
+    {
+        _dialogOpen = true;
+        try
+        {
+            var iso = GetString(message.Root, "date");
+            if (DailyStoragePolicy.FolderNameForDate(iso) is null)
+            {
+                await RespondAsync(requestId, new { ok = false, error = "invalid-date" });
+                return;
+            }
+            using var dialog = new Forms.OpenFileDialog
+            {
+                Title = "افزودن پیوست به پوشه روز",
+                CheckFileExists = true,
+                Multiselect = false,
+                Filter = "همه فایل‌ها (*.*)|*.*"
+            };
+            if (dialog.ShowDialog() != Forms.DialogResult.OK)
+            {
+                await RespondAsync(requestId, new { ok = false, cancelled = true });
+                return;
+            }
+            var result = await _daily.ImportAttachmentAsync(iso!, dialog.FileName);
+            if (result.Ok)
+            {
+                AppLog.Info($"Daily attachment stored. Bytes={result.Bytes}; Date={iso}");
+            }
+            else
+            {
+                AppLog.Warning($"Daily attachment refused. Reason={result.Error ?? "write-failed"}");
+            }
+            await RespondAsync(requestId, new
+            {
+                ok = result.Ok,
+                date = result.Iso,
+                fileName = result.FileName,
+                bytes = result.Bytes,
+                sha256 = result.Sha256,
+                error = result.Error
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("DailyAttachFile", error);
+            await RespondAsync(requestId, new { ok = false, error = "write-failed" });
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+    }
+
+    private async Task HandleDailyListDaysAsync(string? requestId)
+    {
+        try
+        {
+            var days = await Task.Run(() => _daily.ListDays());
+            await RespondAsync(requestId, new
+            {
+                ok = true,
+                days = days.Select(day => new
+                {
+                    date = day.Iso,
+                    hasNote = day.HasNote,
+                    noteBytes = day.NoteBytes,
+                    attachments = day.Attachments
+                }).ToArray()
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("DailyListDays", error);
+            await RespondAsync(requestId, new { ok = false, error = "daily-list-failed" });
+        }
+    }
+
+    /// <summary>
+    /// The one controlled migration of the notes the document already holds.
+    /// The host answers with the keys it verified in their folders; only those
+    /// may leave the document, and anything failed stays where it is.
+    /// </summary>
+    private async Task HandleDailyMigrateNotesAsync(BridgeMessage message, string? requestId)
+    {
+        try
+        {
+            var notes = new Dictionary<string, string>(StringComparer.Ordinal);
+            var count = 0;
+            if (message.Root.TryGetProperty("notes", out var payload) && payload.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var property in payload.EnumerateObject())
+                {
+                    if (++count > 20000) break;
+                    if (property.Value.ValueKind != JsonValueKind.String) continue;
+                    notes[property.Name] = property.Value.GetString() ?? string.Empty;
+                }
+            }
+            var result = await _daily.MigrateLegacyNotesAsync(notes);
+            AppLog.Info(
+                $"Daily note migration. Migrated={result.Migrated.Count}; AlreadyPresent={result.AlreadyPresent.Count}; " +
+                $"Conflicts={result.PreservedAsConflict.Count}; Failed={result.Failed.Count}");
+            await RespondAsync(requestId, new
+            {
+                ok = true,
+                migrated = result.Migrated,
+                alreadyPresent = result.AlreadyPresent,
+                conflicts = result.PreservedAsConflict,
+                failed = result.Failed.Select(issue => new { key = issue.Key, reason = issue.Reason }).ToArray()
+            });
+        }
+        catch (Exception error)
+        {
+            AppLog.Exception("DailyMigrateNotes", error);
+            await RespondAsync(requestId, new { ok = false, error = "daily-migrate-failed" });
+        }
+    }
+
+    private object DailyStatusPayload()
+    {
+        var status = _daily.Status();
+        return new
+        {
+            root = status.Root,
+            isCustom = status.IsCustom,
+            volume = status.Volume,
+            volumeAvailable = status.VolumeAvailable,
+            rootExists = status.RootExists,
+            writable = status.Writable,
+            problem = status.Problem,
+            state = status.State
+        };
     }
 
     private async Task HandleSaveFileAsync(BridgeMessage message, string? requestId)

@@ -156,6 +156,40 @@ public static class ShardLayout
         return true;
     }
 
+    /// <summary>
+    /// The full Jalali date of an ISO wall date (<c>yyyy-MM-dd</c>), used by the
+    /// daily storage (P2) to migrate a document note key
+    /// (<c>1405/10/11</c>) to its one deterministic day folder.  The same
+    /// deterministic algorithm the page uses decides both directions, so the
+    /// folder a note migrates to is the day the UI already shows for it.
+    /// </summary>
+    public static bool TryJalaliDateOfIso(string? iso, out int jy, out int jm, out int jd)
+    {
+        jy = jm = jd = 0;
+        if (string.IsNullOrWhiteSpace(iso)) return false;
+        if (!DateOnly.TryParseExact(iso, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date)) return false;
+        var jdn = GregorianToJdn(date.Year, date.Month, date.Day);
+        var (year, month, day) = JdnToJalali(jdn);
+        if (year < YearMin || year > YearMax) return false;
+        jy = (int)year;
+        jm = (int)month;
+        jd = (int)day;
+        return true;
+    }
+
+    /// <summary>The Gregorian date of a Jalali date, mirroring <c>jalaliToISO</c> in js/core/jalali.js.</summary>
+    public static (int Gy, int Gm, int Gd) JalaliToGregorian(int jy, int jm, int jd)
+    {
+        if (jm < 1 || jm > 12) throw new ArgumentOutOfRangeException(nameof(jm), "Invalid Jalali month.");
+        var r = JalCal(jy, withoutLeap: true);
+        var length = jm <= 6 ? 31 : jm <= 11 ? 30 : (JalCal(jy).Leap == 0 ? 30 : 29);
+        if (jd < 1 || jd > length) throw new ArgumentOutOfRangeException(nameof(jd), "Invalid Jalali day for month.");
+        var jdn = GregorianToJdn(r.Gy, 3, r.March) + (jm - 1) * 31 - Div(jm, 7) * (jm - 7) + jd - 1;
+        var (gy, gm, gd) = JdnToGregorian(jdn);
+        return ((int)gy, (int)gm, (int)gd);
+    }
+
     // --- jalaali-js port (MIT, Behrang Noruzi Niya / Kheyrollah) -------------
 
     private static readonly int[] Breaks =

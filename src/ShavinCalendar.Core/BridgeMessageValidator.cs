@@ -54,7 +54,13 @@ public static class BridgeMessageValidator
         // Dock idle dimming (SHV-11): three clamped numbers and one boolean
         // boundary flag.  No text, no path and no content reaches the host.
         "dockIdle", "dockPointer",
-        "reminderPlan", "reminderSchedulerState"
+        "reminderPlan", "reminderSchedulerState",
+        // User-selectable daily storage (P2): one native folder picker, the root
+        // selection, and the per-day note/attachment writes.  A note carries the
+        // day's own text and an attachment carries only a day — never a path: the
+        // host owns every file name and every containment check.
+        "dailyStatus", "dailyPickRoot", "dailySetRoot", "dailyResetRoot",
+        "dailyReadNote", "dailySaveNote", "dailyAttachFile", "dailyListDays", "dailyMigrateNotes"
     };
 
     public static BridgeMessage Validate(string json)

@@ -11,6 +11,9 @@ import { SESSION_EXCEPTIONS_MAX, isValidSessionDate } from '../core/trading-sess
 import { HOLIDAY_CATEGORIES } from '../core/holidays.js';
 import { HOTKEY_DEFAULT_GESTURE, HOTKEY_MAX_LENGTH, normalizeHotkeyGesture } from '../core/hotkey.js';
 import { formatBytes, storageUsageRows } from '../core/storage-health.js';
+import {
+  DAILY_DEFAULT_FOLDER, DAILY_EMPTY_FOLDER_POLICY, DAILY_NOTE_FILE, dailyRootErrorKey, isPlausibleRoot
+} from '../core/daily-storage.js';
 import { RELEASES_URL, VERIFY_COMMAND_HINT, formatBuildDate } from '../core/updates.js';
 import { buildSettingsIndex, searchSettings } from '../core/settings-search.js';
 import {
@@ -31,8 +34,9 @@ import {
 // The dialog's information architecture.  Each row is created once and placed
 // in exactly one section, so a setting cannot be left without a destination and
 // the search index, the navigation and the painted panels all read one table.
-// `rowIds` covers every rendered row (51); sections without rows hold a list
-// (profiles, companion clocks, sessions) or the about block.
+// `rowIds` covers every rendered row (52, including the daily storage root P2
+// added); sections without rows hold a list (profiles, companion clocks,
+// sessions) or the about block.
 export const SETTINGS_SECTIONS = Object.freeze([
   {
     id: 'general', titleKey: 'settingsSectionGeneral', icon: 'settings',
@@ -73,7 +77,7 @@ export const SETTINGS_SECTIONS = Object.freeze([
   },
   {
     id: 'storage', titleKey: 'settingsSectionStorage', icon: 'database',
-    rowIds: ['storage.capacity', 'storage.usage', 'storage.trash', 'storage.trashRetention']
+    rowIds: ['storage.dailyRoot', 'storage.capacity', 'storage.usage', 'storage.trash', 'storage.trashRetention']
   },
   {
     id: 'backup', titleKey: 'backup', icon: 'restore',
@@ -129,6 +133,10 @@ export const SETTINGS_ROWS = Object.freeze({
   'automation.startup': { section: 'automation', titleKey: 'startup', hintKey: 'startupHint' },
   'automation.hotkeyEnabled': { section: 'automation', titleKey: 'quickCaptureHotkeyEnabled', hintKey: 'quickCaptureEnabledHint' },
   'automation.hotkey': { section: 'automation', titleKey: 'quickCaptureHotkey' },
+  'storage.dailyRoot': {
+    section: 'storage', titleKey: 'dailyStorageRoot', hintKey: 'dailyStorageRootHint',
+    keywordKeys: ['dailyStorageChoose', 'dailyStorageChange', 'dailyStorageReset']
+  },
   'storage.capacity': { section: 'storage', titleKey: 'storageCapacity' },
   'storage.usage': { section: 'storage', titleKey: 'storageUsageTitle' },
   'storage.trash': { section: 'storage', titleKey: 'trash' },
@@ -1396,6 +1404,84 @@ export function openSettings(state, sectionId = '') {
     hotkeyStateLine
   ])));
 
+  // Daily note storage (P2).  The native folder picker chooses the root; the
+  // selected path is shown, changing it later is one button, and a typed path
+  // goes through the host's own validation.  Nothing here creates a folder: the
+  // host creates the root the user just chose, and a day folder only appears
+  // when a note or an attachment is really saved.
+  const dailyStoreLine = h('div', { class: 'hint daily-root-path', id: 'dailyRootPath', role: 'status', 'aria-live': 'polite' }, '—');
+  // The layout line states the one deterministic structure and the documented
+  // retention rule, so the documented policy is visible where the root is set.
+  const dailyStoreRule = h('div', {
+    class: 'hint daily-root-rule',
+    id: 'dailyRootRule'
+  }, state.locale === 'fa'
+    ? `ساختار پوشه‌ها: <root>\\<yyyy-MM-dd>\\${DAILY_NOTE_FILE} · سیاست پوشه خالی: ${DAILY_EMPTY_FOLDER_POLICY}`
+    : `Folder layout: <root>\\<yyyy-MM-dd>\\${DAILY_NOTE_FILE} · empty-folder policy: ${DAILY_EMPTY_FOLDER_POLICY}`);
+  const dailyRootPathInput = h('input', {
+    type: 'text',
+    class: 'daily-root-input',
+    id: 'dailyRootInput',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    placeholder: `F:\\${DAILY_DEFAULT_FOLDER}`,
+    'aria-label': t('dailyStorageRoot')
+  });
+  const applyDailyRoot = async (path) => {
+    if (!isPlausibleRoot(path)) {
+      showToast(`${t('dailyRootRejected')}: ${t(dailyRootErrorKey('not-absolute'))}`, 'error');
+      return null;
+    }
+    const result = await state.setDailyRoot ? state.setDailyRoot(path) : await bridge.dailySetRoot(path, { create: false });
+    if (result?.status && state.daily?.applyStatus) state.daily.applyStatus(result.status);
+    refreshDailyPath(result);
+    if (result?.ok) showToast(t('dailyRootSaved'), 'success');
+    else if (!result?.unsupported) showToast(`${t('dailyRootRejected')}: ${t(dailyRootErrorKey(result?.error))}`, 'error');
+    return result;
+  };
+  const refreshDailyPath = (result = null) => {
+    const live = state.daily?.state;
+    const path = result?.root || live?.root || '';
+    const custom = result?.status ? result.status.isCustom === true : live?.isCustom === true;
+    const problem = result?.status ? result.status.problem : live?.problem;
+    dailyRootPathInput.value = path;
+    const state_ = problem ? t(dailyRootErrorKey(problem)) : (custom ? t('dailyStorageCustom') : t('dailyStorageDefault'));
+    dailyStoreLine.textContent = path ? `${path} · ${state_}` : '—';
+    dailyStoreLine.dataset.dailyState = problem ? 'error' : 'ok';
+  };
+  refreshDailyPath();
+  if (bridge.isHost && state.refreshDailyStore) {
+    void state.refreshDailyStore().then(() => refreshDailyPath());
+  }
+  const dailyRootActions = h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
+    button(t('dailyStorageChoose'), 'subtle-btn', async () => {
+      if (!bridge.isHost) { showToast(t('dailySaveErrorUnsupported'), 'error'); return; }
+      const result = await bridge.dailyPickRoot();
+      if (result?.cancelled) return;
+      if (result?.status && state.daily?.applyStatus) state.daily.applyStatus(result.status);
+      refreshDailyPath(result);
+      if (result?.ok) showToast(t('dailyRootSaved'), 'success');
+      else showToast(`${t('dailyRootRejected')}: ${t(dailyRootErrorKey(result?.error))}`, 'error');
+    }, { dataset: { dailyPickRoot: '' } }),
+    button(t('dailyStorageChange'), 'subtle-btn', async () => {
+      await applyDailyRoot(dailyRootPathInput.value.trim());
+    }, { dataset: { dailySetRoot: '' } }),
+    button(t('dailyStorageReset'), 'subtle-btn', async () => {
+      if (!bridge.isHost) { showToast(t('dailySaveErrorUnsupported'), 'error'); return; }
+      const result = await bridge.dailyResetRoot();
+      if (result?.status && state.daily?.applyStatus) state.daily.applyStatus(result.status);
+      refreshDailyPath(result);
+      if (result?.ok) showToast(t('dailyRootReset'), 'success');
+    }, { dataset: { dailyResetRoot: '' } })
+  ]);
+  const dailyRootBox = h('div', { class: 'daily-root-settings', id: 'dailyRootSettings' }, [
+    dailyStoreLine,
+    dailyRootPathInput,
+    dailyRootActions,
+    dailyStoreRule
+  ]);
+  row('storage.dailyRoot', formRow(t('dailyStorageRoot'), dailyRootBox, { full: true, hint: t('dailyStorageRootHint') }));
+
   row('storage.capacity', formRow(t('storageCapacity'), storageBox, { full: true }));
   row('storage.usage', formRow(t('storageUsageTitle'), usageBox, { full: true }));
   row('storage.trash', formRow(t('trash'), trashControls, { full: true }));
@@ -1499,7 +1585,7 @@ export function openSettings(state, sectionId = '') {
         'automation.startup', 'automation.hotkeyEnabled', 'automation.hotkey')
     ],
     storage: [
-      grid('storage.capacity', 'storage.usage', 'storage.trash', 'storage.trashRetention')
+      grid('storage.dailyRoot', 'storage.capacity', 'storage.usage', 'storage.trash', 'storage.trashRetention')
     ],
     backup: [
       grid('backup.health', 'backup.dataPath', 'backup.restore'),

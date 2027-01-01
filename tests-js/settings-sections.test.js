@@ -12,9 +12,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const settingsSource = readFileSync(path.join(ROOT, 'src/ShavinCalendar.App/Web/js/ui/settings.js'), 'utf8');
 
 // The dialog renders one row per setting, and every row has exactly one
-// section.  The count is the pre-redesign row total (51): the settings dialog
-// was reorganised, not reduced.
-const EXPECTED_ROWS = 51;
+// section.  The count is the pre-redesign row total (51) plus the daily storage
+// root row P2 added to the storage section (52): the settings dialog was
+// reorganised, not reduced.
+const EXPECTED_ROWS = 52;
 const EXPECTED_SECTIONS = 13;
 
 const sectionOfRow = new Map();

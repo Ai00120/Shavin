@@ -183,10 +183,14 @@ test('the full surface keeps its five tabs and leads with the daily note', () =>
 });
 
 test('existing notes keep one store across popup and full surfaces', () => {
-  // No new storage system (P2 owns that): both editors read and write the
-  // same per-day notes document through getNote/setNote.
-  assert.match(APP, /getNote\(iso\) \{\s*return this\.data\.notes\[this\.noteKey\(iso\)\] \|\| '';/);
+  // P2 owns the storage system: both editors read and write the same daily
+  // storage service, keyed by the Gregorian ISO day, and a legacy document note
+  // (Jalali key) is only the starting seed until the one controlled migration
+  // moves it into its day folder.
+  assert.match(APP, /getNote\(iso\) \{\s*if \(this\.daily && dayFolderName\(iso\)\) \{[\s\S]*?return this\.data\.notes\[this\.noteKey\(iso\)\] \|\| '';/);
   assert.match(APP, /setNote\(iso, text\) \{/);
+  assert.match(APP, /this\.daily\.draft\(iso, value\);/, 'a keystroke lives in memory until it is saved');
+  assert.match(APP, /createDailyStore\(\{/, 'one store instance for every surface');
   assert.match(APP, /renderPopupSummaryOnly\(\) \{[\s\S]*?this\.getNote\(iso\)/, 'the popup editor shows the stored note');
   assert.match(APP, /const note = byId\('fullNote'\);[\s\S]*?this\.getNote\(this\.selectedISO\)/,
     'the full editor shows the same stored note for the selected day');
