@@ -68,12 +68,14 @@ html{--font:'Estedad','Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--
   --today-a:rgba(59,130,246,.26);
   --today-b:rgba(59,130,246,.12);
   /* Out-of-month day text.  Separate from --faint because the cell keeps a
-     surface background: these values hold 3:1 against it, so an outside day is
-     de-emphasised without becoming invisible.  The weekend/holiday hues keep
+     surface background: an outside day is de-emphasised by hue only, so these
+     values still hold WCAG AA (4.5:1) for normal text against every effective
+     surface the cell can paint on (bg, glass, glass-strong, card, field and
+     surface; the dark family keeps a 5:1 floor).  The weekend/holiday hues keep
      their own de-emphasised values so the meaning survives. */
-  --outside:#8494b3;
-  --outside-faint:#7f8fb0;
-  --outside-red:#b97e8c;
+  --outside:#8595b3;
+  --outside-faint:#8493b3;
+  --outside-red:#bd8592;
   --outside-gold:#ab9870;
   --field:rgba(7,12,26,.52);
   --card:rgba(28,44,76,.66);
@@ -223,8 +225,8 @@ html{--font:'Estedad','Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--
   --on-accent:#ffffff;
   --today-a:rgba(37,99,235,.16);
   --today-b:rgba(37,99,235,.07);
-  --outside:#75819f;
-  --outside-faint:#737e9d;
+  --outside:#5f6b89;
+  --outside-faint:#626c8b;
   --outside-red:#a04b52;
   --outside-gold:#83641f;
   --field:rgba(255,255,255,.84);
@@ -333,9 +335,9 @@ html{--font:'Estedad','Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--
   --on-accent:#0a1119;
   --today-a:rgba(157,184,217,.28);
   --today-b:rgba(125,156,196,.14);
-  --outside:#7f8b99;
-  --outside-faint:#7b8794;
-  --outside-red:#b07a86;
+  --outside:#808c99;
+  --outside-faint:#7e8a96;
+  --outside-red:#b07b87;
   --outside-gold:#b0a07a;
   --field:rgba(6,8,10,.5);
   --card:rgba(28,33,42,.72);
@@ -443,8 +445,8 @@ html{--font:'Estedad','Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--
   --on-accent:#06101f;
   --today-a:rgba(110,168,255,.26);
   --today-b:rgba(110,168,255,.13);
-  --outside:#7483a0;
-  --outside-faint:#71809d;
+  --outside:#7e8ca7;
+  --outside-faint:#7d8ba5;
   --outside-red:#b47f94;
   --outside-gold:#b0a27c;
   --field:rgba(4,9,20,.5);
@@ -553,9 +555,9 @@ html{--font:'Estedad','Vazirmatn','Segoe UI',Tahoma,sans-serif;--font-scale:1;--
   --on-accent:#ffffff;
   --today-a:rgba(63,97,125,.2);
   --today-b:rgba(63,97,125,.09);
-  --outside:#79858e;
-  --outside-faint:#7b8790;
-  --outside-red:#9c5f64;
+  --outside:#636d75;
+  --outside-faint:#646e76;
+  --outside-red:#985c61;
   --outside-gold:#7a6634;
   --field:rgba(255,255,255,.82);
   --card:rgba(255,255,255,.7);
@@ -932,8 +934,10 @@ body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19p
    so it is readable instead of a 7px caption. */
 .day .greg{font-size:var(--fs-10);font-weight:500;color:var(--muted);line-height:1.05;letter-spacing:.01em}
 /* An out-of-month day is de-emphasised by its text colour, not by fading the
-   whole cell: an opacity on the cell took the number under 3:1 in the light
-   theme.  Weekend and holiday keep their hue through de-emphasised tokens. */
+   whole cell: an opacity on the cell also faded the number, which no colour
+   token can repair.  The --outside* tokens hold AA (4.5:1) on every effective
+   cell surface, and weekend and holiday keep their hue through de-emphasised
+   tokens. */
 .day.outside{background:var(--surface);color:var(--outside)}
 .day.outside:hover{background:var(--surface-hover)}
 .day.outside .num{color:var(--outside)}
@@ -1570,6 +1574,41 @@ body[data-capture-open="true"] .reminder-tray{visibility:hidden}
 .settings-grid>.form-row:has(.check-row)>.hint{padding-inline:2px}
 .settings-preview-banner{margin:8px 0 0;padding:7px 9px;border:1px solid var(--orange-line);border-radius:10px;background:var(--orange-soft);color:var(--orange);font-size:var(--fs-11)}
 .settings-preview-actions{align-items:center}
+/* The settings dialog is a shell: a section list, one panel at a time and a
+   fixed action row.  Only the panel scrolls, so the navigation, the search and
+   Apply/Close never leave the view. */
+.modal-card:has(> .settings-dialog){display:flex;flex-direction:column;width:min(880px,94vw);max-height:94vh;overflow:hidden;padding:16px 18px}
+.settings-dialog{display:flex;flex-direction:column;gap:6px;min-height:0;flex:1 1 auto}
+.settings-dialog h3{margin:0;padding-inline-end:44px}
+/* The shell owns its own spacing, so the generic action-row margin is tighter
+   here: the panel needs every pixel it can get at a 664px view. */
+.settings-dialog>.modal-actions{margin-top:10px}
+.settings-panel .settings-grid{gap:calc(10px * var(--density));margin-top:8px}
+.settings-panel>h4{margin:0 0 6px}
+.settings-shell{display:grid;grid-template-columns:minmax(148px,186px) minmax(0,1fr);gap:14px;min-height:0;flex:1 1 auto}
+.settings-nav-column{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0}
+.settings-search-row{position:relative;display:flex;align-items:center;gap:6px}
+.settings-search{inline-size:100%;min-height:var(--control-h-sm);padding-inline:30px 8px;border:1px solid var(--line);border-radius:var(--control-radius);background:var(--field);color:var(--text);font-size:var(--fs-13)}
+.settings-search::-webkit-search-cancel-button{display:none}
+.settings-search-icon{position:absolute;inset-inline-start:8px;color:var(--muted);pointer-events:none}
+.settings-search-clear{position:absolute;inset-inline-end:2px;inline-size:26px;block-size:26px}
+.settings-search-status{margin:0;min-height:16px;font-size:var(--fs-11);color:var(--muted)}
+.settings-nav{display:flex;flex-direction:column;gap:2px;overflow-y:auto;min-height:0;padding-inline-end:6px;border-inline-end:1px solid var(--line)}
+.settings-tab{display:flex;align-items:center;gap:8px;inline-size:100%;min-height:var(--control-h-sm);padding:6px 8px;border:1px solid transparent;border-radius:var(--control-radius);background:transparent;color:var(--muted);font-size:var(--fs-12);font-weight:var(--label-weight);text-align:start;transition:background var(--motion-fast),color var(--motion-fast),border-color var(--motion-fast)}
+.settings-tab:hover{background:var(--surface-hover);color:var(--text)}
+.settings-tab.on{background:var(--selection-fill);color:var(--selection-text);border-color:var(--selection-border);font-weight:var(--heading-weight)}
+.settings-tab .icon{flex:0 0 auto}
+.settings-tab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.settings-nav-select{display:none;inline-size:100%;min-height:var(--control-h);padding-inline:8px;border:1px solid var(--line);border-radius:var(--control-radius);background:var(--field);color:var(--text);font-size:var(--fs-13)}
+.settings-panels{overflow-y:auto;min-height:0;padding-inline:2px 8px;scrollbar-gutter:stable}
+.settings-panel{margin:0;border-top:0;padding-top:0}
+.settings-panel h4:first-child{margin-top:0}
+.settings-stack{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.settings-results{display:flex;flex-direction:column;gap:4px;margin-top:0}
+.settings-result{display:flex;flex-direction:column;gap:1px;inline-size:100%;padding:7px 9px;border:1px solid var(--line);border-radius:var(--control-radius);background:var(--surface);color:var(--text);text-align:start}
+.settings-result:hover{background:var(--surface-hover);border-color:var(--line-strong)}
+.settings-result-section{font-size:var(--fs-11);color:var(--muted)}
+.settings-result-title{font-size:var(--fs-13);font-weight:var(--label-weight)}
 .companion-clocks,.session-list{display:flex;flex-direction:column;gap:calc(4px * var(--density));padding-top:calc(4px * var(--density))}
 /* The day panel is narrow, so companion zones sit two per row instead of one
    card per row and leave room for the events, tasks and note above them. */
@@ -1775,6 +1814,13 @@ body.reduced-motion .toast-action:active{transform:none}
   .year-view{grid-template-columns:repeat(2,minmax(0,1fr))}
   .form-grid{grid-template-columns:1fr}
   .settings-grid{grid-template-columns:1fr}
+  /* The popup and the narrow full window turn the section list into one
+     select: a column of 13 tabs would eat the panel's whole height. */
+  .settings-shell{grid-template-columns:minmax(0,1fr)}
+  .settings-nav{display:none}
+  .settings-nav-select{display:block}
+  .settings-panels{padding-inline:0}
+  .modal-card:has(> .settings-dialog){max-height:94vh}
   .theme-picker{grid-template-columns:repeat(2,minmax(0,1fr))}
   .session-editor-grid{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
   /* A narrow full window keeps the view strip on one scrollable row instead of

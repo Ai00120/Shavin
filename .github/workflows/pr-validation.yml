@@ -56,6 +56,13 @@ jobs:
       - name: .NET Core tests
         run: dotnet test src/ShavinCalendar.Core.Tests/ShavinCalendar.Core.Tests.csproj -c Release --no-restore --results-directory artifacts/dotnet-tests --logger "trx;LogFileName=dotnet-tests.trx"
 
+      # `artifacts/` is gitignored, so a fresh checkout does not contain it. The
+      # signing tests stage published bytes there, so the folder is created here
+      # explicitly instead of relying on `dotnet test` having run first.
+      - name: Prepare artifacts folder
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+
       - name: JavaScript unit tests
         run: node --test tests-js/*.test.js
 

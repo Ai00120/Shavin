@@ -5,6 +5,7 @@
 // partial and never becomes an official claim; and the app starts offline
 // without inventing a date or touching the user document.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,7 +38,8 @@ async function openSettings(page) {
   await page.evaluate(() => window.ShavinBridge.mode('full'));
   await page.waitForFunction(() => document.body.dataset.mode === 'full');
   await page.locator('#fullSettings').click();
-  await page.waitForSelector('#modalRoot .modal-card');
+  await page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(page, 'holidays');
   await page.waitForTimeout(150);
   return page.evaluate(() => {
     const region = document.getElementById('holidayRegionSelect');

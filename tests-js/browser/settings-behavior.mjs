@@ -12,6 +12,7 @@
 // It also proves the value survives a reload/restart and that an unusable
 // stored time zone falls back to the safe default instead of blocking startup.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -92,7 +93,7 @@ async function openPage(document, { timezoneId = 'UTC' } = {}) {
 
 async function openSettings(page) {
   await page.evaluate(() => document.getElementById('popupSettings').click());
-  await page.waitForSelector('#appearanceSection');
+  await page.waitForSelector('#settingsPanels');
   await page.waitForTimeout(150);
 }
 
@@ -109,6 +110,7 @@ const actions = (messages, action) => messages.filter((message) => message.actio
 {
   const { context, page, errors } = await openPage(createDefaultData());
   await openSettings(page);
+  await selectSettingsSection(page, 'calendar');
   await page.selectOption('#timeZoneSelect', 'Asia/Tokyo');
   await page.waitForTimeout(550);
   // Run one clock tick immediately so every surface's clock is painted, not
@@ -181,6 +183,7 @@ const actions = (messages, action) => messages.filter((message) => message.actio
   const savesBefore = await page.evaluate(() => window.__hostMessages.filter((message) => message.action === 'save').length);
   await page.locator('[data-settings-preview]').click();
   await page.waitForTimeout(200);
+  await selectSettingsSection(page, 'calendar');
   await page.selectOption('#timeZoneSelect', 'Asia/Tokyo');
   await page.waitForTimeout(300);
   const preview = await page.evaluate(() => {
@@ -215,6 +218,7 @@ const actions = (messages, action) => messages.filter((message) => message.actio
 
   await page.locator('[data-settings-preview]').click();
   await page.waitForTimeout(200);
+  await selectSettingsSection(page, 'calendar');
   await page.selectOption('#timeZoneSelect', 'Asia/Tokyo');
   await page.waitForTimeout(200);
   await page.locator('[data-settings-apply]').click();
@@ -238,6 +242,8 @@ const actions = (messages, action) => messages.filter((message) => message.actio
   const { context, page, errors } = await openPage(createDefaultData());
   await openSettings(page);
 
+  await selectSettingsSection(page, 'calendar');
+  await selectSettingsSection(page, 'calendar');
   const secondary = (name) => page.locator('#secondaryCalendarControl button', { hasText: name });
   // Default secondary is Gregorian. Add Hijri, then remove Gregorian. The old
   // snapshot-based handler would rebuild from ['gregorian'] and drop Hijri.
@@ -260,6 +266,8 @@ const actions = (messages, action) => messages.filter((message) => message.actio
 
   // Holiday categories: turn religious off, then observance off. The old
   // snapshot would re-enable religious from the opening value.
+  await selectSettingsSection(page, 'holidays');
+  await selectSettingsSection(page, 'holidays');
   await page.locator('#holidayCategoryToggles input[data-holiday-category="religious"]').uncheck();
   await page.waitForTimeout(150);
   await page.locator('#holidayCategoryToggles input[data-holiday-category="observance"]').uncheck();
@@ -279,6 +287,7 @@ const actions = (messages, action) => messages.filter((message) => message.actio
 
   // A primary-calendar change rebuilds the secondary list and removes the new
   // primary from the stored secondary list.
+  await selectSettingsSection(page, 'calendar');
   await secondary('Gregorian').click();
   await page.waitForTimeout(150);
   await page.selectOption('.modal-card .form-row:has-text("Primary calendar") select', 'gregorian');
@@ -322,6 +331,7 @@ const actions = (messages, action) => messages.filter((message) => message.actio
     app.runReminderCheck = async () => 0;
   });
   await openSettings(page);
+  await selectSettingsSection(page, 'reminders');
   await page.locator('#notificationsEnabledSetting').uncheck();
   await page.waitForTimeout(250);
 
@@ -384,6 +394,7 @@ const actions = (messages, action) => messages.filter((message) => message.actio
     fail(`restart switches were ${JSON.stringify(restarted)}`);
   }
   await openSettings(restart.page);
+  await selectSettingsSection(restart.page, 'reminders');
   await restart.page.locator('#notificationsEnabledSetting').check();
   await restart.page.waitForTimeout(250);
   const beforeOn = await restart.page.evaluate(() => window.__hostMessages.filter((message) => message.action === 'notify').length);
@@ -415,7 +426,9 @@ const actions = (messages, action) => messages.filter((message) => message.actio
   const { context, page, errors } = await openPage(createDefaultData());
   await openSettings(page);
   const hints = await page.evaluate(() => {
-    const rows = [...document.querySelectorAll('#appearanceSection .form-row')];
+    // The size rows live in the dock section of the split dialog; the text is
+    // readable whether or not that panel is the painted one.
+    const rows = [...document.querySelectorAll('#settingsPanels .form-row')];
     const rowText = (label) => rows.find((row) => row.querySelector('label')?.textContent === label)?.textContent || '';
     return { dock: rowText('Dock size'), popup: rowText('Popup size') };
   });

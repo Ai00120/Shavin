@@ -7,6 +7,7 @@
 // before the request, a wrong passphrase never touches the document, and a
 // restore reaches `replaceData` only after the confirmation dialog.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -127,6 +128,8 @@ async function openPage() {
 
 async function openSettings(page) {
   await page.evaluate(() => document.getElementById('popupSettings').click());
+  await page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(page, 'backup');
   await page.waitForSelector('#encryptedBackupHint');
   await page.waitForTimeout(150);
 }
@@ -234,6 +237,7 @@ try {
   assert.equal(create[0].passphrase, PASSPHRASE);
   assert.equal(create[0].acknowledgeUnrecoverable, true);
   assert.equal(await toastText(page), FA.encryptedBackupCreatedSize.replace('{size}', '3 KB'));
+  await selectSettingsSection(page, 'backup');
   await page.waitForSelector('#encryptedBackupHint');
 
   // The passphrase only ever travels in that one request: no save payload and

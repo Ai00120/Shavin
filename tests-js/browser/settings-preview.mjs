@@ -5,6 +5,7 @@
 // and "reset appearance" is a confirmed scope that never reaches a
 // non-appearance preference (reset all keeps its own confirmation).
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -112,7 +113,8 @@ const savesWithAccent = (messages, accent) => messages
 
 async function openSettings(page) {
   await page.evaluate(() => document.getElementById('popupSettings').click());
-  await page.waitForSelector('#appearanceSection');
+  await page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(page, 'appearance');
   await page.waitForTimeout(150);
 }
 
@@ -123,29 +125,37 @@ async function startPreview(page) {
 }
 
 async function changeAppearance(page, { accent, textSize, density, popupSize, opacity, font } = {}) {
-  if (accent) {
-    await page.locator('#accentColor').fill(accent);
-    await page.waitForTimeout(120);
+  // The dialog paints one section at a time: the look controls live in
+  // `appearance`, the size and opacity controls in `dock`.
+  if (accent || font || textSize || density) {
+    await selectSettingsSection(page, 'appearance');
+    if (accent) {
+      await page.locator('#accentColor').fill(accent);
+      await page.waitForTimeout(120);
+    }
+    if (font) {
+      await page.locator('#fontFamilySelect').selectOption(font);
+      await page.waitForTimeout(120);
+    }
+    if (textSize) {
+      await page.locator(`#textSizeControl button[data-value="${textSize}"]`).click();
+      await page.waitForTimeout(120);
+    }
+    if (density) {
+      await page.locator(`#densityControl button[data-value="${density}"]`).click();
+      await page.waitForTimeout(120);
+    }
   }
-  if (font) {
-    await page.locator('#fontFamilySelect').selectOption(font);
-    await page.waitForTimeout(120);
-  }
-  if (textSize) {
-    await page.locator(`#textSizeControl button[data-value="${textSize}"]`).click();
-    await page.waitForTimeout(120);
-  }
-  if (density) {
-    await page.locator(`#densityControl button[data-value="${density}"]`).click();
-    await page.waitForTimeout(120);
-  }
-  if (popupSize) {
-    await page.locator('#popupSizeSelect').selectOption(popupSize);
-    await page.waitForTimeout(120);
-  }
-  if (opacity) {
-    await page.locator('#windowOpacitySelect').selectOption(String(opacity));
-    await page.waitForTimeout(200);
+  if (popupSize || opacity) {
+    await selectSettingsSection(page, 'dock');
+    if (popupSize) {
+      await page.locator('#popupSizeSelect').selectOption(popupSize);
+      await page.waitForTimeout(120);
+    }
+    if (opacity) {
+      await page.locator('#windowOpacitySelect').selectOption(String(opacity));
+      await page.waitForTimeout(200);
+    }
   }
 }
 
@@ -334,7 +344,8 @@ try {
   assert.notEqual(resetAppearanceTitle, 'حذف', 'the scoped reset is not labelled as a delete');
   await scopedPage.page.screenshot({ path: path.join(OUT, 'settings-preview-05-reset-confirm.png') });
   await scopedPage.page.locator('#modalRoot .modal-card button.subtle-btn').first().click();
-  await scopedPage.page.waitForSelector('#appearanceSection');
+  await scopedPage.page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(scopedPage.page, 'appearance');
   await scopedPage.page.waitForTimeout(300);
   let scopedState = await snapshot(scopedPage.page);
   assert.equal(scopedState.stored.accent, '#ff8800', 'cancelling the reset changes nothing');
@@ -344,7 +355,8 @@ try {
   await scopedPage.page.locator('[data-reset-appearance]').click();
   await scopedPage.page.waitForSelector('#modalRoot .modal-card .danger-btn');
   await scopedPage.page.locator('#modalRoot .modal-card .danger-btn').click();
-  await scopedPage.page.waitForSelector('#appearanceSection');
+  await scopedPage.page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(scopedPage.page, 'appearance');
   await scopedPage.page.waitForTimeout(800);
   scopedState = await snapshot(scopedPage.page);
   assert.equal(scopedState.stored.accent, '', 'the accent returns to the theme');
@@ -365,6 +377,7 @@ try {
   await scopedPage.page.screenshot({ path: path.join(OUT, 'settings-preview-06-reset-appearance.png') });
 
   // Reset all has its own confirmation and a wider scope.
+  await selectSettingsSection(scopedPage.page, 'about');
   await scopedPage.page.locator('[data-reset-all-settings]').scrollIntoViewIfNeeded();
   await scopedPage.page.locator('[data-reset-all-settings]').click();
   await scopedPage.page.waitForSelector('#modalRoot .modal-card .danger-btn');
@@ -373,16 +386,19 @@ try {
   assert.notEqual(resetAllText, resetAppearanceText, 'reset appearance and reset all say different things');
   assert.notEqual(resetAllTitle, resetAppearanceTitle, 'the two confirmations name themselves differently');
   await scopedPage.page.locator('#modalRoot .modal-card button.subtle-btn').first().click();
-  await scopedPage.page.waitForSelector('#appearanceSection');
+  await scopedPage.page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(scopedPage.page, 'appearance');
   await scopedPage.page.waitForTimeout(300);
   scopedState = await snapshot(scopedPage.page);
   assert.equal(scopedState.stored.weekNumbers, true, 'cancelling reset all changes nothing');
   assert.equal(scopedState.stored.dockSnapDistance, 0);
 
+  await selectSettingsSection(scopedPage.page, 'about');
   await scopedPage.page.locator('[data-reset-all-settings]').click();
   await scopedPage.page.waitForSelector('#modalRoot .modal-card .danger-btn');
   await scopedPage.page.locator('#modalRoot .modal-card .danger-btn').click();
-  await scopedPage.page.waitForSelector('#appearanceSection');
+  await scopedPage.page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(scopedPage.page, 'appearance');
   await scopedPage.page.waitForTimeout(800);
   scopedState = await snapshot(scopedPage.page);
   assert.equal(scopedState.stored.weekNumbers, false, 'reset all reaches non-appearance preferences');
@@ -404,7 +420,8 @@ try {
   await scopedPage.page.locator('[data-reset-appearance]').click();
   await scopedPage.page.waitForSelector('#modalRoot .modal-card .danger-btn');
   await scopedPage.page.locator('#modalRoot .modal-card .danger-btn').click();
-  await scopedPage.page.waitForSelector('#appearanceSection');
+  await scopedPage.page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(scopedPage.page, 'appearance');
   await scopedPage.page.waitForTimeout(200);
   const previewReset = await snapshot(scopedPage.page);
   assert.equal(previewReset.prefs.accent, '', 'the scoped reset applies to the draft');

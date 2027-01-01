@@ -4,6 +4,7 @@
 // imported through the host picker with its unknown keys reported, and a
 // damaged profile list falls back instead of breaking startup.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -152,13 +153,15 @@ const lastAction = (messages, action) => messages.filter((message) => message.ac
 
 async function openSettingsFromPopup(page) {
   await page.evaluate(() => document.getElementById('popupSettings').click());
-  await page.waitForSelector('#profilesSection');
+  await page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(page, 'profiles');
   await page.waitForTimeout(150);
 }
 
 async function applyProfile(page, id) {
   await page.locator(`[data-profile-apply="${id}"]`).click();
-  await page.waitForSelector('#profilesSection');
+  await page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(page, 'profiles');
   // The save is debounced (350 ms), so the persisted document needs a moment.
   await page.waitForTimeout(700);
 }
@@ -231,12 +234,15 @@ try {
 
   // ---------- save the current look, restart, apply it ----------
   await applyProfile(page, 'preset-work');
+  await selectSettingsSection(page, 'appearance');
   await page.locator('#appearanceSection [data-appearance-control="textSize"] button[data-value="large"]').click();
   await page.waitForTimeout(250);
+  await selectSettingsSection(page, 'profiles');
   await page.locator('#profileNameInput').fill('میز کار من');
   await page.locator('#profileKindSelect').selectOption('work');
   await page.locator('#profileSaveBtn').click();
-  await page.waitForSelector('#profilesSection');
+  await page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(page, 'profiles');
   await page.waitForTimeout(700);
   const savedLook = await snapshot(page);
   assert.equal(savedLook.prefs.profiles.length, 1, 'the look is stored as one profile');

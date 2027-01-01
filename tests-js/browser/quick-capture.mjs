@@ -5,6 +5,7 @@
 // without breaking the calendar.  The real Win32 registration is NOT exercised
 // here; that needs a Windows host and is reported as NOT TESTED.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
@@ -207,6 +208,8 @@ assert.match(await page.evaluate(() => window.ShavinApp.hotkeyStateText()), /ا�
 // ---------- the settings field changes the gesture through the host ----------
 await page.evaluate(() => window.ShavinHost.hotkeyStateChanged({ ok: true, enabled: true, registered: true, gesture: 'Ctrl+Alt+S' }));
 await page.click('#popupSettings');
+await page.waitForSelector('#settingsPanels');
+await selectSettingsSection(page, 'automation');
 await page.waitForTimeout(250);
 assert.equal(await page.locator('#hotkeyGesture').inputValue(), 'Ctrl+Alt+S');
 assert.match(await page.locator('#hotkeyState').textContent(), /فعال است/);

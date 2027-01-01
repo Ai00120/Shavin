@@ -65,6 +65,12 @@ jobs:
       - name: Install JS test dependencies
         run: npm ci
 
+      # Same reason as the PR tier: `artifacts/` is gitignored, so it is created
+      # explicitly instead of relying on `dotnet test` having run first.
+      - name: Prepare artifacts folder
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+
       - name: JavaScript unit tests (includes the NSIS compile contract)
         run: node --test tests-js/*.test.js
 

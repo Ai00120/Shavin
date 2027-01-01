@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import { createDefaultData } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import {
   contrastRatio, compositeOver, parseColor, A11Y_TEXT_CONTRAST_MIN
@@ -285,6 +286,7 @@ async function scrollbarOf(page, selector) {
   const scrollbar = await scrollbarOf(page, '#modalRoot .modal-card');
   assert.equal(scrollbar.thumb, 'rgb(255, 212, 0)', 'the settings scrollbar thumb is the yellow accent');
   assert.equal(scrollbar.track, 'rgb(0, 0, 0)', 'the settings scrollbar track is black');
+  await selectSettingsSection(page, 'appearance');
   await page.locator('#appearanceSection').scrollIntoViewIfNeeded();
   await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(OUT, 'high-contrast-settings.png') });

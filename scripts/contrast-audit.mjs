@@ -64,16 +64,22 @@ function readTheme(selector) {
 
 const TEXT_TOKENS = ['text', 'muted', 'faint'];
 const SEMANTIC_TOKENS = ['accent', 'gold', 'red', 'green', 'purple', 'orange'];
+// Out-of-month day text.  It is painted on a day cell, so it is measured on
+// every effective surface the cell can sit on rather than on --bg alone.
+const OUTSIDE_TOKENS = ['outside', 'outside-faint', 'outside-red', 'outside-gold'];
+// The dark family is the one that sat at 4.75:1 on a surface; it keeps a 5:1
+// floor so a later palette tweak cannot walk it back down to the AA edge.
+const OUTSIDE_DARK_FLOOR = 5;
 const TEXT_SURFACES = ['bg', 'glass', 'glass-strong', 'card', 'field', 'surface'];
 
 const failures = [];
 const rows = [];
 
-function check(theme, label, foreground, background) {
+function check(theme, label, foreground, background, threshold = A11Y_TEXT_CONTRAST_MIN) {
   const ratio = contrastRatio(foreground, background);
-  const pass = ratio >= A11Y_TEXT_CONTRAST_MIN;
+  const pass = ratio >= threshold;
   rows.push({ theme, label, ratio: Number(ratio.toFixed(2)), pass });
-  if (!pass) failures.push(`${theme}: ${label} is ${ratio.toFixed(2)}:1, below ${A11Y_TEXT_CONTRAST_MIN}:1`);
+  if (!pass) failures.push(`${theme}: ${label} is ${ratio.toFixed(2)}:1, below ${threshold}:1`);
 }
 
 for (const [theme, selector] of THEMES) {
@@ -95,9 +101,18 @@ for (const [theme, selector] of THEMES) {
   check(theme, 'on-red on red', tokens['on-red'], tokens.red);
   // Active tab / chip: accent text on the soft accent wash over the glass.
   check(theme, 'accent on accent-soft', tokens.accent, compositeOver(tokens['accent-soft'], surfaces.glass));
+  // The selected tab / theme option paints its own text token on its own fill.
+  check(theme, 'selection-text on selection-fill', tokens['selection-text'], compositeOver(tokens['selection-fill'], surfaces.glass));
   // Secondary button / icon button label.
   check(theme, 'text on surface', tokens.text, surfaces.surface);
   check(theme, 'muted on surface', tokens.muted, surfaces.surface);
+  // Out-of-month day text on every surface its cell can paint on.
+  const outsideFloor = theme === 'dark' ? OUTSIDE_DARK_FLOOR : A11Y_TEXT_CONTRAST_MIN;
+  for (const token of OUTSIDE_TOKENS) {
+    for (const surface of TEXT_SURFACES) {
+      check(theme, `${token} on ${surface}`, tokens[token], surfaces[surface], outsideFloor);
+    }
+  }
 }
 
 const width = Math.max(...rows.map((row) => row.label.length));

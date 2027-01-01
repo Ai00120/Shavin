@@ -2,6 +2,7 @@
 // banner, the two distinct rescue actions and the emergency journal round trip
 // through a mock host.  This is Chromium evidence, not WPF/WebView2 evidence.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
@@ -179,6 +180,8 @@ const meter = (page) => page.evaluate(() => {
   await page.evaluate(() => window.ShavinHost.hostModeChanged('popup'));
   await page.waitForSelector('#popupSettings', { state: 'visible' });
   await page.click('#popupSettings');
+  await page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(page, 'storage');
   await page.waitForSelector('#storageCapacity .storage-meter-text');
   const settingsText = await page.textContent('#storageCapacity .storage-meter-text');
   assert.match(settingsText, /(مگابایت|MB)/);

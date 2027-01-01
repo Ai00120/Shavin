@@ -5,6 +5,7 @@
 // live miniature, high contrast keeps it opaque, and the general window
 // transparency is never touched by the dim.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -77,7 +78,8 @@ const lastAction = (messages, action) => messages.filter((message) => message.ac
 
 async function openSettings(page) {
   await page.evaluate(() => document.getElementById('popupSettings').click());
-  await page.waitForSelector('#appearanceSection');
+  await page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(page, 'dockIdle');
   await page.waitForTimeout(200);
 }
 
@@ -119,7 +121,7 @@ try {
   // ---------- the settings surface: switch, values, live preview ----------
   const { context, page, errors } = await openPage(documentWithSettings());
   await openSettings(page);
-  await page.locator('#appearanceSection').scrollIntoViewIfNeeded();
+  await page.locator('#dockIdleSection').scrollIntoViewIfNeeded();
   await page.waitForTimeout(150);
 
   assert.equal(await page.locator('#dockIdleDimSetting').count(), 1, 'the switch exists');

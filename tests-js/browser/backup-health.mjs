@@ -3,6 +3,7 @@
 // and the last error, repaints when the host publishes a new snapshot, and never
 // turns host text into markup.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -99,6 +100,8 @@ async function openPage(health) {
 
 async function openSettings(page) {
   await page.evaluate(() => document.getElementById('popupSettings').click());
+  await page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(page, 'backup');
   await page.waitForSelector('#backupHealth');
   await page.waitForTimeout(200);
 }

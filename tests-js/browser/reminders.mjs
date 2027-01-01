@@ -4,6 +4,7 @@
 // a snooze schedule is recorded and survives a reload, and the repeat policy
 // and the quiet window are configurable and stop the reminder as documented.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -248,7 +249,8 @@ assert.equal(afterQuiet, true, 'the deferred reminder is delivered at the end of
 
 // The repeat policy and the quiet window are editable in settings.
 await page.locator('#fullSettings').click();
-await page.waitForSelector('.modal-card');
+await page.waitForSelector('#settingsPanels');
+await selectSettingsSection(page, 'reminders');
 assert.equal(await page.locator('#reminderRepeatMode').inputValue(), 'none', 'the default policy is a single delivery');
 await page.locator('#reminderRepeatMode').selectOption('interval');
 await page.waitForTimeout(300);

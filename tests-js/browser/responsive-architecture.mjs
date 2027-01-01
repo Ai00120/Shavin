@@ -268,7 +268,10 @@ async function checkDialog(label, viewport) {
     };
     const initial = info(card);
     const docOverflowX = document.documentElement.scrollWidth > innerWidth + 1;
-    card.scrollTop = card.scrollHeight;
+    // The dialog shell is fixed and the painted section scrolls, so the
+    // scroller is the panel column rather than the card itself.
+    const scroller = card.querySelector('#settingsPanels') || card;
+    scroller.scrollTop = scroller.scrollHeight;
     const actionButtons = actions
       ? [...actions.querySelectorAll('button')].map((button) => {
         const rect = button.getBoundingClientRect();
@@ -280,7 +283,7 @@ async function checkDialog(label, viewport) {
       docOverflowX,
       viewport: { width: innerWidth, height: innerHeight },
       actions: info(actions),
-      actionCard: info(card),
+      actionCard: info(scroller),
       actionButtons
     };
   });
@@ -289,13 +292,16 @@ async function checkDialog(label, viewport) {
   assert.ok(dialog.top >= -1 && dialog.bottom <= dialog.viewport.height + 1, `${label}: dialog stays vertically inside`);
   assert.ok(dialog.scrollWidth <= dialog.clientWidth + 1, `${label}: dialog content does not overflow horizontally`);
   assert.ok(dialog.actions, `${label}: settings footer actions exist`);
-  assert.ok(dialog.actionCard.scrollTop > 0, `${label}: the dialog can scroll to its footer`);
-  assert.ok(dialog.actions.top >= dialog.actionCard.top - 1 && dialog.actions.bottom <= dialog.actionCard.bottom + 1,
+  const panelFits = dialog.actionCard.scrollHeight <= dialog.actionCard.clientHeight + 1;
+  assert.ok(dialog.actionCard.scrollTop > 0 || panelFits,
+    `${label}: the dialog can scroll to its footer`);
+  assert.ok(dialog.actions.bottom <= dialog.viewport.height + 1, `${label}: the footer is reachable inside the viewport`);
+  assert.ok(dialog.actions.top >= dialog.top - 1 && dialog.actions.bottom <= dialog.bottom + 1,
     `${label}: the footer is reachable inside the dialog`);
   assert.ok(dialog.actionButtons.length > 0, `${label}: the footer has actionable buttons`);
-  assert.ok(dialog.actionButtons.every((button) => button.left >= dialog.actionCard.left - 1
-    && button.right <= dialog.actionCard.right + 1 && button.top >= dialog.actionCard.top - 1
-    && button.bottom <= dialog.actionCard.bottom + 1), `${label}: every footer action is reachable`);
+  assert.ok(dialog.actionButtons.every((button) => button.left >= dialog.left - 1
+    && button.right <= dialog.right + 1 && button.top >= dialog.top - 1
+    && button.bottom <= dialog.bottom + 1), `${label}: every footer action is reachable`);
   await page.evaluate(() => { document.querySelector('.modal-card').scrollTop = 0; });
   await page.waitForTimeout(40);
   await shot(label.replaceAll(/[^a-z0-9]+/gi, '-'));

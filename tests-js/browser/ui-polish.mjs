@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import { createDefaultData } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -382,6 +383,7 @@ try {
       hover: 'rgba(48, 78, 150, 0.48)',
       track: 'rgba(48, 78, 150, 0.08)'
     });
+    await selectSettingsSection(page, 'appearance');
     await page.locator('#appearanceSection').scrollIntoViewIfNeeded();
     await page.waitForTimeout(200);
     await page.screenshot({ path: path.join(OUT, 'ui-polish-light-settings.png') });

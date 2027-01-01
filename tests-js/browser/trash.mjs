@@ -8,6 +8,7 @@
 // This is Chromium evidence only.  Real WPF/WebView2 behaviour, the native file
 // deletion and a Windows restart are NOT RUN here.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
@@ -245,6 +246,8 @@ assert.equal(typeof beforeBytes, 'number');
 await page.evaluate(() => window.ShavinBridge.mode('popup'));
 await page.waitForTimeout(250);
 await page.locator('#popupSettings').click();
+await page.waitForSelector('#settingsPanels');
+await selectSettingsSection(page, 'storage');
 await page.waitForTimeout(400);
 const settingsDialog = page.locator('#modalRoot .modal-card');
 assert.equal(await settingsDialog.count(), 1, 'the settings dialog opens');

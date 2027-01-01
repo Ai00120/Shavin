@@ -1240,6 +1240,13 @@ export function renderTrash(state) {
       ]),
       h('button', {
         type: 'button',
+        class: 'subtle-btn',
+        id: 'trashStorageSettings',
+        title: state.t('trashStorageSettings'),
+        onclick: () => state.openSettingsSection('storage')
+      }, state.t('trashStorageSettings')),
+      h('button', {
+        type: 'button',
         class: 'danger-btn',
         id: 'trashEmpty',
         disabled: !model.counts.total,

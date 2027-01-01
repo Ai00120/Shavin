@@ -4,6 +4,7 @@
 // after a restart; a damaged document falls back to the safe defaults and every
 // setting has its own reset.
 import { chromium } from 'playwright';
+import { selectSettingsSection } from '../support/settings-nav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -116,7 +117,8 @@ const lastAction = (messages, action) => messages.filter((message) => message.ac
 
 async function openSettingsFromPopup(page) {
   await page.evaluate(() => document.getElementById('popupSettings').click());
-  await page.waitForSelector('#appearanceSection');
+  await page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(page, 'appearance');
   await page.waitForTimeout(150);
 }
 
@@ -216,6 +218,7 @@ try {
     `the appearance grid must not overflow (${layout.gridScroll} > ${layout.gridClient})`);
 
   // Popup size and window opacity are host-owned, so the message is the proof.
+  await selectSettingsSection(page, 'dock');
   await page.locator('#popupSizeSelect').selectOption('large');
   await page.waitForTimeout(300);
   await page.locator('#windowOpacitySelect').selectOption('70');
@@ -226,6 +229,7 @@ try {
   assert.deepEqual(lastAction(state.messages, 'popupSize'), { protocol: 1, action: 'popupSize', size: 'large' });
   assert.equal(state.prefs.windowOpacity, 70);
   assert.equal(lastAction(state.messages, 'opacity').value, 70, 'the host receives the transparency');
+  await selectSettingsSection(page, 'appearance');
   await page.locator('#appearanceSection').scrollIntoViewIfNeeded();
   await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(OUT, 'appearance-03-applied.png') });
@@ -313,7 +317,8 @@ try {
   // ---------- per-setting reset ----------
   await openSettingsFromPopup(restarted.page);
   await restarted.page.locator('[data-reset-setting="accent"]').click();
-  await restarted.page.waitForSelector('#appearanceSection');
+  await restarted.page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(restarted.page, 'appearance');
   await restarted.page.waitForTimeout(200);
   const afterAccentReset = await snapshot(restarted.page);
   assert.equal(afterAccentReset.prefs.accent, '', 'the accent reset restores the theme accent');
@@ -321,7 +326,8 @@ try {
   assert.equal(afterAccentReset.prefs.fontFamily, 'tahoma', 'the accent reset leaves the font alone');
 
   await restarted.page.locator('[data-reset-setting="textSize"]').click();
-  await restarted.page.waitForSelector('#appearanceSection');
+  await restarted.page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(restarted.page, 'appearance');
   await restarted.page.waitForTimeout(200);
   const afterTextReset = await snapshot(restarted.page);
   assert.equal(afterTextReset.prefs.textSize, 'medium', 'the text size reset restores the default');
@@ -329,8 +335,10 @@ try {
   assert.equal(afterTextReset.prefs.fontFamily, 'tahoma', 'the text reset leaves the font alone');
   assert.equal(afterTextReset.prefs.density, 'compact', 'the text reset leaves the density alone');
 
+  await selectSettingsSection(restarted.page, 'dock');
   await restarted.page.locator('[data-reset-setting="windowOpacity"]').click();
-  await restarted.page.waitForSelector('#appearanceSection');
+  await restarted.page.waitForSelector('#settingsPanels');
+  await selectSettingsSection(restarted.page, 'appearance');
   await restarted.page.waitForTimeout(200);
   const afterOpacityReset = await snapshot(restarted.page);
   assert.equal(afterOpacityReset.prefs.windowOpacity, 100, 'the opacity reset restores the default');

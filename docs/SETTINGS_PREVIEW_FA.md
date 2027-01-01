@@ -12,6 +12,33 @@
 
 اگر برنامه در میانه‌ی پیش‌نمایش بسته یا restart شود، سند ذخیره‌شده همان مقادیر قبلی را دارد؛ مقدار پیش‌نمایش‌شده‌ای که Apply نشده باشد هرگز باقی نمی‌ماند.
 
+## چیدمان بخش‌بندی‌شده و جست‌وجو (SETTINGS-NAV-01)
+
+دیالوگ تنظیمات یک ستون بلند نیست: `SETTINGS_SECTIONS` و `SETTINGS_ROWS` در
+`js/ui/settings.js` یک جدول‌اند و هر ردیف دقیقاً به یک بخش تعلق دارد
+(۵۱ ردیف در ۱۳ بخش: `general`, `calendar`, `dock`, `dockIdle`, `appearance`,
+`profiles`, `clocks`, `holidays`, `reminders`, `automation`, `storage`, `backup`,
+`about`). گروه ترجیح‌های ظاهر فقط برای خواندن به دو بخش `appearance` و `dock`
+شکسته شده است؛ `APPEARANCE_RESET_KEYS` و «بازگردانی همه» دست‌نخورده‌اند.
+
+- بالای ۷۲۰px فهرست بخش‌ها یک ستون کنار است (با logical properties، پس در RTL
+  سمت راست و در LTR سمت چپ)؛ زیر ۷۲۰px همان فهرست به یک `<select>` تبدیل می‌شود
+  و هیچ اسکرول افقی ساخته نمی‌شود.
+- هر بخش یک `role="tabpanel"` با شناسه‌ی `#<id>Section` است و فهرست یک
+  `role="tablist"` با roving tabindex، کلیدهای جهت‌دار/Home/End و
+  `aria-selected`. فوکوس اولیه روی نوار است، نه روی اولین فیلد؛ یک Tab به اولین
+  کنترل بخش می‌رسد.
+- `#settingsSearch` با `js/core/settings-search.js` (خالص، بازاستفاده از
+  `normalizeSearchText`) زنده فیلتر می‌کند، پس ارقام فارسی و نیم‌فاصله هم
+  می‌گیرد؛ Enter به اولین نتیجه می‌پرد، Escape فقط فیلد را پاک می‌کند و دیالوگ را
+  نمی‌بندد، و نام یک بخش همه‌ی ردیف‌های آن را نتیجه می‌دهد.
+- قاب دیالوگ ثابت است و تنها `#settingsPanels` اسکرول می‌شود؛ جابه‌جایی بین بخش‌ها
+  نه draft را commit می‌کند نه آن را دور می‌ریزد. `Escape`/× همان انصراف و
+  `Enter`/Apply همان یک‌بار persist است.
+- `openSettings(state, sectionId)` نقطه‌ی ورود عمومی است: پیام خطای ذخیره‌سازی
+  بخش `storage` را باز می‌کند و دکمه‌ی «تنظیمات ذخیره‌سازی و پشتیبان‌گیری» در صفحه‌ی
+  سطل بازیافت هم همان بخش را.
+
 ## تنظیمات ماشین
 
 `startupEnabled` (ثبت Startup ویندوز) و `quickCaptureHotkey` / `quickCaptureEnabled` (ثبت Hotkey سراسری) اثر خارج از سند دارند. در پیش‌نمایش، ویرایش آن‌ها فقط draft را عوض می‌کند؛ ثبت واقعی در Host فقط در **اعمال** انجام می‌شود. اگر ثبت Startup شکست بخورد، Apply انجام نمی‌شود، پیش‌نمایش باز می‌ماند و خطا نمایش داده می‌شود.
@@ -36,14 +63,15 @@
 
 ## داده و Schema
 
-هیچ کلید جدیدی به سند اضافه نشده است؛ `schemaVersion` همان v3 است و هیچ مهاجرتی اجرا نمی‌شود. snapshot و draft فقط در حافظه‌ی نشست‌اند و در سند، `meta` یا لاگ نوشته نمی‌شوند. مقدار نامعتبر در draft هم از همان `normalizePreferences` رد می‌شود، پس پیش‌نمایش هرگز مقداری را نقاشی نمی‌کند که سند آن را نمی‌پذیرد.
+هیچ کلید جدیدی به سند اضافه نشده است؛ `schemaVersion` همان v5 است و هیچ مهاجرتی اجرا نمی‌شود. snapshot و draft فقط در حافظه‌ی نشست‌اند و در سند، `meta` یا لاگ نوشته نمی‌شوند. مقدار نامعتبر در draft هم از همان `normalizePreferences` رد می‌شود، پس پیش‌نمایش هرگز مقداری را نقاشی نمی‌کند که سند آن را نمی‌پذیرد.
 
 ## تست
 
 ```bash
-node --test tests-js/settings-preview.test.js
+node --test tests-js/settings-preview.test.js tests-js/settings-sections.test.js tests-js/settings-search.test.js
 python3 -m http.server 8099 --bind 127.0.0.1 --directory src/ShavinCalendar.App/Web &
 node tests-js/browser/settings-preview.mjs
+node tests-js/browser/settings-nav.mjs
 ```
 
 تست واحد snapshot/draft، انباشت دو تغییر هم‌زمان، بازگردانی object کامل، رد مقدار نامعتبر، محدوده‌ی دقیق reset ظاهر و سیم‌کشی کنترلر/رابط را بررسی می‌کند. تست Chromium پیش‌نمایش زنده، عدم ذخیره تا Apply، بازگردانی دقیق با Cancel و Escape، اعمال با Apply و Enter، بقای مقدار Apply‌شده پس از restart، عدم بقای مقدار Apply‌نشده، و تفاوت «بازگردانی ظاهر» با «بازگردانی همه» را از خود رابط تنظیمات تأیید می‌کند.
