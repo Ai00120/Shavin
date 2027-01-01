@@ -179,16 +179,24 @@ await toDock();
 // AC-4: an open modal suspends the hover close and the close resumes after it.
 await clickId('dockBtn');
 await page.waitForTimeout(150);
-await clickId('popupFull');
-await page.waitForTimeout(300);
-await clickId('fullSettings');
+// P1: settings no longer opens over the popup; the event editor does, from
+// today's quick menu — the modal-over-popup case this AC is about.
+await page.locator('#popupTitle').click({ button: 'right' });
+await page.waitForTimeout(200);
+await page.locator('#quickMenu .quick-menu-item[data-action="add-event"]').click();
 await page.waitForTimeout(250);
-assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 1, 'the settings modal is open');
+assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 1, 'the event editor modal is open');
 await leavePopup();
 await page.waitForTimeout(CLOSE_DELAY + 250);
 assert.equal(await mode(), 'popup', 'an open modal blocks the hover close');
 assert.equal((await dismiss()).suppressed, true);
-await page.evaluate(() => document.querySelector('#modalRoot .modal-close').click());
+await page.evaluate(() => {
+  // The event editor's dismiss control is its Cancel action (it has no
+  // .modal-close button — that class belongs to the settings dialog).
+  const cancel = [...document.querySelectorAll('#modalRoot .modal-actions button')]
+    .find((button) => button.classList.contains('subtle-btn'));
+  cancel?.click();
+});
 await page.waitForTimeout(CLOSE_DELAY + 250);
 assert.equal(await mode(), 'dock', 'closing the modal resumes the pending close');
 
@@ -316,9 +324,9 @@ assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 0);
 // An open modal still suspends a host-reported leave.
 await clickId('dockBtn');
 await page.waitForTimeout(150);
-await clickId('popupFull');
-await page.waitForTimeout(300);
-await clickId('fullSettings');
+await page.locator('#popupTitle').click({ button: 'right' });
+await page.waitForTimeout(200);
+await page.locator('#quickMenu .quick-menu-item[data-action="add-event"]').click();
 await page.waitForTimeout(250);
 assert.equal(await page.locator('#modalRoot .modal-backdrop').count(), 1);
 await sendRegion('outside', 50);
@@ -327,7 +335,13 @@ assert.equal(state.suppressed, true);
 assert.equal(state.pending, false, 'an active dialog blocks the host leave too');
 await page.waitForTimeout(CLOSE_DELAY + 250);
 assert.equal(await mode(), 'popup');
-await page.evaluate(() => document.querySelector('#modalRoot .modal-close').click());
+await page.evaluate(() => {
+  // The event editor's dismiss control is its Cancel action (it has no
+  // .modal-close button — that class belongs to the settings dialog).
+  const cancel = [...document.querySelectorAll('#modalRoot .modal-actions button')]
+    .find((button) => button.classList.contains('subtle-btn'));
+  cancel?.click();
+});
 await page.waitForTimeout(CLOSE_DELAY + 250);
 assert.equal(await mode(), 'dock', 'closing the dialog resumes the host leave');
 await toDock();

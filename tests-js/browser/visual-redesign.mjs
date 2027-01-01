@@ -237,11 +237,17 @@ async function checkDock(page, label) {
         };
       };
       const orbRect = orbElement.getBoundingClientRect();
+      // Computed border-radius keeps the percentage: resolve it against the
+      // box width so the full-circle check compares lengths with lengths.
+      const radiusRaw = orbStyle.borderTopLeftRadius.trim();
+      const radiusPx = radiusRaw.endsWith('%')
+        ? (Number.parseFloat(radiusRaw) / 100) * orbRect.width
+        : Number.parseFloat(radiusRaw);
       return {
         viewport: { width: innerWidth, height: innerHeight },
         orb: {
           ...box(orbElement),
-          radius: Number.parseFloat(orbStyle.borderTopLeftRadius),
+          radius: radiusPx,
           transitionDuration: orbStyle.transitionDuration,
           animationName: orbStyle.animationName,
           boxShadow: orbStyle.boxShadow

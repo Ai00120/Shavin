@@ -248,7 +248,8 @@ async function scrollbarOf(page, selector) {
   const { context, page } = await openPage('high-contrast', 'popup', { width: 400, height: 650 });
   assert.equal(await page.evaluate(() => document.body.dataset.fullscreen), 'false');
   await assertReadable(page, '#popupFull', 'high-contrast popup');
-  await assertReadable(page, '.popup .day.today .num', 'high-contrast popup');
+  await assertReadable(page, '#popupTitle', 'high-contrast popup title');
+  await assertReadable(page, '#popupSub', 'high-contrast popup secondary date');
   await assertAllTextReadable(page, 'high-contrast popup');
   const scrollbar = await scrollbarOf(page, '#popupEvents');
   assert.equal(scrollbar.thumb, 'rgb(255, 212, 0)', 'the high contrast scrollbar thumb is the yellow accent');

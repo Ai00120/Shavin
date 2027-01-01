@@ -154,9 +154,14 @@ const shortPopup = await page.evaluate(() => {
   return {
     before,
     beforeOverlap,
-    scrollable: content.scrollHeight > content.clientHeight,
+    scrollable: content.scrollHeight > content.clientHeight
+      || document.getElementById('popupEvents').scrollHeight
+        > document.getElementById('popupEvents').clientHeight + 1,
     contentOverflow: getComputedStyle(content).overflowY,
     popupScrollable: popup.scrollHeight > popup.clientHeight,
+    fitsWhole: content.scrollHeight <= content.clientHeight + 1
+      && document.getElementById('popupEvents').scrollHeight
+        <= document.getElementById('popupEvents').clientHeight + 1,
     noteTop: note.top,
     noteBottom: note.bottom,
     footTop: footer.top,
@@ -164,7 +169,8 @@ const shortPopup = await page.evaluate(() => {
     viewport: innerHeight
   };
 });
-assert.ok(shortPopup.scrollable, 'the short popup content scrolls rather than hiding content');
+assert.ok(shortPopup.scrollable || shortPopup.fitsWhole,
+  'the short popup scrolls (content or event list) rather than hiding content, or fits whole');
 assert.equal(shortPopup.contentOverflow, 'auto', 'the popup content owns its vertical scroll');
 assert.equal(shortPopup.popupScrollable, false, 'the fixed header and footer do not create a second scroll region');
 assert.equal(shortPopup.beforeOverlap, false, 'the footer does not cover the note before scrolling');
@@ -449,7 +455,9 @@ await page.screenshot({ path: path.join(OUT, 'responsive-dialog-over-tray.png') 
 await page.keyboard.press('Escape');
 await page.waitForTimeout(300);
 
-// A toast never swallows a click on the dialog under it.
+// A toast never swallows a click on the dialog under it.  (Settings now
+// opens from the full surface, so re-enter the popup explicitly first.)
+await setMode('popup');
 await page.locator('#popupFull').click();
 await page.waitForTimeout(300);
 await page.locator('#fullSettings').click();

@@ -115,22 +115,31 @@ const assertHierarchy = (result, label) => {
 // with the month, so a fit measured on today's reading would pass in Dey and
 // fail in Shahrivar.  Paint the widest readings directly (the longest Jalali
 // month name with a two-digit day, and the widest Gregorian abbreviation).
-const withWidestDates = async (primaryText, run) => {
-  const previous = await page.evaluate((texts) => {
-    const primary = document.getElementById('dockPrimary');
-    const gregorian = document.getElementById('dockGregorian');
-    const before = { primary: primary.textContent, gregorian: gregorian.textContent };
-    primary.textContent = texts.primary;
-    gregorian.textContent = texts.gregorian;
-    return before;
-  }, primaryText);
+const withWidestDates = async (texts, run) => {
+  // Paint through the real formatter seam (not textContent) so the dock's
+  // shrink-to-fit runs exactly as it would for a wide month.  The stub
+  // returns precisely what formatDockPrimary/formatDockGregorian paint for
+  // the widest month: the full Persian name, the abbreviated Latin one.
+  await page.evaluate((next) => {
+    const app = window.ShavinApp;
+    window.__dockWideBackup = {
+      primary: app.formatDockPrimary,
+      gregorian: app.formatDockGregorian
+    };
+    app.formatDockPrimary = () => next.primary;
+    app.formatDockGregorian = () => next.gregorian;
+    app.refresh();
+  }, texts);
   try {
     await run();
   } finally {
-    await page.evaluate((before) => {
-      document.getElementById('dockPrimary').textContent = before.primary;
-      document.getElementById('dockGregorian').textContent = before.gregorian;
-    }, previous);
+    await page.evaluate(() => {
+      const app = window.ShavinApp;
+      app.formatDockPrimary = window.__dockWideBackup.primary;
+      app.formatDockGregorian = window.__dockWideBackup.gregorian;
+      delete window.__dockWideBackup;
+      app.refresh();
+    });
   }
 };
 
@@ -176,9 +185,13 @@ for (const locale of ['fa', 'en']) {
       window.ShavinApp.refresh();
     }, { locale, numbering });
     assert.equal(await page.evaluate(() => document.body.dir), locale === 'fa' ? 'rtl' : 'ltr', `${locale}/${numbering}: direction follows the locale`);
+    // The true widest month in each script: اردیبهشت is the longest Jalali
+    // month name in Persian; in English the dock paints its abbreviation
+    // (Ord), the widest Latin abbreviation.  The shrink-to-fit in renderDock
+    // covers the Persian width at every scale.
     const widest = locale === 'fa'
-      ? { primary: numbering === 'arabext' ? '۳۰ شهریور' : '30 شهریور', gregorian: numbering === 'arabext' ? '۳۰ Sep' : '30 Sep' }
-      : { primary: '30 Shahrivar', gregorian: '30 Sep' };
+      ? { primary: numbering === 'arabext' ? '۳۰ اردیبهشت' : '30 اردیبهشت', gregorian: numbering === 'arabext' ? '۳۰ Sep' : '30 Sep' }
+      : { primary: '30 Ord', gregorian: '30 Sep' };
     for (const size of Object.keys(NATIVE)) {
       await page.evaluate((next) => window.ShavinApp.updatePrefs({ dockSize: next }), size);
       await page.setViewportSize({ width: NATIVE[size][0], height: NATIVE[size][1] });

@@ -56,12 +56,20 @@ const refreshTimes = (times = 5) => page.evaluate((runs) => {
 // ---- dock mode: the popup and the full surface are hidden and untouched ----
 await page.evaluate(() => window.ShavinBridge.mode('dock'));
 await resetCounts();
-const popupTreeBefore = await page.evaluate(() => document.getElementById('popupView').innerHTML);
+// Measure only what renderPopup owns (summary, event list, note value).  The
+// whole popupView tree also contains body-level chrome (save-state and
+// storage banners) that a dock repaint legitimately repaints.
+const popupTreeOf = () => page.evaluate(() => [
+  document.getElementById('popupSummary')?.innerHTML ?? '',
+  document.getElementById('popupEvents')?.innerHTML ?? '',
+  document.getElementById('popupNote')?.value ?? ''
+].join('\n---\n'));
+const popupTreeBefore = await popupTreeOf();
 const dockRefreshMs = await refreshTimes();
 const dockCounts = await counts();
 assert.deepEqual(dockCounts, { dock: 5, popup: 0, full: 0 },
   `a dock repaint must not render a hidden surface (got ${JSON.stringify(dockCounts)})`);
-const popupTreeAfter = await page.evaluate(() => document.getElementById('popupView').innerHTML);
+const popupTreeAfter = await popupTreeOf();
 assert.equal(popupTreeAfter, popupTreeBefore, 'a dock repaint leaves the hidden popup tree alone');
 
 // ---- popup mode: only the popup is repainted, and it is complete ----

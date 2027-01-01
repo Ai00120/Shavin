@@ -807,9 +807,9 @@ button:disabled{cursor:not-allowed;opacity:.5}
    tests-js/dock-readability.test.js compares both declarations. There is no
    clock and no badge: the mark sits above two subordinate date lines, the
    primary calendar first and the Gregorian reading below it. */
-.dock{--dock-w:80px;--dock-h:80px;--dock-primary:13.5px;--dock-gregorian:11px;--dock-mark:19px;--dock-gap:3px;--dock-pad:6px;display:grid;place-items:center;background:transparent}
-body[data-dock-size="small"] .dock{--dock-w:68px;--dock-h:68px;--dock-primary:12px;--dock-gregorian:10px;--dock-mark:16px;--dock-gap:2px;--dock-pad:5px}
-body[data-dock-size="large"] .dock{--dock-w:92px;--dock-h:92px;--dock-primary:15px;--dock-gregorian:12px;--dock-mark:21px;--dock-gap:3px;--dock-pad:7px}
+.dock{--dock-w:80px;--dock-h:80px;--dock-primary:13.5px;--dock-gregorian:11px;--dock-mark:19px;--dock-gap:3px;--dock-pad:2px;display:grid;place-items:center;background:transparent}
+body[data-dock-size="small"] .dock{--dock-w:68px;--dock-h:68px;--dock-primary:12px;--dock-gregorian:10px;--dock-mark:16px;--dock-gap:2px;--dock-pad:2px}
+body[data-dock-size="large"] .dock{--dock-w:92px;--dock-h:92px;--dock-primary:15px;--dock-gregorian:12px;--dock-mark:21px;--dock-gap:3px;--dock-pad:4px}
 /* A circle fills the painted island. Depth comes from a tight outer shadow
    (inside the 4 DIP frame), a hairline and a top sheen, never from a gradient
    or an oversized shadow. Hover warms the ring and deepens the shadow only:
@@ -824,7 +824,7 @@ body[data-dock-size="large"] .dock{--dock-w:92px;--dock-h:92px;--dock-primary:15
 .dock-mark-icon{width:calc(var(--dock-mark)*.62);height:calc(var(--dock-mark)*.62);stroke-width:1.9}
 .dock-body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;max-width:100%}
 .dock-line{white-space:nowrap;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:normal;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.dock-primary{font-size:var(--dock-primary);font-weight:var(--heading-weight);color:var(--text)}
+.dock-primary{font-size:var(--dock-primary);font-weight:var(--display-weight);color:var(--text)}
 .dock-gregorian{font-size:var(--dock-gregorian);font-weight:var(--label-weight);color:var(--muted)}
 /* In-app dock hint (SHV-08). The page paints this bubble instead of a native
    `title` balloon: an OS tooltip is positioned once and does not follow the

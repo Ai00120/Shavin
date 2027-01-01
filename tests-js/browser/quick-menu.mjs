@@ -146,19 +146,8 @@ await page.waitForTimeout(200);
 assert.equal(await modalTitle(), 'افزودن وظیفه', 'the task editor opens');
 await closeModal();
 
-await rightClick(daySelector);
-await menuItem('search').click();
-await page.waitForTimeout(200);
-assert.equal(await modalTitle(), 'جست‌وجو', 'search opens');
-assert.equal(await page.locator('#modalRoot input[type="search"]').count(), 1);
-await closeModal();
-
-await rightClick(daySelector);
-await menuItem('settings').click();
-await page.waitForTimeout(250);
-assert.equal(await modalTitle(), 'تنظیمات', 'settings open');
-assert.ok(await page.locator('#modalRoot .settings-grid').count() >= 1, 'the settings sections are rendered');
-await closeModal();
+// P1: the popup menu carries no search/settings entries (they live on the
+// full surface, whose menu destinations are verified below).
 
 // The pin entry reflects and changes the popup pin state.
 await rightClick(daySelector);
@@ -167,7 +156,7 @@ await page.waitForTimeout(200);
 assert.equal(await page.getAttribute('#popupPin', 'data-pin'), 'temp', 'the pin entry pins the popup');
 await rightClick(daySelector);
 menu = await menuState();
-assert.equal(menu.items.at(4).label, 'برداشتن سنجاق', 'the pin entry turns into an unpin entry');
+assert.equal(menu.items.at(2).label, 'برداشتن سنجاق', 'the pin entry turns into an unpin entry');
 await page.keyboard.press('Escape');
 await page.waitForTimeout(150);
 assert.equal((await menuState()).hidden, true, 'Escape closes the menu');
@@ -182,9 +171,10 @@ assert.equal(await mode(), 'dock', 'the close entry returns to the dock');
 // ---------- AC-4: keyboard equivalent ----------
 await openPopup();
 
-// The popup chrome is not the mini-calendar: a right-click there keeps the
-// platform menu (copy/paste, drag zone) and still suspends the hover close.
-const chrome = await page.evaluate(() => {
+// P1: the panel owns the right-click.  On the title it opens today's quick
+// menu; inside the note editor the platform menu is kept (copy/paste) and
+// still suspends the hover close.
+const chromeTitle = await page.evaluate(() => {
   const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 120 });
   document.getElementById('popupTitle').dispatchEvent(event);
   return {
@@ -193,7 +183,22 @@ const chrome = await page.evaluate(() => {
     contextFlag: window.ShavinApp._contextMenuOpen
   };
 });
-assert.deepEqual(chrome, { prevented: false, hidden: true, contextFlag: true }, 'the popup chrome keeps the platform menu');
+assert.deepEqual(chromeTitle, { prevented: true, hidden: false, contextFlag: true },
+  'a right-click on the panel title opens the quick menu');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(150);
+assert.equal((await menuState()).hidden, true, 'Escape closes the title menu');
+const chromeNote = await page.evaluate(() => {
+  const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 });
+  document.getElementById('popupNote').dispatchEvent(event);
+  return {
+    prevented: event.defaultPrevented,
+    hidden: document.getElementById('quickMenu').classList.contains('hidden'),
+    contextFlag: window.ShavinApp._contextMenuOpen
+  };
+});
+assert.deepEqual(chromeNote, { prevented: false, hidden: true, contextFlag: true },
+  'a right-click in the note editor keeps the platform menu');
 await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
 await page.waitForTimeout(120);
 
@@ -335,6 +340,33 @@ assert.equal(await modalTitle(), 'افزودن وظیفه', 'a full-surface menu
 await page.keyboard.press('Escape');
 await page.waitForTimeout(180);
 assert.equal(await mode(), 'full', 'the full surface stays open after its editor closes');
+
+// The full menu's search and settings entries reach their dialogs.
+await page.evaluate(() => {
+  const day = document.querySelector('#calendarStage .day');
+  day.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 320, clientY: 320 }));
+});
+await page.waitForTimeout(150);
+await menuItem('search').click();
+await page.waitForTimeout(200);
+assert.equal(await modalTitle(), 'جست‌وجو', 'search opens from the full menu');
+assert.equal(await page.locator('#modalRoot input[type="search"]').count(), 1);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(180);
+assert.equal(await mode(), 'full', 'the full surface stays open after search closes');
+
+await page.evaluate(() => {
+  const day = document.querySelector('#calendarStage .day');
+  day.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 320, clientY: 320 }));
+});
+await page.waitForTimeout(150);
+await menuItem('settings').click();
+await page.waitForTimeout(250);
+assert.equal(await modalTitle(), 'تنظیمات', 'settings open from the full menu');
+assert.ok(await page.locator('#modalRoot .settings-grid').count() >= 1, 'the settings sections are rendered');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(180);
+assert.equal(await mode(), 'full', 'the full surface stays open after settings closes');
 
 // The full surface keeps the double-click shortcut for a fast add.
 const doubleClick = await page.evaluate(() => {

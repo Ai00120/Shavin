@@ -123,7 +123,7 @@ async function snapshot(page) {
     const body = getComputedStyle(document.body);
     return {
       tokens: Object.fromEntries(tokens.map((name) => [name, body.getPropertyValue(name).trim()])),
-      dock: style('#dockBtn'), mark: style('.dock-mark'), clock: style('#dockPrimary'),
+      dock: style('#dockBtn'), mark: style('.dock-mark'), primaryLine: style('#dockPrimary'),
       popup: style('#popupView'), popupPrimary: style('#popupFull'), popupField: style('#popupNote'),
       panel: style('.day-panel'), panelBody: style('.day-panel-body'), panelFade: style('.day-panel-fade'), heading: style('.day-panel h2'),
       full: style('#fullView'), primary: style('#todayBtn'), field: style('#fullNote'), tab: style('.tab.active'),
@@ -187,7 +187,7 @@ function readable(foreground, background, label) {
 function geometry(snapshot) {
   return [snapshot.panel.radius, snapshot.panel.borderWidth, snapshot.panel.shadow, snapshot.panelBody.padding, snapshot.panelBody.gap,
     snapshot.field.radius, snapshot.field.shadow, snapshot.primary.radius, snapshot.primary.image, snapshot.primary.shadow,
-    snapshot.day.radius, snapshot.dayNumber.radius, snapshot.heading.weight, snapshot.dock.mark.radius, snapshot.dock.clock.weight];
+    snapshot.day.radius, snapshot.dayNumber.radius, snapshot.heading.weight, snapshot.dock.mark.radius, snapshot.dock.primaryLine.weight];
 }
 
 try {
@@ -201,10 +201,10 @@ try {
         await theme(page, id);
         await mode(page, 'dock');
         const dock = await snapshot(page);
-        equal(dock.dock.radius, '32px', `${locale.id}/${id}: the native capsule remains a pill`);
+        equal(dock.dock.radius, '50%', `${locale.id}/${id}: the native circle remains a full circle`);
         equal(dock.mark.radius, dock.tokens['--island-mark-radius'], `${locale.id}/${id}: dock mark uses its own corner token`);
-        equal(dock.clock.weight, dock.tokens['--display-weight'], `${locale.id}/${id}: dock primary line uses the display role`);
-        expect(dock.dock.shadow !== 'none', `${locale.id}/${id}: the capsule retains its visible ring`);
+        equal(dock.primaryLine.weight, dock.tokens['--display-weight'], `${locale.id}/${id}: dock primary line uses the display role`);
+        expect(dock.dock.shadow !== 'none', `${locale.id}/${id}: the circle retains its visible ring`);
 
         await mode(page, 'popup');
         const popup = await snapshot(page);

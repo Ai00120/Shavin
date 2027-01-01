@@ -752,16 +752,26 @@ export class ShavinApp {
   // `11 دی` shape, then the Gregorian reading in the `01 Jan` shape with a
   // zero-padded day.  When the primary calendar already is Gregorian the
   // second line falls back to Jalali, so the circle never repeats itself.
+  // The circle has room for a day number and a short month reading only.
+  // Persian month names are single short words and paint in full; Latin
+  // transliterations (Ordibehesht, September, Muharram) abbreviate to their
+  // first three letters, exactly like the Gregorian line's `Sep`.  The full
+  // date stays in the accessible name (syncDockChrome), so nothing is lost.
+  dockMonthName(system, month) {
+    const name = system.monthName(month, this.locale);
+    return /^[A-Za-z]/.test(name) ? name.split(' ')[0].slice(0, 3) : name;
+  }
+
   formatDockPrimary(iso) {
     const parts = this.dateParts(iso);
-    return `${this.localize(parts.day)} ${this.system.monthName(parts.month, this.locale)}`;
+    return `${this.localize(parts.day)} ${this.dockMonthName(this.system, parts.month)}`;
   }
 
   formatDockGregorian(iso) {
     if (this.prefs.primaryCalendar === 'gregorian') {
       const jalali = getCalendarSystem('jalali');
       const parts = jalali.fromJDN(isoToJDN(iso));
-      return `${this.localize(parts.day)} ${jalali.monthName(parts.month, this.locale)}`;
+      return `${this.localize(parts.day)} ${this.dockMonthName(jalali, parts.month)}`;
     }
     const gregorian = getCalendarSystem('gregorian');
     const parts = gregorian.fromJDN(isoToJDN(iso));
@@ -3598,6 +3608,28 @@ export class ShavinApp {
     const iso = this.localTodayISO();
     primary.textContent = this.formatDockPrimary(iso);
     gregorian.textContent = this.formatDockGregorian(iso);
+    this.fitDockLines(primary, gregorian);
+  }
+
+  // The tokens fit the widest bundled-font readings, but a user-selected
+  // font family can be wider: shrink a line in half-pixel steps until it
+  // fits its box instead of ellipsizing the date away.  The primary line
+  // never drops below the gregorian size (it stays the dominant reading);
+  // the gregorian line's floor is a readable 8px.  Inline sizes reset on
+  // every repaint, so a shorter month returns to the token size.
+  fitDockLines(primary, gregorian) {
+    primary.style.fontSize = '';
+    gregorian.style.fontSize = '';
+    const gregorianBase = parseFloat(getComputedStyle(gregorian).fontSize);
+    const fit = (line, floor) => {
+      let size = parseFloat(getComputedStyle(line).fontSize);
+      while (line.scrollWidth > line.clientWidth + 1 && size > floor) {
+        size = Math.max(floor, size - 0.5);
+        line.style.fontSize = `${size}px`;
+      }
+    };
+    fit(primary, gregorianBase);
+    fit(gregorian, 8);
   }
 
   renderPopup() {
@@ -5554,6 +5586,10 @@ export class ShavinApp {
     if (period) period.title = this.t('chooseDate');
     label('taskStatusFilter', this.t('filterStatus'));
     label('taskPriorityFilter', this.t('filterPriority'));
+    // The pin label depends on pin state, so renderPin owns it — but it must
+    // repaint here too, or a locale switch leaves the hidden popup's pin
+    // announced in the previous language.
+    this.renderPin();
   }
 
   syncCaptureLabels() {

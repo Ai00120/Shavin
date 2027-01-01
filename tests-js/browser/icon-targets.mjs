@@ -126,7 +126,11 @@ const assertLabels = (buttons, where, locale) => {
 
 const assertHeaderGap = async (where) => {
   const gaps = await page.evaluate(() => {
-    const buttons = [...document.querySelectorAll('.popup-head .head-actions .icon-btn')]
+    // P1: the daily panel head carries exactly two icon actions — close and
+    // pin — with the date title between them.  The gap contract now applies
+    // between those neighbours (and across the title, never under a button).
+    const buttons = [...document.querySelectorAll('.popup-head .icon-btn')]
+      .filter((el) => el.getClientRects().length)
       .map((el) => el.getBoundingClientRect())
       .sort((a, b) => a.left - b.left);
     return buttons.slice(1).map((box, index) => {
@@ -140,7 +144,7 @@ const assertHeaderGap = async (where) => {
       };
     });
   });
-  assert.ok(gaps.length >= 4, `${where}: the header has its action row`);
+  assert.ok(gaps.length >= 1, `${where}: the header carries its close and pin neighbours`);
   for (const gap of gaps) {
     assert.ok(gap.gap >= 6.5, `${where}: neighbours keep ${gap.gap.toFixed(1)}px of space`);
     assert.equal(gap.steals, false, `${where}: a hit pad never covers the gap between neighbours`);
