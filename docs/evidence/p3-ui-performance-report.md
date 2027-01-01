@@ -142,26 +142,28 @@ Raw evidence: `docs/evidence/perf-gate.json`.
 
 ## 5. Test results
 
-Node unit suite (`node --test tests-js/*.test.js`): **1479 tests, 1477 pass,
-2 skipped, 0 fail** (baseline was 1456; +23 new tests, all pass).
-`npm run check` (syntax): **172 files passed**.
+Node unit suite (`node --test tests-js/*.test.js`): **1481 tests, 1479 pass,
+2 skipped, 0 fail** (baseline was 1456; +25 new tests, all pass).
+`npm run check` (syntax): **173 files passed**.
 
 New tests:
 
-- `tests-js/render-cache.test.js` (10 tests) — the signatures are stable for
+- `tests-js/render-cache.test.js` (11 tests) — the signatures are stable for
   equal state and change for every captured input; they ignore state that does
   not feed the DOM; the now-next view is time-relative; the gate rebuilds only
   on a change and resets force a rebuild; a deterministic simulation proves a
   no-op refresh rebuilds no surface (the "no repeated full-page rendering"
-  rule); the signature cost is far below one grid build.
-- `tests-js/ui-performance.test.js` (13 tests) — source contracts: `renderFull`
+  rule); the signature is independent of the event count (large-data safe);
+  the signature cost is far below one grid build.
+- `tests-js/ui-performance.test.js` (14 tests) — source contracts: `renderFull`
   gates the stage rebuild; `renderDayPanel` gates the lists; `renderCompanionPanel`
   gates on the minute; `renderPopupSummaryOnly` gates; `fitDockLines` caches and
   skips the loop on a hit; `beginVisibleRange` reuses the index; the repaint
   resize handler is the one coalesced listener; a view change animates once and
   an ordinary refresh never replays it; the dock click suppresses a synthetic
   drag click; surface motion respects reduced motion and animates opacity/
-  transform only; the surface-switch timer is bounded.
+  transform only; the surface-switch timer is bounded; note typing autosaves
+  through the debounce and never rebuilds the stage.
 
 Chromium browser suites: **NOT RUN** in this environment (Chromium binary
 unavailable). The existing `tests-js/browser/perf-profile.mjs` asserts renderFull
