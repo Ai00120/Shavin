@@ -189,25 +189,25 @@ async function capture(theme, locale) {
   await page.mouse.move(0, 0);
   const name = (surface) => `${surface}-${locale}-${theme}.png`;
 
-  // The medium edge island at its real native box (148x72 DIPs): a capsule
-  // with the identity mark, the clock, the day and the accent indicator.
-  await page.setViewportSize({ width: 148, height: 72 });
+  // The medium edge island at its real native box (88x88 DIPs): a circle
+  // with the identity mark and today's Jalali + Gregorian date lines (P1).
+  await page.setViewportSize({ width: 88, height: 88 });
   await setMode('dock');
   await shot(name('dock'));
 
   // The three sizes and the keyboard focus state are captured once (dark/fa),
-  // so the docs show the hierarchy and capsule states without duplicating the
+  // so the docs show the hierarchy and circle states without duplicating the
   // same extra reference for every locale and identity.
   if (!CORE_ONLY && theme === 'dark' && locale === 'fa') {
-    await page.setViewportSize({ width: 126, height: 66 });
+    await page.setViewportSize({ width: 76, height: 76 });
     await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSize: 'small' }));
     await page.waitForTimeout(200);
     await page.locator('#dockBtn').screenshot({ path: path.join(OUT, 'dock-small-fa-dark.png') });
-    await page.setViewportSize({ width: 164, height: 80 });
+    await page.setViewportSize({ width: 100, height: 100 });
     await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSize: 'large' }));
     await page.waitForTimeout(200);
     await page.locator('#dockBtn').screenshot({ path: path.join(OUT, 'dock-large-fa-dark.png') });
-    await page.setViewportSize({ width: 148, height: 72 });
+    await page.setViewportSize({ width: 88, height: 88 });
     await page.evaluate(() => window.ShavinApp.updatePrefs({ dockSize: 'medium' }));
     await page.waitForTimeout(200);
     await page.keyboard.press('Tab');
@@ -224,8 +224,8 @@ async function capture(theme, locale) {
     await page.evaluate(() => {
       const view = document.getElementById('dockView');
       view.style.inset = '0 0 auto auto';
-      view.style.width = '148px';
-      view.style.height = '72px';
+      view.style.width = '88px';
+      view.style.height = '88px';
     });
     await page.waitForTimeout(150);
     await shot(name('dock-edge'));
@@ -241,8 +241,8 @@ async function capture(theme, locale) {
   await setMode('popup');
   await shot(name('popup'));
 
-  // Today and a selected day in one frame: the two states are separate, so a
-  // selected day never hides which day is today.
+  // P1: the daily panel is pinned to today, so selecting another day does not
+  // move it; the historical popup-states frame now shows the same today panel.
   await page.evaluate((iso) => window.ShavinApp.select(iso), shift(2));
   await page.waitForTimeout(250);
   await shot(name('popup-states'));
@@ -292,7 +292,7 @@ for (const theme of THEMES) {
 if (!CORE_ONLY && THEMES.includes('high-contrast')) {
   await setTheme('high-contrast');
   await page.waitForTimeout(400);
-  await page.setViewportSize({ width: 148, height: 72 });
+  await page.setViewportSize({ width: 88, height: 88 });
   await setMode('dock');
   await page.locator('#dockBtn').screenshot({ path: path.join(OUT, 'dock-high-contrast.png') });
   console.log(`saved ${path.join(path.relative(ROOT, OUT), 'dock-high-contrast.png')}`);

@@ -362,35 +362,44 @@ for (const theme of THEMES) {
   await page.waitForTimeout(150);
 
   await setMode(page, 'popup', 400, 650);
-  const popup = await readDays(page, '#popupGrid');
-  if (!popup) { fail(`${theme}: the popup grid did not render`); continue; }
-  checkStates(`${theme} popup`, 'popup', popup, 'rtl', theme);
-  const fit = await page.evaluate(() => {
+  const daily = await page.evaluate(() => {
     const popupView = document.getElementById('popupView');
     return {
       clipped: popupView.scrollHeight > popupView.clientHeight + 1,
-      overflowX: document.documentElement.scrollWidth > innerWidth
+      overflowX: document.documentElement.scrollWidth > innerWidth,
+      cells: document.querySelectorAll('#popupGrid .day').length,
+      title: document.getElementById('popupTitle')?.textContent ?? '',
+      noteHeight: document.getElementById('popupNote')?.getBoundingClientRect().height ?? 0,
+      noteFont: parseFloat(getComputedStyle(document.getElementById('popupNote')).fontSize)
     };
   });
-  if (!fit.clipped) pass(`${theme} popup: nothing is clipped at 400x650`);
-  else fail(`${theme} popup: the grid is clipped at 400x650`);
-  if (!fit.overflowX) pass(`${theme} popup: no horizontal overflow`);
+  if (!daily.clipped) pass(`${theme} popup: nothing is clipped at 400x650`);
+  else fail(`${theme} popup: the daily panel is clipped at 400x650`);
+  if (!daily.overflowX) pass(`${theme} popup: no horizontal overflow`);
   else fail(`${theme} popup: the document overflows horizontally`);
-  if (SHOT_THEMES.includes(theme)) await shot(page, `day-readability-popup-${theme}.png`, '#popupGrid');
+  if (daily.cells === 0) pass(`${theme} popup: no calendar cells`);
+  else fail(`${theme} popup: ${daily.cells} calendar cells rendered`);
+  if (daily.title.trim()) pass(`${theme} popup: today is titled (${daily.title.trim()})`);
+  else fail(`${theme} popup: the title is empty`);
+  if (daily.noteHeight >= 100) pass(`${theme} popup: the note editor is spacious (${Math.round(daily.noteHeight)}px)`);
+  else fail(`${theme} popup: the note editor is only ${Math.round(daily.noteHeight)}px tall`);
+  if (daily.noteFont >= 12) pass(`${theme} popup: the note editor text is ${daily.noteFont}px`);
+  else fail(`${theme} popup: the note editor text is ${daily.noteFont}px`);
+  if (SHOT_THEMES.includes(theme)) await shot(page, `day-readability-popup-${theme}.png`, '#popupView');
 
-  // The compact 360 DIP window must still fit the taller number line.
+  // The compact 360 DIP window must still fit the daily panel.
   await setMode(page, 'popup', 360, 600);
   const compact = await page.evaluate(() => {
     const popupView = document.getElementById('popupView');
     return {
       clipped: popupView.scrollHeight > popupView.clientHeight + 1,
-      greg: parseFloat(getComputedStyle(document.querySelector('#popupGrid .day:not(.outside) .greg')).fontSize)
+      noteHeight: document.getElementById('popupNote')?.getBoundingClientRect().height ?? 0
     };
   });
   if (!compact.clipped) pass(`${theme} popup: nothing is clipped at 360x600`);
-  else fail(`${theme} popup: the 360x600 grid is clipped`);
-  if (Math.abs(compact.greg - GREG_POPUP_PX) < 0.1) pass(`${theme} popup: the compact grid keeps the ${GREG_POPUP_PX}px number`);
-  else fail(`${theme} popup: the compact grid number is ${compact.greg}px`);
+  else fail(`${theme} popup: the 360x600 daily panel is clipped`);
+  if (compact.noteHeight >= 100) pass(`${theme} popup: the compact panel keeps a spacious editor`);
+  else fail(`${theme} popup: the compact editor is ${Math.round(compact.noteHeight)}px tall`);
 
   for (const [width, height] of FULL_SIZES) {
     await setMode(page, 'full', width, height);

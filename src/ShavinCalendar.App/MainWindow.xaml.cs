@@ -27,16 +27,17 @@ public partial class MainWindow : Window
 {
     private const string WebHost = "shavin.local";
     private const string WebAppUrl = "https://shavin.local/index.html";
-    // Native dock window sizes in DIPs. The dock is an edge island: a wide
-    // capsule whose width and height match --dock-w/--dock-h in style.css;
-    // tests-js/dock-readability.test.js compares both declarations. Clock > day
-    // > month is the visual hierarchy.
-    private const int DockWidthSmall = 126;
-    private const int DockHeightSmall = 66;
-    private const int DockWidthMedium = 148;
-    private const int DockHeightMedium = 72;
-    private const int DockWidthLarge = 164;
-    private const int DockHeightLarge = 80;
+    // Native dock window sizes in DIPs. The dock is a small circular desktop
+    // control: width and height are equal at every scale and match
+    // --dock-w/--dock-h in style.css, plus the 4 DIP painted frame;
+    // tests-js/dock-readability.test.js compares both declarations. The circle
+    // carries no clock — today's two date lines sit below the mark.
+    private const int DockWidthSmall = 76;
+    private const int DockHeightSmall = 76;
+    private const int DockWidthMedium = 88;
+    private const int DockHeightMedium = 88;
+    private const int DockWidthLarge = 100;
+    private const int DockHeightLarge = 100;
     // Native popup sizes in DIPs.  The same three steps are declared in
     // js/core/appearance.js (POPUP_SIZES) and tests-js/appearance.test.js
     // compares both declarations, so change them together.
@@ -52,7 +53,7 @@ public partial class MainWindow : Window
     private const int FullMinHeight = 600;
     // Gap between the edge island and the work-area corner when no position is
     // stored. Small enough to read as an edge-anchored island, large enough to
-    // keep the capsule's shadow off the monitor border.
+    // keep the circle's shadow off the monitor border.
     private const double DockDefaultInsetDip = 12;
     // The popup keeps its own registry value so a dock move never rewrites the
     // popup choice.
@@ -3804,7 +3805,7 @@ public partial class MainWindow : Window
                   _lifecycle.ExitCommitted || _lifecycle.ShutdownInProgress
     };
 
-    // The capsule and the desktop are one window, so the real cursor is the only
+    // The circle and the desktop are one window, so the real cursor is the only
     // source of truth across the native/WebView boundary.  An unreadable cursor
     // or window rect counts as "over the dock": a dim is never applied on a
     // guess.
@@ -3930,7 +3931,7 @@ public partial class MainWindow : Window
     }
 
     // The UI owns the persisted dock scale; the host only applies the matching
-    // capsule box. An unknown value falls back to the medium default.
+    // circular box. An unknown value falls back to the medium default.
     private void ApplyDockSize(string? size)
     {
         var (nextWidth, nextHeight) = size switch
@@ -3943,7 +3944,7 @@ public partial class MainWindow : Window
         _dockWidth = nextWidth;
         _dockHeight = nextHeight;
         if (_mode != "dock" || !IsLoaded) return;
-        // The capsule changes box, so the previous region and the blur are
+        // The circle changes box, so the previous region and the blur are
         // retired the same way a dock/popup switch retires them.
         WindowEffects.SuspendBackdrop(this);
         _backdropSuspended = true;
@@ -4222,7 +4223,7 @@ public partial class MainWindow : Window
             ApplyWindowRegion();
             SaveDockPosition();
             _pendingPlacement = WindowState == WindowState.Minimized;
-            // The capsule box changed scale, so the pointer may no longer be
+            // The circle box changed scale, so the pointer may no longer be
             // over it: re-evaluate from the real cursor.
             RestartDockIdleDimming();
         }), DispatcherPriority.Loaded);

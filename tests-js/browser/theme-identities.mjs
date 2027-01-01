@@ -11,7 +11,7 @@ import { parseColor, compositeOver, contrastRatio, A11Y_TEXT_CONTRAST_MIN } from
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const LOCALES = [{ id: 'fa', browser: 'fa-IR' }, { id: 'en', browser: 'en-US' }];
-const BOX = { dock: { width: 148, height: 72 }, popup: { width: 400, height: 650 }, full: { width: 1180, height: 820 } };
+const BOX = { dock: { width: 88, height: 88 }, popup: { width: 400, height: 650 }, full: { width: 1180, height: 820 } };
 const dateParts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
   timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit'
 }).formatToParts(new Date()).map(({ type, value }) => [type, value]));
@@ -95,7 +95,11 @@ async function openSettings(page, from = 'full') {
     await page.keyboard.press('Escape');
     await page.locator('.modal-card').waitFor({ state: 'detached' });
   }
-  await page.locator(from === 'full' ? '#fullSettings' : '#popupSettings').click();
+  if (from !== 'full') {
+    await page.locator('#popupFull').click();
+    await page.waitForTimeout(250);
+  }
+  await page.locator('#fullSettings').click();
   await page.locator('#themePicker').waitFor({ state: 'visible' });
   await page.mouse.move(1, 1);
   await settle(page);
@@ -119,7 +123,7 @@ async function snapshot(page) {
     const body = getComputedStyle(document.body);
     return {
       tokens: Object.fromEntries(tokens.map((name) => [name, body.getPropertyValue(name).trim()])),
-      dock: style('#dockBtn'), mark: style('.dock-mark'), clock: style('#dockClock'),
+      dock: style('#dockBtn'), mark: style('.dock-mark'), primaryLine: style('#dockPrimary'),
       popup: style('#popupView'), popupPrimary: style('#popupFull'), popupField: style('#popupNote'),
       panel: style('.day-panel'), panelBody: style('.day-panel-body'), panelFade: style('.day-panel-fade'), heading: style('.day-panel h2'),
       full: style('#fullView'), primary: style('#todayBtn'), field: style('#fullNote'), tab: style('.tab.active'),
@@ -183,7 +187,7 @@ function readable(foreground, background, label) {
 function geometry(snapshot) {
   return [snapshot.panel.radius, snapshot.panel.borderWidth, snapshot.panel.shadow, snapshot.panelBody.padding, snapshot.panelBody.gap,
     snapshot.field.radius, snapshot.field.shadow, snapshot.primary.radius, snapshot.primary.image, snapshot.primary.shadow,
-    snapshot.day.radius, snapshot.dayNumber.radius, snapshot.heading.weight, snapshot.dock.mark.radius, snapshot.dock.clock.weight];
+    snapshot.day.radius, snapshot.dayNumber.radius, snapshot.heading.weight, snapshot.dock.mark.radius, snapshot.dock.primaryLine.weight];
 }
 
 try {
@@ -197,10 +201,10 @@ try {
         await theme(page, id);
         await mode(page, 'dock');
         const dock = await snapshot(page);
-        equal(dock.dock.radius, '32px', `${locale.id}/${id}: the native capsule remains a pill`);
+        equal(dock.dock.radius, '50%', `${locale.id}/${id}: the native circle remains a full circle`);
         equal(dock.mark.radius, dock.tokens['--island-mark-radius'], `${locale.id}/${id}: dock mark uses its own corner token`);
-        equal(dock.clock.weight, dock.tokens['--display-weight'], `${locale.id}/${id}: dock clock uses the display role`);
-        expect(dock.dock.shadow !== 'none', `${locale.id}/${id}: the capsule retains its visible ring`);
+        equal(dock.primaryLine.weight, dock.tokens['--display-weight'], `${locale.id}/${id}: dock primary line uses the display role`);
+        expect(dock.dock.shadow !== 'none', `${locale.id}/${id}: the circle retains its visible ring`);
 
         await mode(page, 'popup');
         const popup = await snapshot(page);

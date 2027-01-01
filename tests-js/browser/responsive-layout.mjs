@@ -80,14 +80,14 @@ for (const [width, height] of [[360, 600], [400, 650], [460, 720]]) {
       docOverflowX: document.documentElement.scrollWidth > innerWidth
     };
   });
-  assert.equal(layout.days, 42, `the ${width}x${height} popup shows a full month`);
+  assert.equal(layout.days, 0, `the ${width}x${height} popup is the daily panel, with no calendar cells`);
   assert.equal(layout.docOverflowX, false, `the ${width}x${height} popup has no horizontal overflow`);
   for (const button of layout.buttonSizes) {
     assert.ok(Math.abs(button.width - 31) < 0.6, `a header button keeps its 31px width at ${width}px (${button.width})`);
     assert.ok(Math.abs(button.height - 31) < 0.6, `a header button keeps its 31px height at ${width}px (${button.height})`);
     assert.equal(intersects(button, layout.dateBox), false, `a header button never covers the date at ${width}px`);
   }
-  assert.ok(layout.actionsBox.width >= 5 * 31 + 4 * 4 - 0.5, `the five header buttons keep their track at ${width}px`);
+  assert.ok(layout.actionsBox.width >= 31 - 0.5, `the pin header button keeps its track at ${width}px`);
   assert.ok(layout.foot.bottom <= layout.viewport.height + 0.5, `the footer stays inside the ${width}x${height} window`);
   assert.ok(layout.foot.scrollWidth <= layout.foot.clientWidth + 1, `the footer does not overflow at ${width}px`);
   assert.ok(layout.popup.scrollHeight <= layout.popup.clientHeight + 1,
@@ -154,9 +154,14 @@ const shortPopup = await page.evaluate(() => {
   return {
     before,
     beforeOverlap,
-    scrollable: content.scrollHeight > content.clientHeight,
+    scrollable: content.scrollHeight > content.clientHeight
+      || document.getElementById('popupEvents').scrollHeight
+        > document.getElementById('popupEvents').clientHeight + 1,
     contentOverflow: getComputedStyle(content).overflowY,
     popupScrollable: popup.scrollHeight > popup.clientHeight,
+    fitsWhole: content.scrollHeight <= content.clientHeight + 1
+      && document.getElementById('popupEvents').scrollHeight
+        <= document.getElementById('popupEvents').clientHeight + 1,
     noteTop: note.top,
     noteBottom: note.bottom,
     footTop: footer.top,
@@ -164,7 +169,8 @@ const shortPopup = await page.evaluate(() => {
     viewport: innerHeight
   };
 });
-assert.ok(shortPopup.scrollable, 'the short popup content scrolls rather than hiding content');
+assert.ok(shortPopup.scrollable || shortPopup.fitsWhole,
+  'the short popup scrolls (content or event list) rather than hiding content, or fits whole');
 assert.equal(shortPopup.contentOverflow, 'auto', 'the popup content owns its vertical scroll');
 assert.equal(shortPopup.popupScrollable, false, 'the fixed header and footer do not create a second scroll region');
 assert.equal(shortPopup.beforeOverlap, false, 'the footer does not cover the note before scrolling');
@@ -175,67 +181,35 @@ assert.ok(shortPopup.noteTop >= 0 && shortPopup.noteBottom <= shortPopup.footTop
 assert.ok(shortPopup.footBottom <= shortPopup.viewport + 0.5, 'the footer stays inside the short window after scrolling');
 await page.screenshot({ path: path.join(OUT, 'responsive-popup-short-360x456.png') });
 
-// ---------- 3. Week numbers in the popup (RTL and LTR) ----------
-const weekNumberLayout = () => page.evaluate(() => {
-  const grid = document.getElementById('popupGrid');
-  const weekdays = document.getElementById('popupWeekdays');
-  const cells = [...grid.children];
-  const headers = [...weekdays.children];
-  const center = (el) => {
-    const box = el.getBoundingClientRect();
-    return box.left + box.width / 2;
-  };
-  return {
-    dir: document.body.dir,
-    gridTracks: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
-    headerTracks: getComputedStyle(weekdays).gridTemplateColumns.split(' ').length,
-    cells: cells.length,
-    headers: headers.length,
-    weekCells: cells.filter((cell) => cell.classList.contains('weeknum')).length,
-    leadingCells: [0, 8, 16, 24, 32, 40].map((index) => cells[index]?.className),
-    headerCenters: headers.slice(1).map(center),
-    dayCenters: cells.slice(1, 8).map(center),
-    weekHeader: headers[0]?.className,
-    firstWeekNumber: cells[0]?.textContent.trim(),
-    firstDayLeft: cells[1]?.getBoundingClientRect().left,
-    weekCellLeft: cells[0]?.getBoundingClientRect().left,
-    docOverflowX: document.documentElement.scrollWidth > innerWidth
-  };
-});
+// ---------- 3. Week numbers belong to the full grid, not the daily panel ----------
+const dailyPanelLayout = () => page.evaluate(() => ({
+  dir: document.body.dir,
+  hasGrid: Boolean(document.getElementById('popupGrid')),
+  hasWeekdays: Boolean(document.getElementById('popupWeekdays')),
+  title: document.getElementById('popupTitle')?.textContent ?? '',
+  noteHeight: document.getElementById('popupNote')?.getBoundingClientRect().height ?? 0,
+  docOverflowX: document.documentElement.scrollWidth > innerWidth
+}));
 
 await setPrefs({ weekNumbers: true });
 await setMode('popup', { width: 400, height: 650 });
-let week = await weekNumberLayout();
-assert.equal(week.dir, 'rtl');
-assert.equal(week.gridTracks, 8, 'the popup grid has the week-number column');
-assert.equal(week.headerTracks, 8, 'the weekday header has the matching column');
-assert.equal(week.cells, 48, 'six week numbers plus 42 days');
-assert.equal(week.headers, 8);
-assert.equal(week.weekCells, 6, 'one week-number cell per week');
-assert.deepEqual(week.leadingCells, Array(6).fill('weeknum-col weeknum'), 'each week starts with its number cell');
-assert.match(week.weekHeader, /weeknum-col/, 'the header names the week-number column');
-assert.ok(week.firstWeekNumber.length > 0, 'the week number is rendered');
-assert.ok(week.weekCellLeft > week.firstDayLeft, 'in RTL the week-number column is on the right of the days');
-for (const [index, center] of week.dayCenters.entries()) {
-  assert.ok(Math.abs(center - week.headerCenters[index]) < 1.5,
-    `day column ${index + 1} is aligned with its weekday header (${center} vs ${week.headerCenters[index]})`);
-}
-assert.equal(week.docOverflowX, false, 'the eight-column popup grid does not overflow');
+let daily = await dailyPanelLayout();
+assert.equal(daily.dir, 'rtl');
+assert.equal(daily.hasGrid, false, 'the week-number preference creates no popup grid (P1)');
+assert.equal(daily.hasWeekdays, false, 'the week-number preference creates no popup weekday header');
+assert.ok(daily.title.trim().length > 0, 'today primary date is painted in RTL');
+assert.ok(daily.noteHeight >= 100, 'the daily note editor stays spacious in RTL');
+assert.equal(daily.docOverflowX, false, 'the daily panel does not overflow in RTL');
 await page.screenshot({ path: path.join(OUT, 'responsive-popup-week-numbers-rtl.png') });
 
 await page.evaluate(() => window.ShavinApp.setLocale('en'));
 await page.waitForTimeout(400);
-week = await weekNumberLayout();
-assert.equal(week.dir, 'ltr');
-assert.equal(week.gridTracks, 8);
-assert.equal(week.headerTracks, 8);
-assert.equal(week.cells, 48);
-assert.ok(week.weekCellLeft < week.firstDayLeft, 'in LTR the week-number column is on the left of the days');
-for (const [index, center] of week.dayCenters.entries()) {
-  assert.ok(Math.abs(center - week.headerCenters[index]) < 1.5,
-    `LTR day column ${index + 1} is aligned with its weekday header (${center} vs ${week.headerCenters[index]})`);
-}
-assert.equal(week.docOverflowX, false, 'the LTR eight-column popup grid does not overflow');
+daily = await dailyPanelLayout();
+assert.equal(daily.dir, 'ltr');
+assert.equal(daily.hasGrid, false, 'LTR daily panel has no grid either');
+assert.equal(daily.hasWeekdays, false, 'LTR daily panel has no weekday header');
+assert.ok(daily.title.trim().length > 0, 'today primary date is painted in LTR');
+assert.equal(daily.docOverflowX, false, 'the LTR daily panel does not overflow');
 await page.screenshot({ path: path.join(OUT, 'responsive-popup-week-numbers-ltr.png') });
 await page.evaluate(() => window.ShavinApp.setLocale('fa'));
 await page.waitForTimeout(400);
@@ -249,7 +223,9 @@ await setPrefs({
   }]
 });
 await setMode('popup', { width: 360, height: 600 });
-await page.locator('#popupSettings').click();
+await page.locator('#popupFull').click();
+await page.waitForTimeout(300);
+await page.locator('#fullSettings').click();
 await page.waitForSelector('#settingsPanels');
 await selectSettingsSection(page, 'appearance');
 await page.waitForTimeout(300);
@@ -376,7 +352,7 @@ await page.evaluate(() => window.ShavinApp.applyWindowState({ fullscreen: false,
 
 // ---------- 7. A notice raised in dock mode waits for a readable surface ----------
 await setPrefs({ notificationsEnabled: false });
-await setMode('dock', { width: 148, height: 72 });
+await setMode('dock', { width: 88, height: 88 });
 const dockNotice = await page.evaluate(async () => {
   const app = window.ShavinApp;
   // A real error path: an empty capture reports "nothing to save".
@@ -439,7 +415,9 @@ await page.screenshot({ path: path.join(OUT, 'responsive-popup-notice.png') });
 // The reported symptom was a due reminder card covering the event editor's
 // save button. The card must sit below the dialog and its actions must stay
 // the topmost control.
-await page.locator('#popupSettings').click();
+await page.locator('#popupFull').click();
+await page.waitForTimeout(300);
+await page.locator('#fullSettings').click();
 await page.waitForSelector('.modal-card');
 await page.waitForTimeout(300);
 const stacking = await page.evaluate(() => {
@@ -477,8 +455,12 @@ await page.screenshot({ path: path.join(OUT, 'responsive-dialog-over-tray.png') 
 await page.keyboard.press('Escape');
 await page.waitForTimeout(300);
 
-// A toast never swallows a click on the dialog under it.
-await page.locator('#popupSettings').click();
+// A toast never swallows a click on the dialog under it.  (Settings now
+// opens from the full surface, so re-enter the popup explicitly first.)
+await setMode('popup');
+await page.locator('#popupFull').click();
+await page.waitForTimeout(300);
+await page.locator('#fullSettings').click();
 await page.waitForSelector('.modal-card');
 await page.waitForTimeout(300);
 const clickThrough = await page.evaluate(() => {

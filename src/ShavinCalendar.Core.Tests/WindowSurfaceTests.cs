@@ -6,43 +6,45 @@ namespace ShavinCalendar.Core.Tests;
 /// <summary>
 /// Native window shape and surface-switch cleanup. The dock residue is a
 /// stale composition surface from the previous box, so the plan has to name
-/// the exact new shape and the union of the old and new boxes. The dock is the
-/// approved wide capsule, so its region radius is a full pill (half the height).
+/// the exact new shape and the union of the old and new boxes. The dock is a
+/// circle in a square native window, so its region radius is the full
+/// diameter (the whole width and height).
 /// </summary>
 public sealed class WindowSurfaceTests
 {
     [Theory]
-    [InlineData(1.0, 148, 72)]
-    [InlineData(1.25, 185, 90)]
-    [InlineData(1.5, 222, 108)]
-    [InlineData(2.0, 296, 144)]
-    public void The_medium_capsule_region_scales_with_the_monitor(
+    [InlineData(1.0, 88, 88)]
+    [InlineData(1.25, 110, 110)]
+    [InlineData(1.5, 132, 132)]
+    [InlineData(2.0, 176, 176)]
+    public void The_medium_circle_region_scales_with_the_monitor(
         double scale, int expectedWidth, int expectedHeight)
     {
-        var plan = WindowSurface.Plan("dock", false, false, 148, 72, 148, 72, scale, scale);
+        var plan = WindowSurface.Plan("dock", false, false, 88, 88, 88, 88, scale, scale);
 
         Assert.False(plan.Square);
         Assert.Equal(expectedWidth, plan.WidthPx);
         Assert.Equal(expectedHeight, plan.HeightPx);
-        // A pill: the corner diameter is the whole window height, never a
-        // fraction of the box, so the capsule stays fully rounded at every size.
+        // A circle: the corner diameter is the whole window, never a fraction
+        // of the box, so the dock stays fully round at every size and scale.
         Assert.Equal(expectedHeight, plan.RadiusPx);
+        Assert.Equal(expectedWidth, plan.RadiusPx);
         Assert.NotEqual((int)Math.Round(expectedWidth * 0.33), plan.RadiusPx);
     }
 
     [Theory]
-    [InlineData(126, 66)]
-    [InlineData(164, 80)]
-    public void Every_dock_scale_keeps_a_full_pill_radius(int width, int height)
+    [InlineData(76, 76)]
+    [InlineData(100, 100)]
+    public void Every_dock_scale_keeps_a_full_circle_radius(int width, int height)
     {
         var plan = WindowSurface.Plan("dock", false, false, width, height, width, height, 1, 1);
 
         Assert.Equal(width, plan.WidthPx);
         Assert.Equal(height, plan.HeightPx);
         Assert.Equal(height, plan.RadiusPx);
-        // A capsule is wider than it is tall, so the pill never collapses into a
-        // circle: the painted island keeps its horizontal proportion.
-        Assert.True(plan.WidthPx > plan.HeightPx);
+        // The native dock window is square, so the region is a true circle:
+        // its diameter is the whole width and the whole height at once.
+        Assert.Equal(plan.WidthPx, plan.HeightPx);
     }
 
     [Fact]
@@ -71,10 +73,10 @@ public sealed class WindowSurfaceTests
     [Fact]
     public void An_invalid_scale_falls_back_to_one_instead_of_a_zero_region()
     {
-        var plan = WindowSurface.Plan("dock", false, false, 148, 72, 148, 72, 0, double.NaN);
+        var plan = WindowSurface.Plan("dock", false, false, 88, 88, 88, 88, 0, double.NaN);
 
-        Assert.Equal(148, plan.WidthPx);
-        Assert.Equal(72, plan.HeightPx);
+        Assert.Equal(88, plan.WidthPx);
+        Assert.Equal(88, plan.HeightPx);
         Assert.True(plan.RadiusPx > 0);
     }
 
@@ -94,10 +96,10 @@ public sealed class WindowSurfaceTests
     [Fact]
     public void A_surface_switch_is_only_a_new_shape_when_the_box_or_mode_changes()
     {
-        var dock = WindowSurface.Plan("dock", false, false, 148, 72, 148, 72, 1, 1);
-        var dockAgain = WindowSurface.Plan("dock", false, false, 148, 72, 148, 72, 1, 1);
+        var dock = WindowSurface.Plan("dock", false, false, 88, 88, 88, 88, 1, 1);
+        var dockAgain = WindowSurface.Plan("dock", false, false, 88, 88, 88, 88, 1, 1);
         var popup = WindowSurface.Plan("popup", false, false, 400, 650, 400, 650, 1, 1);
-        var dockLarge = WindowSurface.Plan("dock", false, false, 164, 80, 164, 80, 1, 1);
+        var dockLarge = WindowSurface.Plan("dock", false, false, 100, 100, 100, 100, 1, 1);
 
         Assert.Equal(dock.Signature, dockAgain.Signature);
         Assert.NotEqual(dock.Signature, popup.Signature);

@@ -178,8 +178,11 @@ const meter = (page) => page.evaluate(() => {
 
   // Settings shows the same measurement.
   await page.evaluate(() => window.ShavinHost.hostModeChanged('popup'));
-  await page.waitForSelector('#popupSettings', { state: 'visible' });
-  await page.click('#popupSettings');
+  await page.waitForSelector('#popupFull', { state: 'visible' });
+  await page.click('#popupFull');
+  await page.waitForTimeout(300);
+  await page.waitForSelector('#fullSettings', { state: 'visible' });
+  await page.click('#fullSettings');
   await page.waitForSelector('#settingsPanels');
   await selectSettingsSection(page, 'storage');
   await page.waitForSelector('#storageCapacity .storage-meter-text');

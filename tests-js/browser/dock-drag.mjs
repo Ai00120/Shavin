@@ -253,7 +253,9 @@ assert.ok(
 // AC-3: the settings surface exposes the same value.
 await page.locator('#dockBtn').click();
 await page.waitForTimeout(120);
-await page.locator('#popupSettings').click();
+await page.locator('#popupFull').click();
+await page.waitForTimeout(300);
+await page.locator('#fullSettings').click();
 await page.waitForTimeout(250);
 await selectSettingsSection(page, 'dock');
 const snapSelect = page.locator('#modalRoot select:has(option[value="8"])');

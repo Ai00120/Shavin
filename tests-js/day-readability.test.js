@@ -45,7 +45,7 @@ const THEME_BLOCKS = [
   ['nordic', 'body[data-theme="nordic"]']
 ];
 
-test('the secondary number is a token-based readable line in both grids', () => {
+test('the secondary number is a token-based readable line in the month grid', () => {
   const base = rule('.day .greg');
   assert.match(base, /font-weight:500/, 'the Gregorian number keeps a 500 weight');
   assert.match(base, /color:var\(--muted\)/, 'the Gregorian number uses the readable muted token');
@@ -53,17 +53,13 @@ test('the secondary number is a token-based readable line in both grids', () => 
 
   const full = rule('.month-view .day .greg');
   assert.match(full, /font-size:var\(--fs-10\)/, 'the full month Gregorian number reads the 10px token');
-  // P2-6: the compact cell keeps every line at or above the 10px floor.
-  assert.match(rule('.popup .day .greg'), /font-size:var\(--fs-10\)/, 'the popup reaches the 10px floor instead of 9px');
 });
 
-test('the compact cell carries no sub-10px holiday glyph', () => {
-  // P2-6: an 8px mark under the number was the last sub-10px text in a 49px
-  // cell.  The popup states a holiday with a dotted underline on the number
-  // (a non-colour cue, like the weekend) and the day's accessible name; the
-  // full month keeps the mark.
-  assert.match(rule('.popup .day-mark'), /display:none/, 'the compact cell paints no holiday glyph');
-  assert.match(rule('.popup .day.holiday .num'), /text-decoration:underline/, 'the holiday stays a shape cue on the number');
+test('the daily panel carries no day cells or sub-10px holiday glyph', () => {
+  // P1: the quick panel is a today-only writing surface with no month grid,
+  // so there is no compact cell to carry a holiday glyph at all.  The full
+  // month keeps the token-based mark.
+  assert.doesNotMatch(rule('.popup'), /\.day\b/, 'the popup surface paints no day cells');
   assert.match(rule('.day-mark'), /font-size:var\(--fs-8\)/, 'the full month still paints the token-based mark');
 });
 

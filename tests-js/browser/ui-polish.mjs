@@ -280,18 +280,17 @@ try {
     await assertFocus(page, '#popupPin', 'dark pin');
     await page.screenshot({ path: path.join(OUT, 'ui-polish-dark-popup.png') });
     await assertFocus(page, '#popupFull', 'dark primary button');
-    await assertFocus(page, '#popupSettings', 'dark subtle button');
     await assertFocus(page, '#popupNote', 'dark text field');
-    await assertFocus(page, '#popupGrid .day:not(.outside)', 'dark day cell');
+    await assertFocus(page, '#popupClearNote', 'dark clear button');
 
     await assertHoverBackground(page, '#popupPin', 'dark icon button');
-    await assertHoverBackground(page, '#popupGrid .day:not(.outside)', 'dark day cell');
+    await assertHoverBackground(page, '#popupClose', 'dark close button');
     await assertHoverBackground(page, '#popupEvents .quick-item', 'dark list row');
     const primaryHover = await hoverState(page, '#popupFull');
     assert.ok(filterBrightness(primaryHover.hover.filter) > 1, 'dark primary button brightens on hover');
 
     await assertPressed(page, '#popupPin', 'dark icon button');
-    await assertPressed(page, '#popupGrid .day:not(.outside)', 'dark day cell');
+    await assertPressed(page, '#popupClose', 'dark close button');
     await assertPressed(page, '#popupFull', 'dark primary button', { primary: true });
 
     await assertScrollbars(page, '#popupEvents', {
@@ -316,9 +315,8 @@ try {
     assert.ok(!pin.boxShadow.includes('240, 207, 148'), 'the pin never uses the sticky gold as its focus ring');
     await page.screenshot({ path: path.join(OUT, 'ui-polish-light-popup-focus.png') });
     await assertFocus(page, '#popupFull', 'light primary button');
-    await assertFocus(page, '#popupSettings', 'light subtle button');
     await assertFocus(page, '#popupNote', 'light text field');
-    await assertFocus(page, '#popupGrid .day:not(.outside)', 'light day cell');
+    await assertFocus(page, '#popupClearNote', 'light clear button');
     await page.screenshot({ path: path.join(OUT, 'ui-polish-light-popup-day-focus.png') });
     await assertScrollbars(page, '#popupEvents', {
       thumb: 'rgba(48, 78, 150, 0.3)',
@@ -328,15 +326,15 @@ try {
 
     await assertHoverBackground(page, '#popupPin', 'light icon button');
     await page.screenshot({ path: path.join(OUT, 'ui-polish-light-popup-hover.png') });
-    await assertHoverBackground(page, '#popupGrid .day:not(.outside)', 'light day cell');
+    await assertHoverBackground(page, '#popupClose', 'light close button');
     await assertHoverBackground(page, '#popupEvents .quick-item', 'light list row');
     const primaryHover = await hoverState(page, '#popupFull');
     assert.ok(filterBrightness(primaryHover.hover.filter) > 1, 'light primary button brightens on hover');
 
     await assertPressed(page, '#popupPin', 'light icon button');
-    const dayBox = await page.locator('#popupGrid .day:not(.outside)').first().boundingBox();
-    await page.locator('#popupGrid .day:not(.outside)').first().hover();
-    await page.mouse.move(dayBox.x + dayBox.width / 2, dayBox.y + dayBox.height / 2);
+    const closeBox = await page.locator('#popupClose').boundingBox();
+    await page.locator('#popupClose').hover();
+    await page.mouse.move(closeBox.x + closeBox.width / 2, closeBox.y + closeBox.height / 2);
     await page.mouse.down();
     await page.waitForTimeout(180);
     await page.screenshot({ path: path.join(OUT, 'ui-polish-light-popup-active.png') });

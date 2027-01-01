@@ -67,13 +67,12 @@ const seeded = await page.evaluate(() => {
 });
 assert.equal(seeded.zone, 'Asia/Tehran', 'the app uses the zone of the browser context');
 
-// Reach the page from the popup shortcut (P2 surface).
-await page.evaluate(() => window.ShavinBridge.mode('popup'));
-await page.waitForTimeout(300);
-assert.equal(await page.locator('#popupNowNext').getAttribute('title'), 'الان و بعدش');
-await page.locator('#popupNowNext').click();
+// P1: the daily popup carries no Now & Next shortcut; the page is reached
+// from the full surface (grouped menu), exercised again below.
+assert.equal(await page.locator('#popupNowNext').count(), 0, 'the daily panel has no now/next button');
+await page.evaluate(() => { window.ShavinApp.setView('nownext'); window.ShavinApp.openFull(); });
 await page.waitForTimeout(400);
-assert.equal(await page.evaluate(() => document.body.dataset.mode), 'full', 'the popup shortcut opens the full surface');
+assert.equal(await page.evaluate(() => document.body.dataset.mode), 'full', 'opening the full surface shows the page');
 assert.equal(await page.evaluate(() => window.ShavinApp.viewMode), 'nownext');
 
 // Reach the page from the tab as well.

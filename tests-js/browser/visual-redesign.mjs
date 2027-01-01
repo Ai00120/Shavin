@@ -187,29 +187,26 @@ async function assertNoPageOverflow(page, label) {
 }
 
 // ---------- dock ----------
-// The native dock window is the painted capsule plus a 4 DIP transparent frame
-// (MainWindow.DockWidth*/DockHeight*). The island is measured inside its real
-// window box, so a badge that sat in the window corner instead of on the
-// capsule, or a capsule that overflowed its frame, would be visible here.
+// The native dock window is the painted circle plus a 4 DIP transparent frame
+// (MainWindow.DockWidth*/DockHeight*). The circle is measured inside its real
+// square window box, so a circle that overflowed its frame, or date text
+// poking through the round edge, would be visible here.
 //
 // Chromium proves the painted geometry only: the native box, its DPI scaling
 // and the work-area clamp are Core contracts (WindowSurfaceTests,
 // DockGeometryTests, tests-js/dock-readability.test.js). Real WPF/WebView2
 // placement, snapping and taskbar interaction are NOT RUN.
 const DOCK_WINDOW = {
-  small: { width: 126, height: 66 },
-  medium: { width: 148, height: 72 },
-  large: { width: 164, height: 80 }
+  small: { width: 76, height: 76 },
+  medium: { width: 88, height: 88 },
+  large: { width: 100, height: 100 }
 };
 const DOCK_ISLAND = {
-  small: { width: 118, height: 58 },
-  medium: { width: 140, height: 64 },
-  large: { width: 156, height: 72 }
+  small: { width: 68, height: 68 },
+  medium: { width: 80, height: 80 },
+  large: { width: 92, height: 92 }
 };
 const DOCK_FRAME_DIP = 4;
-// A capsule is noticeably wider than it is tall; the medium island is 2.2:1.
-const CAPSULE_MIN_RATIO = 1.8;
-const CAPSULE_MAX_RATIO = 2.4;
 
 async function checkDock(page, label) {
   await page.setViewportSize(DOCK_BOX);
@@ -228,93 +225,96 @@ async function checkDock(page, label) {
         const rect = element.getBoundingClientRect();
         return {
           top: rect.top,
+          left: rect.left,
+          right: rect.right,
+          bottom: rect.bottom,
           width: rect.width,
           height: rect.height,
           scrollWidth: element.scrollWidth,
           clientWidth: element.clientWidth,
-          fontSize: Number.parseFloat(getComputedStyle(element).fontSize)
+          fontSize: Number.parseFloat(getComputedStyle(element).fontSize),
+          text: element.textContent
         };
       };
-      const badge = document.getElementById('dockBadge');
-      const badgeVisible = badge && !badge.classList.contains('hidden');
+      const orbRect = orbElement.getBoundingClientRect();
+      // Computed border-radius keeps the percentage: resolve it against the
+      // box width so the full-circle check compares lengths with lengths.
+      const radiusRaw = orbStyle.borderTopLeftRadius.trim();
+      const radiusPx = radiusRaw.endsWith('%')
+        ? (Number.parseFloat(radiusRaw) / 100) * orbRect.width
+        : Number.parseFloat(radiusRaw);
       return {
         viewport: { width: innerWidth, height: innerHeight },
         orb: {
           ...box(orbElement),
-          radius: Number.parseFloat(orbStyle.borderTopLeftRadius),
+          radius: radiusPx,
           transitionDuration: orbStyle.transitionDuration,
           animationName: orbStyle.animationName,
           boxShadow: orbStyle.boxShadow
         },
+        center: { x: orbRect.left + orbRect.width / 2, y: orbRect.top + orbRect.height / 2 },
+        hasClock: Boolean(document.getElementById('dockClock')),
+        hasBadge: Boolean(document.getElementById('dockBadge')),
         mark: box(document.querySelector('.dock-mark')),
-        indicator: box(document.querySelector('.dock-indicator')),
-        badge: badgeVisible ? box(badge) : null,
-        clock: line('.dock-clock'),
-        day: line('.dock-day'),
-        month: line('.dock-month')
+        primary: line('.dock-primary'),
+        gregorian: line('.dock-gregorian')
       };
     });
     const tag = `${label} dock ${size}`;
     const island = DOCK_ISLAND[size];
     const native = DOCK_WINDOW[size];
-    // 1/2: the painted capsule and its native box are the approved pair.
+    // 1/2: the painted circle and its native square box are the approved pair.
     expect(Math.abs(dock.orb.width - island.width) <= 0.5 && Math.abs(dock.orb.height - island.height) <= 0.5,
-      `${tag}: the painted island is ${island.width}x${island.height} (measured ${dock.orb.width}x${dock.orb.height})`);
+      `${tag}: the painted circle is ${island.width}x${island.height} (measured ${dock.orb.width}x${dock.orb.height})`);
     expect(dock.viewport.width === native.width && dock.viewport.height === native.height,
       `${tag}: the measurement box is the native ${native.width}x${native.height} DIP window`);
-    // 5: the 4 DIP transparent frame is on all four sides, so the island is
+    // 5: the 4 DIP transparent frame is on all four sides, so the circle is
     // centred inside the window the host places at the desktop edge.
     expect(Math.abs(dock.orb.left - DOCK_FRAME_DIP) <= 0.5 && Math.abs(dock.orb.top - DOCK_FRAME_DIP) <= 0.5,
-      `${tag}: the island starts one 4 DIP frame inside the window (${dock.orb.left},${dock.orb.top})`);
+      `${tag}: the circle starts one 4 DIP frame inside the window (${dock.orb.left},${dock.orb.top})`);
     expect(Math.abs((dock.viewport.width - dock.orb.right) - DOCK_FRAME_DIP) <= 0.5
       && Math.abs((dock.viewport.height - dock.orb.bottom) - DOCK_FRAME_DIP) <= 0.5,
-      `${tag}: the island keeps the frame on the inline and block end`);
-    // 3: horizontal capsule proportions.
-    const ratio = dock.orb.width / dock.orb.height;
-    expect(ratio >= CAPSULE_MIN_RATIO && ratio <= CAPSULE_MAX_RATIO,
-      `${tag}: the island is a wide capsule (${ratio.toFixed(2)}:1)`);
-    // 4: the capsule keeps its full pill radius (half the painted height).
-    expect(Math.abs(dock.orb.radius - dock.orb.height / 2) <= 1,
-      `${tag}: the corner radius is a full pill (${dock.orb.radius})`);
-    expect(Math.abs(dock.orb.radius - dock.orb.width * 0.33) > 1,
-      `${tag}: the radius is not the old 33% square-dock proportion (${dock.orb.radius})`);
+      `${tag}: the circle keeps the frame on the inline and block end`);
+    // 3/4: circular proportions and a full-circle radius.
+    expect(Math.abs(dock.orb.width - dock.orb.height) <= 0.5,
+      `${tag}: the island is a circle (${dock.orb.width}x${dock.orb.height})`);
+    expect(Math.abs(dock.orb.radius - dock.orb.width / 2) <= 1,
+      `${tag}: the corner radius is a full circle (${dock.orb.radius})`);
     expect(dock.orb.boxShadow !== 'none', `${tag}: the island keeps a themed surface depth`);
-    for (const line of ['clock', 'day', 'month']) {
+    expect(dock.hasClock === false, `${tag}: no clock is rendered in the dock`);
+    expect(dock.hasBadge === false, `${tag}: no badge is rendered in the dock`);
+    for (const line of ['primary', 'gregorian']) {
       expect(dock[line].scrollWidth <= dock[line].clientWidth + 1, `${tag}: the ${line} line is not clipped (${dock[line].scrollWidth}/${dock[line].clientWidth})`);
       expect(dock[line].width > 0 && dock[line].height > 0, `${tag}: the ${line} line paints a real box`);
+      expect(dock[line].text.trim().length > 0, `${tag}: the ${line} line carries a date`);
+      // The painted text rect stays inside the painted circle, corners too.
+      const radius = dock.orb.width / 2;
+      for (const [x, y] of [
+        [dock[line].left, dock[line].top], [dock[line].right, dock[line].top],
+        [dock[line].left, dock[line].bottom], [dock[line].right, dock[line].bottom]
+      ]) {
+        expect(Math.hypot(x - dock.center.x, y - dock.center.y) <= radius + 1,
+          `${tag}: the ${line} line stays inside the circle`);
+      }
     }
-    // 8: clock > date > month.
-    expect(dock.clock.fontSize > dock.day.fontSize && dock.day.fontSize > dock.month.fontSize,
-      `${tag}: the clock > day > month hierarchy survives painting`);
-    // The identity mark and the accent indicator stay inside the pill.
-    for (const [name, rect] of [['mark', dock.mark], ['indicator', dock.indicator]]) {
-      expect(rect.left >= dock.orb.left - 0.5 && rect.right <= dock.orb.right + 0.5
-        && rect.top >= dock.orb.top - 0.5 && rect.bottom <= dock.orb.bottom + 0.5,
-        `${tag}: the ${name} stays inside the capsule`);
-    }
-    // 7: the badge is not clipped and never covers the clock.
-    if (dock.badge) {
-      expect(dock.badge.left >= dock.orb.left - 0.5 && dock.badge.top >= dock.orb.top - 0.5
-        && dock.badge.right <= dock.orb.right + 0.5 && dock.badge.bottom <= dock.orb.bottom + 0.5,
-        `${tag}: the event badge stays inside the painted capsule`);
-      expect(dock.badge.width <= dock.orb.width * 0.35, `${tag}: the badge does not swamp the capsule`);
-      // The badge sits on the identity coin at the inline end of the capsule,
-      // so it must not reach the clock/day block at all.
-      expect(!intersects(dock.badge, dock.clock), `${tag}: the badge never covers the clock line`);
-      expect(!intersects(dock.badge, dock.day) && !intersects(dock.badge, dock.month),
-        `${tag}: the badge never covers the day or the month`);
-    } else {
-      expect(false, `${tag}: the seeded day must show an event badge`);
-    }
-    // 11: this context runs with prefers-reduced-motion, so the capsule paints
+    // 8: primary date over the subordinate gregorian line.
+    expect(dock.primary.fontSize > dock.gregorian.fontSize,
+      `${tag}: the primary > gregorian hierarchy survives painting`);
+    expect(/\S+\s+\S+/.test(dock.primary.text), `${tag}: the primary line reads as day + month (${dock.primary.text})`);
+    expect(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s*$/.test(dock.gregorian.text.trim()),
+      `${tag}: the gregorian line ends with a month abbreviation (${dock.gregorian.text})`);
+    // The identity mark stays inside the circle.
+    expect(dock.mark.left >= dock.orb.left - 0.5 && dock.mark.right <= dock.orb.right + 0.5
+      && dock.mark.top >= dock.orb.top - 0.5 && dock.mark.bottom <= dock.orb.bottom + 0.5,
+      `${tag}: the mark stays inside the circle`);
+    // 11: this context runs with prefers-reduced-motion, so the circle paints
     // no transition and no entrance animation.
-    expect(/^0s/.test(dock.orb.transitionDuration), `${tag}: reduced motion cancels the capsule transition (${dock.orb.transitionDuration})`);
-    expect(dock.orb.animationName === 'none', `${tag}: reduced motion cancels the capsule animation`);
+    expect(/^0s/.test(dock.orb.transitionDuration), `${tag}: reduced motion cancels the circle transition (${dock.orb.transitionDuration})`);
+    expect(dock.orb.animationName === 'none', `${tag}: reduced motion cancels the circle animation`);
   }
   const dockContrast = await measureContrast(page, [
-    { name: 'clock-on-island', fg: '.dock-clock', bg: '#dockBtn' },
-    { name: 'day-on-island', fg: '.dock-day', bg: '#dockBtn' },
-    { name: 'month-on-island', fg: '.dock-month', bg: '#dockBtn' }
+    { name: 'primary-on-island', fg: '.dock-primary', bg: '#dockBtn' },
+    { name: 'gregorian-on-island', fg: '.dock-gregorian', bg: '#dockBtn' }
   ]);
   for (const item of dockContrast) {
     expect(!item.missing && item.ratio >= 4.5,
@@ -324,7 +324,7 @@ async function checkDock(page, label) {
   await page.waitForTimeout(200);
 }
 
-// 12: the capsule still opens the popup and returns to the dock in one step.
+// 12: the circle still opens the popup and returns to the dock in one step.
 async function checkDockToPopup(page, label) {
   await page.setViewportSize(DOCK_WINDOW.medium);
   await setMode(page, 'dock');
@@ -338,7 +338,7 @@ async function checkDockToPopup(page, label) {
       dockHidden: dock.classList.contains('hidden')
     };
   });
-  expect(opened.popupVisible && opened.dockHidden, `${label}: a click on the capsule opens the popup`);
+  expect(opened.popupVisible && opened.dockHidden, `${label}: a click on the circle opens the popup`);
   await page.setViewportSize(POPUP_BOX);
   await page.evaluate(() => window.ShavinBridge.close());
   await page.waitForTimeout(320);
@@ -350,7 +350,7 @@ async function checkDockToPopup(page, label) {
       popupHidden: popup.classList.contains('hidden')
     };
   });
-  expect(closed.dockVisible && closed.popupHidden, `${label}: closing the popup returns to the capsule`);
+  expect(closed.dockVisible && closed.popupHidden, `${label}: closing the popup returns to the circle`);
 }
 
 // ---------- popup ----------
@@ -372,15 +372,6 @@ async function gridMetrics(page, gridSelector) {
       gridBox: grid.getBoundingClientRect().toJSON()
     };
   }, gridSelector);
-}
-
-async function weekdayAligned(page) {
-  return page.evaluate(() => {
-    const labels = [...document.querySelectorAll('#popupWeekdays span')].map((label) => label.getBoundingClientRect());
-    const cells = [...document.querySelectorAll('#popupGrid .day')].slice(0, 7).map((cell) => cell.getBoundingClientRect());
-    const drift = labels.map((label, index) => Math.abs((label.left + label.right) / 2 - (cells[index].left + cells[index].right) / 2));
-    return { labels: labels.length, cells: cells.length, drift: Math.max(...drift) };
-  });
 }
 
 async function checkPopup(page, label) {
@@ -426,45 +417,36 @@ async function checkPopup(page, label) {
   }
   expect(chrome.footer.top >= chrome.popup.top, `${label} popup: the footer sits below the content`);
   expect(chrome.list.bottom <= chrome.footer.top + 1, `${label} popup: the event list never overlaps the footer`);
-  expect(chrome.note.height >= 43 && chrome.note.height <= 133,
-    `${label} popup: the day note stays compact (${chrome.note.height}px, max ${chrome.noteGrows})`);
+  expect(chrome.note.height >= 150,
+    `${label} popup: the daily note editor is prominent (${chrome.note.height}px, max ${chrome.noteGrows})`);
   expect(chrome.note.top >= chrome.popup.top - 1 && chrome.note.bottom <= chrome.popup.bottom + 1,
     `${label} popup: the note stays inside the surface`);
 
-  const grid = await gridMetrics(page, '#popupGrid');
-  expect(grid.count === 42, `${label} popup: the grid paints six weeks (${grid.count})`);
-  expect(Math.max(...grid.columns) - Math.min(...grid.columns) <= 1,
-    `${label} popup: the seven columns are equal (${grid.columns.map((value) => value.toFixed(1)).join(', ')})`);
-  expect(Math.max(...grid.rows) <= 1, `${label} popup: every row is the same height (${grid.rows.join(', ')})`);
-  expect(grid.cellHeight >= 30, `${label} popup: a day cell keeps a readable height (${grid.cellHeight})`);
-  expect(grid.cellWidth >= 30, `${label} popup: a day cell keeps a readable width (${grid.cellWidth})`);
-
-  const weekdays = await weekdayAligned(page);
-  expect(weekdays.labels === 7 && weekdays.cells === 7, `${label} popup: seven weekday labels meet seven cells`);
-  expect(weekdays.drift <= 2, `${label} popup: the weekday header sits over its column (${weekdays.drift.toFixed(2)}px)`);
-
-  const states = await page.evaluate(() => {
-    const today = document.querySelector('#popupGrid .day.today .num');
-    const todayRect = today ? today.getBoundingClientRect().toJSON() : null;
-    const selected = document.querySelector('#popupGrid .day.selected');
+  // P1: the daily panel paints no calendar at all.
+  const daily = await page.evaluate(() => {
     const note = document.getElementById('popupNote');
     return {
-      today: today ? getComputedStyle(today).backgroundColor : null,
-      todayText: today ? getComputedStyle(today).color : null,
-      todayRect,
-      ring: selected ? getComputedStyle(selected).outline : null,
-      selectedIsToday: Boolean(document.querySelector('#popupGrid .day.selected.today')),
-      noteBidi: note ? getComputedStyle(note).unicodeBidi : null
+      gridCells: document.querySelectorAll('#popupGrid .day').length,
+      hasGrid: Boolean(document.getElementById('popupGrid')),
+      hasWeekdays: Boolean(document.getElementById('popupWeekdays')),
+      hasClock: Boolean(document.getElementById('popupClock')),
+      hasSettings: Boolean(document.getElementById('popupSettings')),
+      hasNav: Boolean(document.getElementById('popupPrev') || document.getElementById('popupNext')),
+      title: document.getElementById('popupTitle')?.textContent ?? '',
+      sub: document.getElementById('popupSub')?.textContent ?? '',
+      noteBidi: note ? getComputedStyle(note).unicodeBidi : null,
+      footerButtons: document.querySelectorAll('.popup-foot button').length
     };
   });
-  expect(states.today && states.today !== 'rgba(0, 0, 0, 0)', `${label} popup: today paints a filled marker (${states.today})`);
-  if (states.todayRect) {
-    expect(states.todayRect.width >= states.todayRect.height * 0.85,
-      `${label} popup: today marker keeps balanced pill proportions (${states.todayRect.width.toFixed(1)}x${states.todayRect.height.toFixed(1)})`);
-  }
-  expect(/solid/.test(states.ring || ''), `${label} popup: the selected day paints a ring (${states.ring})`);
-  expect(states.selectedIsToday === false || states.ring !== null, `${label} popup: both states can read at once`);
-  expect(states.noteBidi === 'plaintext', `${label} popup: mixed-direction note uses plaintext bidi (${states.noteBidi})`);
+  expect(daily.hasGrid === false && daily.gridCells === 0, `${label} popup: no month grid is painted`);
+  expect(daily.hasWeekdays === false, `${label} popup: no weekday header is painted`);
+  expect(daily.hasClock === false, `${label} popup: no clock is painted`);
+  expect(daily.hasSettings === false, `${label} popup: no settings control is painted`);
+  expect(daily.hasNav === false, `${label} popup: no calendar navigation is painted`);
+  expect(daily.title.trim().length > 0, `${label} popup: today primary date is painted (${daily.title})`);
+  expect(daily.sub.trim().length > 0, `${label} popup: today secondary date is painted (${daily.sub})`);
+  expect(daily.footerButtons === 1, `${label} popup: exactly one footer action (open full) remains`);
+  expect(daily.noteBidi === 'plaintext', `${label} popup: mixed-direction note uses plaintext bidi (${daily.noteBidi})`);
 }
 
 // ---------- full calendar ----------
@@ -681,12 +663,7 @@ async function checkResponsiveMatrix(page, label) {
       const headButtons = [...document.querySelectorAll('.popup-head button')].map((b) => b.getBoundingClientRect().toJSON());
       const foot = document.querySelector('.popup-foot').getBoundingClientRect();
       const footButtons = [...document.querySelectorAll('.popup-foot button')].map((b) => b.getBoundingClientRect().toJSON());
-      const labels = [...document.querySelectorAll('#popupWeekdays span')].map((el) => el.getBoundingClientRect());
-      const cells = [...document.querySelectorAll('#popupGrid .day')].slice(0, 7).map((el) => el.getBoundingClientRect());
-      const weekdayDrift = labels.length === 7 && cells.length === 7
-        ? Math.max(...labels.map((el, i) => Math.abs((el.left + el.right) / 2 - (cells[i].left + cells[i].right) / 2)))
-        : 999;
-      const todayNum = document.querySelector('#popupGrid .day.today .num')?.getBoundingClientRect().toJSON() ?? null;
+      const note = document.getElementById('popupNote');
       return {
         popup: popup.toJSON(),
         headButtons,
@@ -694,18 +671,15 @@ async function checkResponsiveMatrix(page, label) {
         footInside: foot.bottom <= popup.bottom + 1 && foot.left >= popup.left - 1 && foot.right <= popup.right + 1,
         contentOverflowX: content ? content.scrollWidth > content.clientWidth + 1 : false,
         gridCount: document.querySelectorAll('#popupGrid .day').length,
-        weekdayDrift,
-        todayNum
+        noteHeight: note ? note.getBoundingClientRect().height : 0,
+        titleText: document.getElementById('popupTitle')?.textContent ?? ''
       };
     });
     expect(fits.footInside, `${label} popup-${popupSize.size}: footer stays inside popup`);
     expect(fits.contentOverflowX === false, `${label} popup-${popupSize.size}: popup content has no horizontal overflow`);
-    expect(fits.gridCount === 42, `${label} popup-${popupSize.size}: grid paints 42 cells`);
-    expect(fits.weekdayDrift <= 2, `${label} popup-${popupSize.size}: weekday headers align (${fits.weekdayDrift.toFixed(2)}px)`);
-    if (fits.todayNum) {
-      expect(fits.todayNum.width >= fits.todayNum.height * 0.85,
-        `${label} popup-${popupSize.size}: today pill stays balanced (${fits.todayNum.width.toFixed(1)}x${fits.todayNum.height.toFixed(1)})`);
-    }
+    expect(fits.gridCount === 0, `${label} popup-${popupSize.size}: the daily panel paints no calendar cells`);
+    expect(fits.noteHeight >= 100, `${label} popup-${popupSize.size}: the daily note editor stays spacious (${fits.noteHeight.toFixed(1)}px)`);
+    expect(fits.titleText.trim().length > 0, `${label} popup-${popupSize.size}: today date line is painted`);
     for (const [groupName, buttons] of [['header', fits.headButtons], ['footer', fits.footButtons]]) {
       for (const btn of buttons) {
         expect(btn.left >= fits.popup.left - 1 && btn.right <= fits.popup.right + 1 && btn.bottom <= fits.popup.bottom + 1,
@@ -771,16 +745,16 @@ async function checkResponsiveMatrix(page, label) {
         const popup = document.getElementById('popupView').getBoundingClientRect();
         const foot = document.querySelector('.popup-foot').getBoundingClientRect();
         const content = document.querySelector('.popup-content');
-        const cell = document.querySelector('#popupGrid .day')?.getBoundingClientRect();
+        const note = document.getElementById('popupNote');
         return {
           footInside: foot.bottom <= popup.bottom + 1 && foot.left >= popup.left - 1 && foot.right <= popup.right + 1,
           contentOverflowX: content ? content.scrollWidth > content.clientWidth + 1 : false,
-          cellHeight: cell ? cell.height : 0
+          noteHeight: note ? note.getBoundingClientRect().height : 0
         };
       });
       expect(scaled.footInside, `${label} popup-${textSize}-${density}: footer stays inside popup`);
       expect(scaled.contentOverflowX === false, `${label} popup-${textSize}-${density}: popup content has no horizontal overflow`);
-      expect(scaled.cellHeight >= 30, `${label} popup-${textSize}-${density}: day cells stay >= 30px (${scaled.cellHeight.toFixed(1)}px)`);
+      expect(scaled.noteHeight >= 80, `${label} popup-${textSize}-${density}: the daily editor stays usable (${scaled.noteHeight.toFixed(1)}px)`);
       await setMode(page, 'full', FULL_BOX);
       await assertNoPageOverflow(page, `${label} full-${textSize}-${density}`);
     }

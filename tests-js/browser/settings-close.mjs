@@ -100,11 +100,11 @@ async function openFullSettings(page) {
   await page.waitForTimeout(120);
 }
 
-async function openPopupSettings(page) {
+async function openPopup(page) {
+  // P1: the daily panel has no settings entry; section 6 exercises the popup
+  // close itself from the popup surface.
   await setMode(page, 'popup');
-  await page.evaluate(() => document.getElementById('popupSettings').click());
-  await page.waitForSelector('#settingsPanels');
-  await page.waitForTimeout(120);
+  await page.waitForTimeout(200);
 }
 
 async function overlayState(page) {
@@ -216,7 +216,7 @@ function expectClosed(state, expectedMode, label) {
 // ---------- 6. The popup close also leaves on the first click ----------
 {
   const { context, page, errors } = await openPage();
-  await openPopupSettings(page);
+  await openPopup(page);
   const before = await closeMessages(page);
   await page.locator('#popupClose').click();
   await page.waitForFunction(() => document.body.dataset.mode === 'dock');

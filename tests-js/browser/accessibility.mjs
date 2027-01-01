@@ -163,12 +163,12 @@ await page.keyboard.press('Escape');
 // Popup quick menu and quick capture are separate surfaces.
 await app(() => window.ShavinApp.applyMode('popup'));
 await page.waitForSelector('#popupView:not(.hidden)');
-await page.locator('#popupGrid .day').nth(10).click({ button: 'right' });
+await page.locator('#popupTitle').click({ button: 'right' });
 await page.waitForSelector('#quickMenu:not(.hidden)');
 scans['quick-menu'] = await scan('quick-menu');
 await page.keyboard.press('Escape');
 
-await page.locator('#popupCapture').click();
+await app(() => window.ShavinApp.openQuickCapture());
 await page.waitForSelector('#capturePanel:not(.hidden)');
 scans['quick-capture'] = await scan('quick-capture');
 await page.keyboard.press('Escape');
@@ -303,9 +303,9 @@ await page.waitForTimeout(400);
 const english = await page.evaluate(() => ({
   dir: document.body.dir,
   lang: document.documentElement.lang,
-  labels: Object.fromEntries(['dockView', 'popupView', 'popupClose', 'popupFocus', 'popupPrev', 'popupNext',
+  labels: Object.fromEntries(['dockView', 'dockBtn', 'popupView', 'popupClose', 'popupPin',
     'fullView', 'fullSearch', 'fullPopup', 'fullClose', 'fullPrev', 'fullNext',
-    'taskStatusFilter', 'taskPriorityFilter', 'reminderTray', 'popupGrid', 'popupEvents']
+    'taskStatusFilter', 'taskPriorityFilter', 'reminderTray', 'popupEvents']
     .map((id) => [id, document.getElementById(id)?.getAttribute('aria-label') || '']))
 }));
 assert.equal(english.dir, 'ltr');

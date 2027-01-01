@@ -169,12 +169,17 @@ test('Windows forced-colors keeps a visible focus ring and radio state', () => {
 
 test('the static markup has no grid role without grid children', () => {
   assert.doesNotMatch(HTML, /role="grid"/);
-  assert.match(HTML, /id="popupGrid"[^>]*role="group"/);
+  // The daily-first popup (P1) has no month grid at all: its one labelled
+  // control is today's note editor.
+  assert.doesNotMatch(HTML, /id="popupGrid"/);
+  assert.match(HTML, /<label for="popupNote">/);
+  assert.match(HTML, /<textarea id="popupNote"[^>]*rows="7"/);
 });
 
 test('the new accessibility strings exist in both locales', () => {
   for (const key of [
     'dockLabel', 'popupLabel', 'fullLabel', 'daysOfMonth', 'dayEvents', 'noteForDay',
+    'dailyNoteToday', 'dockOpenToday', 'quickActions',
     'views', 'previous', 'next', 'previousMonth', 'nextMonth', 'chooseDate',
     'filterStatus', 'filterPriority', 'weekend', 'eventCountLabel', 'taskCountLabel', 'noteCountLabel', 'tradeRiskMode'
   ]) {

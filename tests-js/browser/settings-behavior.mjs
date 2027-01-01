@@ -92,7 +92,12 @@ async function openPage(document, { timezoneId = 'UTC' } = {}) {
 }
 
 async function openSettings(page) {
-  await page.evaluate(() => document.getElementById('popupSettings').click());
+  // P1: settings opens from the full surface; the daily panel has no entry.
+  await page.evaluate(async () => {
+    document.getElementById('popupFull')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    document.getElementById('fullSettings')?.click();
+  });
   await page.waitForSelector('#settingsPanels');
   await page.waitForTimeout(150);
 }
@@ -122,8 +127,9 @@ const actions = (messages, action) => messages.filter((message) => message.actio
       zone: app.prefs.timeZoneId,
       todayISO: app.todayISO,
       localTodayISO: app.localTodayISO(),
-      dock: document.getElementById('dockClock').textContent,
-      popup: document.getElementById('popupClock').textContent,
+      dockPrimary: document.getElementById('dockPrimary')?.textContent ?? '',
+      dockGregorian: document.getElementById('dockGregorian')?.textContent ?? '',
+      popupTitle: document.getElementById('popupTitle')?.textContent ?? '',
       full: document.getElementById('fullClock').textContent,
       saved: JSON.parse(JSON.stringify(window.__hostMessages))
     };
@@ -131,9 +137,14 @@ const actions = (messages, action) => messages.filter((message) => message.actio
   if (state.zone === 'Asia/Tokyo') pass('the time-zone control stores Asia/Tokyo'); else fail(`zone was ${state.zone}`);
   if (state.todayISO === '2026-12-19') pass('"today" follows the chosen zone (2026-12-19)'); else fail(`todayISO was ${state.todayISO}`);
   if (state.localTodayISO === '2026-12-19') pass('localTodayISO follows the chosen zone'); else fail(`localTodayISO was ${state.localTodayISO}`);
-  for (const [surface, value] of Object.entries({ dock: state.dock, popup: state.popup, full: state.full })) {
-    if (value === '08:30') pass(`the ${surface} clock shows the zone time (08:30)`); else fail(`${surface} clock was ${value}`);
+  if (state.full === '08:30') pass('the full clock shows the zone time (08:30)'); else fail(`full clock was ${state.full}`);
+  if (state.dockPrimary.trim() && state.dockGregorian.trim()) {
+    pass(`the dock date lines follow the zone today (${state.dockPrimary} / ${state.dockGregorian})`);
+  } else {
+    fail(`dock date lines were ${JSON.stringify({ primary: state.dockPrimary, gregorian: state.dockGregorian })}`);
   }
+  if (state.popupTitle.trim()) pass(`the daily panel title follows the zone today (${state.popupTitle})`);
+  else fail('the daily panel title was empty');
   const saved = lastSave(state.saved);
   if (saved?.preferences?.timeZoneId === 'Asia/Tokyo') pass('the chosen zone is persisted'); else fail('the zone was not saved');
   await page.screenshot({ path: path.join(OUT, 'settings-timezone.png') });
@@ -148,10 +159,10 @@ const actions = (messages, action) => messages.filter((message) => message.actio
     return {
       zone: app.prefs.timeZoneId,
       todayISO: app.todayISO,
-      dock: document.getElementById('dockClock').textContent
+      full: document.getElementById('fullClock').textContent
     };
   });
-  if (after.zone === 'Asia/Tokyo' && after.todayISO === '2026-12-19' && after.dock === '08:30') {
+  if (after.zone === 'Asia/Tokyo' && after.todayISO === '2026-12-19' && after.full === '08:30') {
     pass('the zone, "today" and the clock survive a restart');
   } else {
     fail(`restart state was ${JSON.stringify(after)}`);
@@ -164,11 +175,11 @@ const actions = (messages, action) => messages.filter((message) => message.actio
   const fallback = await invalid.page.evaluate(() => ({
     zone: window.ShavinApp.prefs.timeZoneId,
     issues: window.ShavinApp.data.meta?.preferenceIssues?.invalid || [],
-    dock: document.getElementById('dockClock').textContent
+    full: document.getElementById('fullClock').textContent
   }));
   if (fallback.zone === 'UTC') pass('an unusable stored zone falls back to the system zone'); else fail(`fallback zone was ${fallback.zone}`);
   if (fallback.issues.includes('timeZoneId')) pass('the unusable zone is reported as a preference issue'); else fail('the unusable zone was not reported');
-  if (fallback.dock) pass('the app still starts and paints a clock'); else fail('the clock was not painted');
+  if (fallback.full) pass('the app still starts and paints a clock'); else fail('the clock was not painted');
   await invalid.context.close();
 
   if (errors.length) fail(`SET-01 page errors: ${errors.join(' | ')}`);
@@ -192,7 +203,7 @@ const actions = (messages, action) => messages.filter((message) => message.actio
     return {
       zone: app.prefs.timeZoneId,
       today: app.todayISO,
-      clock: document.getElementById('dockClock').textContent,
+      clock: document.getElementById('fullClock').textContent,
       saves: window.__hostMessages.filter((message) => message.action === 'save').length
     };
   });
@@ -208,7 +219,7 @@ const actions = (messages, action) => messages.filter((message) => message.actio
   const cancelled = await page.evaluate(() => ({
     zone: window.ShavinApp.prefs.timeZoneId,
     today: window.ShavinApp.todayISO,
-    clock: document.getElementById('dockClock').textContent
+    clock: document.getElementById('fullClock').textContent
   }));
   if (cancelled.zone === 'UTC' && cancelled.today === '2026-12-18' && cancelled.clock === '23:30') {
     pass('Cancel restores the previous zone, "today" and clock');

@@ -798,39 +798,34 @@ button:disabled{cursor:not-allowed;opacity:.5}
 #app{position:fixed;inset:0}
 .surface{position:absolute;inset:0}
 
-/* ---------- Dock: edge island ---------- */
-/* The dock is one compact capsule anchored to the monitor edge. The native
-   window is exactly 8 DIP larger in both directions (MainWindow.xaml.cs) so the
-   island keeps a 4 DIP transparent frame for its depth without occupying the
-   desktop with an empty square. --dock-w/--dock-h match that window minus the
-   frame; tests-js/dock-readability.test.js compares both declarations.
-   Clock > day > month is the visual hierarchy. */
-.dock{--dock-w:140px;--dock-h:64px;--dock-clock:17px;--dock-day:12.5px;--dock-month:11px;--dock-badge:15px;--dock-mark:26px;--dock-gap:7px;--dock-pad:7px;display:grid;place-items:center;background:transparent}
-body[data-dock-size="small"] .dock{--dock-w:118px;--dock-h:58px;--dock-clock:15px;--dock-day:11px;--dock-month:10px;--dock-badge:14px;--dock-mark:20px;--dock-gap:4px;--dock-pad:4px}
-body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19px;--dock-day:14px;--dock-month:12px;--dock-badge:16px;--dock-mark:30px;--dock-gap:8px;--dock-pad:8px}
-/* A capsule fills the painted island. Depth comes from a tight outer shadow
+/* ---------- Dock: circular desktop island ---------- */
+/* The dock is one small circle anchored to the monitor edge, like a compact
+   Windows desktop launcher. The native window is exactly 8 DIP larger in both
+   directions (MainWindow.xaml.cs) so the painted circle keeps a 4 DIP
+   transparent frame for its depth; --dock-w/--dock-h are equal at every scale
+   (the circle contract) and match that window minus the frame.
+   tests-js/dock-readability.test.js compares both declarations. There is no
+   clock and no badge: the mark sits above two subordinate date lines, the
+   primary calendar first and the Gregorian reading below it. */
+.dock{--dock-w:80px;--dock-h:80px;--dock-primary:13.5px;--dock-gregorian:11px;--dock-mark:19px;--dock-gap:3px;--dock-pad:2px;display:grid;place-items:center;background:transparent}
+body[data-dock-size="small"] .dock{--dock-w:68px;--dock-h:68px;--dock-primary:12px;--dock-gregorian:10px;--dock-mark:16px;--dock-gap:2px;--dock-pad:2px}
+body[data-dock-size="large"] .dock{--dock-w:92px;--dock-h:92px;--dock-primary:15px;--dock-gregorian:12px;--dock-mark:21px;--dock-gap:3px;--dock-pad:4px}
+/* A circle fills the painted island. Depth comes from a tight outer shadow
    (inside the 4 DIP frame), a hairline and a top sheen, never from a gradient
    or an oversized shadow. Hover warms the ring and deepens the shadow only:
-   the capsule never moves or scales, so its painted surface and the native
+   the circle never moves or scales, so its painted surface and the native
    hit-test rectangle stay exactly where the pointer left them. */
-.dock-orb{position:relative;display:flex;align-items:center;gap:var(--dock-gap);width:var(--dock-w);height:var(--dock-h);padding:0 var(--dock-pad);border-radius:calc(var(--dock-h)/2);background:linear-gradient(165deg,var(--island-sheen),transparent 60%),var(--card);box-shadow:var(--island-shadow),inset 0 0 0 var(--island-ring,1px) var(--island-line),inset 0 1px 0 var(--island-sheen);color:var(--text);text-shadow:none;text-align:start;transition:box-shadow var(--motion-base) var(--motion-ease),background var(--motion-base) var(--motion-ease);user-select:none;-webkit-user-drag:none;touch-action:none}
+.dock-orb{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--dock-gap);width:var(--dock-w);height:var(--dock-h);padding:var(--dock-pad);border-radius:50%;background:linear-gradient(165deg,var(--island-sheen),transparent 60%),var(--card);box-shadow:var(--island-shadow),inset 0 0 0 var(--island-ring,1px) var(--island-line),inset 0 1px 0 var(--island-sheen);color:var(--text);text-shadow:none;text-align:center;transition:box-shadow var(--motion-base) var(--motion-ease),background var(--motion-base) var(--motion-ease);user-select:none;-webkit-user-drag:none;touch-action:none}
 .dock-orb:hover,.dock-orb:active{box-shadow:var(--island-shadow-hover),inset 0 0 0 var(--island-ring,1px) var(--accent-line),inset 0 1px 0 var(--island-sheen)}
 /* The Shavin mark: one calendar page with the brand's S stroke, drawn in the
-   theme accent so a user accent recolours it with the rest of the app. */
+   theme accent so a user accent recolours it with the rest of the app. It is
+   the visual anchor of the circle; the two date lines stay subordinate. */
 .dock-mark{position:relative;flex:none;display:grid;place-items:center;width:var(--dock-mark);height:var(--dock-mark);border-radius:var(--island-mark-radius);background:var(--island-mark-fill);box-shadow:inset 0 0 0 var(--island-mark-ring) var(--accent-line);color:var(--accent)}
 .dock-mark-icon{width:calc(var(--dock-mark)*.62);height:calc(var(--dock-mark)*.62);stroke-width:1.9}
-.dock-body{display:flex;flex-direction:column;align-items:start;justify-content:center;gap:1px;min-width:0;margin-inline:auto}
-/* The clock paints at full opacity against the island surface, never against
-   the accent, and keeps tabular digits so it does not jitter each minute. */
-.dock-clock{font-size:var(--dock-clock);font-weight:var(--display-weight);font-variant-numeric:tabular-nums;line-height:1.05;white-space:nowrap;letter-spacing:normal;color:var(--text)}
-.dock-date{display:flex;align-items:baseline;gap:4px;min-width:0;white-space:nowrap}
-.dock-day{font-size:var(--dock-day);font-weight:var(--heading-weight);line-height:1.1;white-space:nowrap;color:var(--text)}
-.dock-month{font-size:var(--dock-month);font-weight:var(--label-weight);line-height:1.1;white-space:nowrap;color:var(--muted)}
-/* The one accent the island carries besides the mark: a small dot that grows
-   into a short bar on hover/focus, so the state is felt, not shouted. */
-.dock-indicator{flex:none;align-self:center;width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.9;transition:width var(--motion-base) var(--motion-ease),border-radius var(--motion-base) var(--motion-ease)}
-.dock-orb:hover .dock-indicator,.dock-orb:focus-visible .dock-indicator{width:9px;border-radius:3px}
-.dock-badge{position:absolute;top:-3px;inset-inline-start:0;min-width:var(--dock-badge);height:var(--dock-badge);padding:0 4px;border-radius:999px;background:var(--red);color:var(--on-red);font-size:calc(var(--dock-badge)*.62);font-weight:700;display:grid;place-items:center;border:2px solid var(--card);box-shadow:0 1px 3px rgba(0,0,0,.24)}
+.dock-body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;max-width:100%}
+.dock-line{white-space:nowrap;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:normal;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.dock-primary{font-size:var(--dock-primary);font-weight:var(--display-weight);color:var(--text)}
+.dock-gregorian{font-size:var(--dock-gregorian);font-weight:var(--label-weight);color:var(--muted)}
 /* In-app dock hint (SHV-08). The page paints this bubble instead of a native
    `title` balloon: an OS tooltip is positioned once and does not follow the
    capsule when the host moves or resizes the one native window, so it could
@@ -896,16 +891,15 @@ body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19p
 /* ---------- Popup ---------- */
 .popup{display:flex;flex-direction:column;gap:calc(7px * var(--density));padding:calc(12px * var(--density));border-radius:var(--panel-radius);background:var(--panel-wash),var(--glass);backdrop-filter:var(--blur);border:1px solid var(--line-strong);box-shadow:var(--shadow);overflow:hidden;min-width:0;min-height:0;container-type:inline-size}
 .popup-content{display:flex;flex-direction:column;gap:calc(7px * var(--density));flex:1 1 auto;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
-/* The action track is sized by its five 31px buttons, not by a fixed 104px
-   column: at the 360 DIP popup the old track forced the buttons to shrink to
-   ~19px and overlap the centred date. */
+/* The daily panel head carries only the close button, today's two dates and
+   the pin toggle. There is no clock, no calendar navigation and no settings
+   entry: the panel is a writing surface, not a second calendar. */
 .popup-head{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:8px;padding:1px 1px 10px;border-bottom:var(--separator-width) solid var(--separator);min-width:0;flex:none}
-/* Clock > date > secondary date is the header hierarchy: the time is the
-   anchor, the Jalali date names the day and the Gregorian line is a caption. */
+/* Primary date > secondary date is the header hierarchy: today's primary
+   calendar date names the day and the Gregorian line sits below it. */
 .head-date{text-align:center;min-width:0}
-.head-date .time{font-size:var(--fs-21);font-weight:var(--display-weight);line-height:1.1;letter-spacing:var(--heading-tracking)}
-.head-date .date-title{font-size:var(--fs-13);font-weight:var(--heading-weight);white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.head-date .sub-date{font-size:var(--fs-10);color:var(--muted);white-space:normal;overflow-wrap:anywhere;line-height:var(--leading-snug);font-variant-numeric:tabular-nums}
+.head-date .date-title{font-size:var(--fs-17);font-weight:var(--display-weight);line-height:var(--leading-tight);letter-spacing:var(--heading-tracking);white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.head-date .sub-date{font-size:var(--fs-12);color:var(--muted);white-space:normal;overflow-wrap:anywhere;line-height:var(--leading-snug);font-variant-numeric:tabular-nums}
 /* Seven pixels between the 31px buttons leave a gap between their 36px hit
    boxes, so a neighbour never steals a click. */
 /* The hit pad of the end buttons reaches 3.5px outside a button; the matching
@@ -922,7 +916,6 @@ body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19p
 .pin-btn.pinned{opacity:1;border-color:var(--accent);background:var(--accent-soft)}
 .pin-btn.pinned .icon{fill:currentColor}
 .pin-btn.sticky{border-color:var(--gold);background:var(--gold-soft);color:var(--gold)}
-.popup .weekdays,.popup .days-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .weekdays span{text-align:center;font-size:var(--fs-10);color:var(--muted);padding:2px 0;font-weight:500}
 .weekdays span.weekend,.col-head.weekend{color:var(--red)}
 .days-grid{direction:inherit}
@@ -966,25 +959,6 @@ body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19p
 .day .dot.note{background:var(--gold)}
 .day .dot.task{background:var(--green)}
 .day .event-chip{display:none}
-.popup .day{flex-direction:row;align-items:baseline;justify-content:center;gap:2px;min-height:34px;padding:2px 1px}
-.popup .day-events{display:none}
-/* The compact cell is 34px tall, so the secondary date sits beside the day
-   number exactly as it does in the full grid; the presence dots keep the
-   bottom edge to themselves and never run into the Gregorian number. */
-.popup .day .dots{inset-inline-start:0;justify-content:flex-start}
-/* The 49px popup cell carries no room for an 8px glyph under the number, so the
-   holiday is a dotted underline on the number (the same non-colour cue the
-   weekend uses) plus the day's accessible name; the full month keeps the mark. */
-.popup .day-mark{display:none}
-.popup .day.holiday .num{text-decoration:underline dotted;text-underline-offset:2px}
-/* The month grid and the event list share the height the compact day note
-   does not use: cells stretch and the list scrolls its own rows. */
-.popup .days-grid{flex:1 1 auto;grid-auto-rows:minmax(34px,1fr)}
-/* A 34px day cell keeps its painted size but reaches 36px for the pointer, so
-   the 4px grid gap still leaves room between two rows. */
-.popup .day::after{content:'';position:absolute;inset:-2px 0;border-radius:0}
-.popup .day .num{font-size:var(--fs-13);min-inline-size:1.45em;padding:0 .2em;flex:none}
-.popup .day .greg{font-size:var(--fs-10)}
 .selected-summary{min-height:30px;padding:5px 9px;border-radius:var(--control-radius);background:var(--surface);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:var(--fs-11);line-height:var(--leading-snug);font-variant-numeric:tabular-nums;flex-wrap:wrap;min-width:0}
 .selected-summary strong{font-size:var(--fs-11-5);font-weight:600;white-space:normal;overflow-wrap:anywhere;color:var(--text);min-width:0}
 .selected-summary span{color:var(--muted);white-space:normal;overflow-wrap:anywhere;min-width:0}
@@ -996,6 +970,11 @@ body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19p
 .quick-item .time{color:var(--muted);font-size:var(--fs-10);flex:none;min-width:34px;font-variant-numeric:tabular-nums}
 .quick-item .label{overflow-wrap:anywhere;white-space:normal;min-width:0;unicode-bidi:plaintext}
 .quick-note{display:flex;flex-direction:column;gap:3px;flex:0 1 auto;min-height:80px}
+/* The popup's one job is today's note: the editor takes the flexible height
+   first, and the compact summary and event list below it share what remains
+   (the content column scrolls, it never clips the editor). */
+.quick-note.daily-note{flex:1 1 auto;min-height:0}
+.popup .daily-note textarea{flex:1 1 auto;height:auto;min-height:168px;max-height:none;font-size:var(--fs-13);padding:10px 11px}
 .quick-note label,.note-editor label{font-size:var(--fs-11);font-weight:var(--label-weight);line-height:var(--leading-snug);color:var(--muted)}
 .quick-note textarea{flex:1 1 auto;height:44px;min-height:44px;max-height:132px;overflow-y:hidden;resize:none;border-radius:var(--control-radius);background:var(--field);border:1px solid var(--line);padding:7px 9px;line-height:var(--leading-relaxed);user-select:text;unicode-bidi:plaintext}
 .note-foot{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:var(--fs-10);line-height:var(--leading-snug);color:var(--muted);flex-wrap:wrap;min-width:0}
@@ -1003,11 +982,11 @@ body[data-dock-size="large"] .dock{--dock-w:156px;--dock-h:72px;--dock-clock:19p
 .note-foot #popupSaveState{flex:1 1 auto;text-align:end;padding-inline-end:4px;min-width:0;overflow-wrap:anywhere}
 /* The clear action is a text button, but it is still a pointer target. */
 .note-foot .text-btn{min-height:36px;display:inline-flex;align-items:center;padding-inline:8px}
-/* Four controls in a 360 DIP window: the row wraps rather than squeezing the
-   primary button below its label. */
+/* One action only: opening the complete application. The row wraps rather
+   than squeezing the primary button below its label at the narrow size. */
 .popup-foot{display:flex;gap:6px;flex:none;flex-wrap:wrap;min-width:0;position:sticky;bottom:0;background:var(--glass-strong);z-index:2}
 .popup-foot .primary-btn{flex:1 1 110px;padding:8px 10px;font-size:var(--fs-11-5)}
-.popup-foot .subtle-btn{padding:8px 10px;font-size:var(--fs-11-5)}
+.popup .quick-list{flex:0 1 auto;max-height:120px}
 /* Large text keeps the same typography token as every other control. When
    the labels need more room the footer wraps and .popup-content scrolls; it
    never solves a narrow layout by shrinking text below the user's selection. */
@@ -1140,6 +1119,13 @@ body[data-fullscreen="true"] .drag-zone{cursor:default}
 .task-filters{display:flex;gap:4px;padding-top:2px;flex:none}
 .task-filter{flex:1;min-width:0;min-height:var(--control-h-sm);font-size:var(--fs-11);line-height:var(--leading-snug);padding:2px 5px;border-radius:var(--control-radius-sm);background:var(--surface);border:1px solid var(--line);color:var(--text)}
 .note-editor{display:flex;flex-direction:column;gap:5px;flex:none;min-height:0;margin-top:3px;padding-top:8px;border-top:1px solid var(--line)}
+/* Daily-first hierarchy (P1): in the day panel the note editor leads, directly
+   under the selected day heading, with a comfortable writing height instead of
+   the old 64px strip below both lists. */
+.panel-daily-note{border-top:none;padding-top:2px;margin-top:6px}
+.panel-daily-note textarea{height:128px;min-height:118px;max-height:264px;font-size:var(--fs-13)}
+.panel-quick-actions .quick-actions-row{display:flex;gap:6px;flex-wrap:wrap}
+.panel-quick-actions .quick-actions-row .subtle-btn{flex:1 1 0;min-width:0;padding-inline:6px}
 .note-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0;flex-wrap:nowrap}
 .note-head label{flex:0 0 auto;white-space:nowrap;font-size:var(--fs-11);font-weight:var(--label-weight);line-height:var(--leading-snug);color:var(--text)}
 /* The 257px day panel used to wrap the label and the save state onto two
@@ -1184,15 +1170,9 @@ body[data-fullscreen="true"] .drag-zone{cursor:default}
 /* The hidden-event count lives on the date line, so a cell never needs a third
    chip row that a 1280x720 work area cannot fit. */
 .day-count{grid-area:count;justify-self:end;align-self:center;font-size:var(--fs-9);line-height:1.5;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:0 5px;font-variant-numeric:tabular-nums}
-.popup .day-count{display:none}
 .weeknum-col{display:none}
 body.show-week-numbers .month-view .weekdays,body.show-week-numbers .month-view .days-grid{grid-template-columns:34px repeat(7,minmax(0,1fr))}
 body.show-week-numbers .weeknum-col{display:grid}
-/* The popup reuses the month grid by moving the subtree out of .month-view, so
-   the eight-column rule has to follow it there too.  Without this, 48 cells
-   (6 week numbers + 42 days) land in a seven-column grid and every date shifts
-   under the wrong weekday. */
-body.show-week-numbers .popup .weekdays,body.show-week-numbers .popup .days-grid{grid-template-columns:34px repeat(7,minmax(0,1fr))}
 .weeknum{display:grid;place-items:center;font-size:var(--fs-9);color:var(--faint)}
 
 /* ---------- Week / Day ---------- */
@@ -1722,7 +1702,7 @@ body[data-capture-open="true"] .reminder-tray{visibility:hidden}
    keep the sample fully opaque, and reduced motion has no fade to show. */
 .dock-idle-preview{display:inline-flex;align-items:center;min-width:0;pointer-events:none;transition:opacity var(--motion-base) var(--motion-ease)}
 .dock-idle-sample{pointer-events:none;user-select:none}
-.dock-idle-sample .dock-clock{font-size:var(--dock-clock)}
+.dock-idle-sample .dock-primary{font-size:var(--dock-primary)}
 body[data-theme="high-contrast"] .dock-idle-preview{opacity:1!important}
 @media (forced-colors: active){.dock-idle-preview{opacity:1!important}}
 body.reduced-motion .dock-idle-preview{transition:none}
@@ -1883,9 +1863,7 @@ body.reduced-motion .toast-action:active{transform:none}
   .calendar-stage{overflow-y:auto;overflow-x:hidden}
   .month-view{flex:1 0 auto;min-height:min-content}
   .popup{gap:6px;padding:10px;overflow:hidden}
-  .popup .day{min-height:30px}
-  .popup .days-grid{flex:none}
-  .popup .quick-note textarea{max-height:96px}
+  .popup .daily-note textarea{min-height:104px}
   .popup-foot{position:sticky;bottom:0;background:var(--glass-strong);padding-block:4px;z-index:2}
   .quick-list{flex:none;max-height:60px}
 }

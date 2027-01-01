@@ -396,15 +396,15 @@ export function openSettings(state, sectionId = '') {
   // and the target opacity are two more.  Nothing here touches `windowOpacity`,
   // and the miniature dock shows the dimmed look live, so a safe default can be
   // judged before it is enabled.
+  // The miniature paints the same circular dock the desktop shows (P1): the
+  // mark above today's two date lines, never a clock.
+  const dockToday = state.todayISO || state.localTodayISO();
   const dockIdleSample = h('span', { class: 'dock', 'aria-hidden': 'true' }, [
     h('span', { class: 'dock-orb dock-idle-sample' }, [
       h('span', { class: 'dock-mark' }, [createIcon('dock-mark', { className: 'icon dock-mark-icon' })]),
       h('span', { class: 'dock-body' }, [
-        h('span', { class: 'dock-clock' }, state.localize('11:59')),
-        h('span', { class: 'dock-date' }, [
-          h('span', { class: 'dock-day' }, state.localize(1)),
-          h('span', { class: 'dock-month' }, t('month'))
-        ])
+        h('span', { class: 'dock-line dock-primary' }, state.formatDockPrimary ? state.formatDockPrimary(dockToday) : ''),
+        h('span', { class: 'dock-line dock-gregorian' }, state.formatDockGregorian ? state.formatDockGregorian(dockToday) : '')
       ])
     ])
   ]);

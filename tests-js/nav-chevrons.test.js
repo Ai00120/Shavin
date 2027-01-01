@@ -16,9 +16,9 @@ const css = read('src', 'ShavinCalendar.App', 'Web', 'style.css');
 const views = read('src', 'ShavinCalendar.App', 'Web', 'js', 'ui', 'views.js');
 const app = read('src', 'ShavinCalendar.App', 'Web', 'js', 'ui', 'app.js');
 
+// P1: the daily popup has no calendar navigation at all, so the only static
+// Previous/Next controls left are the full surface pair.
 const NAV_STATIC = [
-  ['popupPrev', 'prev'],
-  ['popupNext', 'next'],
   ['fullPrev', 'prev'],
   ['fullNext', 'next']
 ];
@@ -54,7 +54,7 @@ test('RTL mirroring is one rule scoped to the semantic marker', () => {
 });
 
 test('Previous and Next keep their real click handlers', () => {
-  for (const [id, delta] of [['popupPrev', -1], ['popupNext', 1], ['fullPrev', -1], ['fullNext', 1]]) {
+  for (const [id, delta] of [['fullPrev', -1], ['fullNext', 1]]) {
     assert.match(app, new RegExp(`click\\('${id}', \\(\\) => this\\.navigate\\(${delta}\\)\\)`), `${id} still navigates ${delta}`);
   }
 });

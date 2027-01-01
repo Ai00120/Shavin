@@ -152,7 +152,11 @@ const lastSave = (messages) => messages.filter((message) => message.action === '
 const lastAction = (messages, action) => messages.filter((message) => message.action === action).at(-1);
 
 async function openSettingsFromPopup(page) {
-  await page.evaluate(() => document.getElementById('popupSettings').click());
+  await page.evaluate(async () => {
+  document.getElementById('popupFull')?.click();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  document.getElementById('fullSettings')?.click();
+});
   await page.waitForSelector('#settingsPanels');
   await selectSettingsSection(page, 'profiles');
   await page.waitForTimeout(150);

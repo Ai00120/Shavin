@@ -193,7 +193,7 @@ async function checkPopup(label, viewport, screenshot = false) {
     const matrix = transform === 'none' ? null : new DOMMatrixReadOnly(transform);
     return {
       viewport: { width: innerWidth, height: innerHeight },
-      days: q('#popupGrid').querySelectorAll('.day').length,
+      days: document.querySelectorAll('#popupGrid .day').length,
       docOverflowX: document.documentElement.scrollWidth > innerWidth + 1,
       popup: { width: popupBox.width, height: popupBox.height },
       content: {
@@ -221,7 +221,7 @@ async function checkPopup(label, viewport, screenshot = false) {
       }
     };
   });
-  assert.equal(layout.days, 42, `${label}: a complete popup month is rendered`);
+  assert.equal(layout.days, 0, `${label}: the daily panel renders no calendar cells`);
   assert.equal(layout.docOverflowX, false, `${label}: no document horizontal overflow`);
   assert.ok(Math.abs(layout.popup.width - viewport.width) <= 1, `${label}: popup width is preserved`);
   assert.ok(Math.abs(layout.popup.height - viewport.height) <= 1, `${label}: popup height is preserved`);
@@ -250,7 +250,9 @@ async function checkPopup(label, viewport, screenshot = false) {
 
 async function checkDialog(label, viewport) {
   await setMode('popup', viewport);
-  await page.locator('#popupSettings').click();
+  await page.locator('#popupFull').click();
+  await page.waitForTimeout(300);
+  await page.locator('#fullSettings').click();
   await page.waitForSelector('.modal-card');
   await page.waitForTimeout(180);
   const dialog = await page.evaluate(() => {

@@ -27,6 +27,14 @@ export const GREGORIAN_MONTHS_FA = Object.freeze([
   'ژوئیه', 'اوت', 'سپتامبر', 'اکتبر', 'نوامبر', 'دسامبر'
 ]);
 
+// Three-letter Gregorian abbreviations for the compact dock circle, whose
+// second line reads e.g. `01 Jan`.  Kept beside the full names so the dock
+// never needs its own month table.
+export const GREGORIAN_MONTH_ABBR_EN = Object.freeze([
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+]);
+
 const SYSTEMS = {
   jalali: {
     id: 'jalali',

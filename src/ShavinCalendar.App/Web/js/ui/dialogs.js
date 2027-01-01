@@ -21,7 +21,7 @@ const FREQ_OPTIONS = (t) => [
   { value: 'YEARLY', label: t('yearly') }
 ];
 
-export function openEventEditor(state, { event = null, occurrence = null, date, time = '09:00' } = {}) {
+export function openEventEditor(state, { event = null, occurrence = null, date, time = '09:00', initialReminders = null } = {}) {
   const t = state.t;
   const isEdit = Boolean(event);
   const template = event || normalizeEvent({
@@ -52,7 +52,11 @@ export function openEventEditor(state, { event = null, occurrence = null, date, 
   const statusSelect = select(STATUSES.map((s) => ({ value: s, label: t(s) })), initial.status);
   // Every reminder is editable: the list editor adds, edits and removes rows,
   // so the form can no longer drop the entries it does not show (R-07).
-  const reminderEditor = createReminderListEditor(state, { reminders: initial.reminders || [] });
+  // A caller may seed the reminder list (the day panel's reminder quick
+  // action); an explicit seed wins over the record's own reminders.
+  const reminderEditor = createReminderListEditor(state, {
+    reminders: initialReminders || initial.reminders || []
+  });
 
   const recurrence = initial.recurrence || null;
   const freqSelect = select(FREQ_OPTIONS(t), recurrence?.freq || '');

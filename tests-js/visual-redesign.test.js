@@ -222,58 +222,57 @@ test('visible calendar and settings details inherit semantic geometry', () => {
   assert.match(blockSpan(CSS, '.profile-save-row select{').body, /border-radius:var\(--field-radius\);border:1px solid var\(--field-border\)/);
 });
 
-test('the dock is the approved horizontal capsule inside its native frame', () => {
-  // The product decision is a wide, edge-anchored capsule: a pill radius, a
-  // painted island 4 DIP inside the native window at every scale. The painted
-  // half is measured in Chromium (tests-js/browser/visual-redesign.mjs); this
-  // half keeps the declarations in agreement.
+test('the dock is the approved small circle inside its native square frame', () => {
+  // The product decision (P1) is a small circular desktop control, edge
+  // anchored: a full-circle radius, a painted circle 4 DIP inside the square
+  // native window at every scale, and no clock. The painted half is measured
+  // in Chromium (tests-js/browser/visual-redesign.mjs); this half keeps the
+  // declarations in agreement.
   const mainWindow = read('src/ShavinCalendar.App/MainWindow.xaml.cs');
   const native = {};
   for (const size of ['Small', 'Medium', 'Large']) {
     const width = mainWindow.match(new RegExp(`DockWidth${size}\\s*=\\s*(\\d+);`));
     const height = mainWindow.match(new RegExp(`DockHeight${size}\\s*=\\s*(\\d+);`));
-    assert.ok(width && height, `MainWindow must declare the ${size} capsule box`);
+    assert.ok(width && height, `MainWindow must declare the ${size} circle box`);
     native[size.toLowerCase()] = { width: Number(width[1]), height: Number(height[1]) };
   }
   assert.deepEqual(native, {
-    small: { width: 126, height: 66 },
-    medium: { width: 148, height: 72 },
-    large: { width: 164, height: 80 }
-  }, 'the native dock window keeps the approved capsule boxes');
-  // The old square dock was one dimension for both axes.
-  assert.doesNotMatch(mainWindow, /DockSize(Small|Medium|Large)/, 'the dock no longer uses one square size per scale');
+    small: { width: 76, height: 76 },
+    medium: { width: 88, height: 88 },
+    large: { width: 100, height: 100 }
+  }, 'the native dock window keeps the approved square circle boxes');
 
   const painted = {
-    small: { width: 118, height: 58 },
-    medium: { width: 140, height: 64 },
-    large: { width: 156, height: 72 }
+    small: { width: 68, height: 68 },
+    medium: { width: 80, height: 80 },
+    large: { width: 92, height: 92 }
   };
   const islandBlock = (scale) => (scale === 'medium'
     ? blockSpan(CSS, '.dock{').body
     : blockSpan(CSS, `body[data-dock-size="${scale}"] .dock{`).body);
   for (const [scale, box] of Object.entries(painted)) {
     const block = islandBlock(scale);
-    assert.ok(block.includes(`--dock-w:${box.width}px`), `${scale}: the painted island is ${box.width}px wide`);
-    assert.ok(block.includes(`--dock-h:${box.height}px`), `${scale}: the painted island is ${box.height}px tall`);
+    assert.ok(block.includes(`--dock-w:${box.width}px`), `${scale}: the painted circle is ${box.width}px wide`);
+    assert.ok(block.includes(`--dock-h:${box.height}px`), `${scale}: the painted circle is ${box.height}px tall`);
     assert.equal(native[scale].width - box.width, 8, `${scale}: the native window keeps the 4 DIP frame`);
     assert.equal(native[scale].height - box.height, 8, `${scale}: the native window keeps the 4 DIP frame`);
-    assert.ok(box.width > box.height * 1.8, `${scale}: the island keeps its horizontal capsule proportion`);
+    assert.equal(box.width, box.height, `${scale}: the island keeps its circular proportion`);
   }
   const capsule = blockSpan(CSS, '.dock-orb{').body;
-  assert.match(capsule, /border-radius:calc\(var\(--dock-h\)\/2\)/, 'the capsule keeps a full pill radius');
+  assert.match(capsule, /border-radius:50%/, 'the circle keeps a full-circle radius');
   assert.doesNotMatch(capsule, /--dock-orb/, 'the old square orb variable is gone');
   assert.doesNotMatch(capsule, /border-radius:calc\([^)]*0\.33/, 'the 33% square-corner proportion is gone');
 
-  // Edge anchoring: the host places the capsule at the work-area corner with a
-  // small inset and clamps it with the capsule geometry, never centred as a
+  // Edge anchoring: the host places the circle at the work-area corner with a
+  // small inset and clamps it with the circle geometry, never centred as a
   // floating desktop surface.
   assert.match(mainWindow, /DockDefaultInsetDip = 12;/, 'the island keeps a small edge inset');
   assert.match(mainWindow, /DockGeometry\.PlaceDock\(leftPx, topPx, _dockWidth, _dockHeight, area, DockSnap\.EdgeMargin\)/,
-    'the host clamps the capsule with its width and height');
+    'the host clamps the circle with its width and height');
   assert.match(mainWindow, /area\.Right - widthPx - insetPx, area\.Bottom - heightPx - insetPx/,
     'the default dock position is the bottom-inline work-area corner');
   assert.match(read('src/ShavinCalendar.Core/WindowSurface.cs'), /var radius = string\.Equals\(mode, "dock", StringComparison\.Ordinal\)\s*\? heightPx/,
-    'the native region is a pill whose diameter is the window height');
+    'the native region is a circle whose diameter is the window height (== width)');
 });
 
 test('the redesign keeps its visual evidence tooling', () => {
@@ -303,8 +302,10 @@ test('visual polish regressions stay fixed across calendar, bidi and settings', 
   assert.doesNotMatch(monthDayRule, /(?:^|;)\s*gap\s*:\s*0\s*(?:;|$)/,
     'month day cell must not reset column-gap/row-gap back to zero');
 
-  assert.match(blockSpan(CSS, '.popup .day .num{').body, /min-inline-size:\s*1\.45em/,
-    'popup today badge must keep balanced horizontal pill proportions');
+  // The daily panel has no day cells (P1); its date lines keep the tabular
+  // digit treatment the old popup today badge had.
+  assert.match(blockSpan(CSS, '.dock-line{').body, /font-variant-numeric:\s*tabular-nums/,
+    'dock date lines must keep tabular digits so they do not jitter');
   assert.match(blockSpan(CSS, '.month-view .event-chip .chip-text{').body, /text-overflow:\s*ellipsis/);
   assert.match(blockSpan(CSS, '.month-view .event-chip .chip-text{').body, /unicode-bidi:\s*plaintext/);
   assert.match(blockSpan(CSS, '.quick-note textarea{').body, /unicode-bidi:\s*plaintext/);

@@ -56,9 +56,10 @@ public static class WindowSurface
         var scaleY = DockGeometry.SafeScale(dpiScaleY);
         var widthPx = (int)Math.Max(1, Math.Round(logicalWidth * scaleX));
         var heightPx = (int)Math.Max(1, Math.Round(logicalHeight * scaleY));
-        // The dock is a wide capsule, so its corner diameter is the whole window
-        // height: a full pill radius, never a fixed fraction of the box. The
-        // popup keeps the shared card radius.
+        // The dock is a circle in a square native window, so its corner
+        // diameter is the whole window height (== width): a full circle
+        // region, never a fixed fraction of the box.  The popup keeps the
+        // shared card radius.
         var radius = string.Equals(mode, "dock", StringComparison.Ordinal)
             ? heightPx
             : (int)Math.Max(1, Math.Round(PopupCornerRadiusDip * scaleX));

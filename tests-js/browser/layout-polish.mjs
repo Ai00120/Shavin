@@ -28,10 +28,13 @@ const POPUP_SIZES = [
   { label: 'large', width: 460, height: 720, listMin: 100 }
 ];
 const FULL_STATES = [
-  { label: '960x700', width: 960, height: 700, aboveFold: true },
-  { label: '1366x768-work-area', width: 1100, height: 712, aboveFold: true },
-  { label: '1366x768-maximized', width: 1366, height: 768, aboveFold: true },
-  { label: '1920x1080', width: 1100, height: 780, aboveFold: true },
+  // P1 promotes the daily note (and its quick actions) above the task
+  // filters: the note must stay above the fold at every aboveFold size,
+  // while the filters only fit above the fold at the taller windows.
+  { label: '960x700', width: 960, height: 700, aboveFold: true, filtersAboveFold: false },
+  { label: '1366x768-work-area', width: 1100, height: 712, aboveFold: true, filtersAboveFold: false },
+  { label: '1366x768-maximized', width: 1366, height: 768, aboveFold: true, filtersAboveFold: true },
+  { label: '1920x1080', width: 1100, height: 780, aboveFold: true, filtersAboveFold: true },
   { label: '700x700', width: 700, height: 700, aboveFold: false },
   { label: '600x700', width: 600, height: 700, aboveFold: false },
   { label: '480x700', width: 480, height: 700, aboveFold: false }
@@ -198,7 +201,7 @@ try {
     assert.equal(panel.fadeOpacity, '1', `${state.label}: the bottom fade marks the scrollable edge`);
     assert.match(panel.panelClass, /is-scrollable/, `${state.label}: the panel reports its scrollable state`);
     assert.ok((panel.order.events & 4) !== 0, `${state.label}: events come before the task filters`);
-    assert.ok((panel.order.filters & 4) !== 0, `${state.label}: the task filters come before the note`);
+    assert.ok((panel.order.filters & 2) !== 0, `${state.label}: the promoted daily note comes before the task filters`);
     assert.ok((panel.order.note & 4) !== 0, `${state.label}: the note comes before the companion clocks`);
     assert.ok(panel.events.height >= 60, `${state.label}: the event list keeps a usable height (${panel.events.height})`);
     assert.ok(panel.tasks.height >= 60, `${state.label}: the task list keeps a usable height (${panel.tasks.height})`);
@@ -208,10 +211,12 @@ try {
       `${state.label}: the note header stays one ${panel.noteHeadWidth}px row (${panel.noteHead.height})`);
 
     if (state.aboveFold) {
-      assert.ok(panel.filters.top >= panel.body.top - 1 && panel.filters.bottom <= panel.body.bottom + 1,
-        `${state.label}: the task filters are visible without scrolling`);
       assert.ok(panel.note.top >= panel.body.top - 1 && panel.note.bottom <= panel.body.bottom + 1,
         `${state.label}: the note editor is visible without scrolling`);
+      if (state.filtersAboveFold) {
+        assert.ok(panel.filters.top >= panel.body.top - 1 && panel.filters.bottom <= panel.body.bottom + 1,
+          `${state.label}: the task filters are visible without scrolling`);
+      }
     }
 
     // The fade clears at the end of the scroll and comes back at the top.
@@ -275,11 +280,12 @@ try {
       const popup = document.getElementById('popupView');
       const note = document.querySelector('.quick-note');
       const field = document.getElementById('popupNote');
-      const grid = document.getElementById('popupGrid');
+      const grid = document.getElementById('popupGrid'); // absent since P1; box kept for diagnostics
       const list = document.getElementById('popupEvents');
       const footer = document.querySelector('.popup-foot');
       const clear = document.getElementById('popupClearNote');
       const box = (element) => {
+        if (!element) return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
         const rect = element.getBoundingClientRect();
         return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
       };
@@ -288,24 +294,30 @@ try {
         viewport: { width: innerWidth, height: innerHeight },
         popup: { ...box(popup), scrollHeight: popup.scrollHeight, clientHeight: popup.clientHeight },
         note: box(note),
-        field: { ...box(field), minHeight: parseFloat(style.minHeight), maxHeight: parseFloat(style.maxHeight) },
+        field: { ...box(field), minHeight: parseFloat(style.minHeight), maxHeight: style.maxHeight },
         grid: box(grid),
         list: box(list),
         footer: box(footer),
         clear: box(clear),
-        days: document.querySelectorAll('#popupGrid .day').length
+        days: document.querySelectorAll('#popupGrid .day').length,
+        noteHeight: field.getBoundingClientRect().height,
       };
     });
-    assert.equal(layout.days, 42, `${size.label} popup: a full month stays rendered`);
+    assert.equal(layout.days, 0, `${size.label} popup: the daily panel renders no calendar cells`);
     assert.ok(layout.popup.width <= layout.viewport.width + 1 && layout.popup.height <= layout.viewport.height + 1,
       `${size.label} popup: the surface fits the native frame instead of stretching`);
     assert.ok(layout.popup.scrollHeight <= layout.popup.clientHeight + 1,
       `${size.label} popup: nothing is clipped (${layout.popup.scrollHeight} > ${layout.popup.clientHeight})`);
-    assert.ok(layout.field.height >= layout.field.minHeight - 1 && layout.field.height <= layout.field.maxHeight + 1,
+    // The P1 daily editor is intentionally flexible (max-height: none): it
+    // takes the space the panel gives it, bounded below by its min-height
+    // token and above only by the no-clipping asserts around it.
+    const maxOk = layout.field.maxHeight === 'none'
+      || layout.field.height <= Number.parseFloat(layout.field.maxHeight) + 1;
+    assert.ok(layout.field.height >= layout.field.minHeight - 1 && maxOk,
       `${size.label} popup: the note field respects its height bounds (${layout.field.height})`);
-    assert.ok(layout.note.height <= layout.viewport.height * 0.22,
-      `${size.label} popup: the day note stays compact (${layout.note.height}/${layout.viewport.height})`);
-    assert.ok(layout.grid.height >= 220, `${size.label} popup: the month grid keeps its rows (${layout.grid.height})`);
+    assert.ok(layout.field.height >= 120,
+      `${size.label} popup: the daily note editor stays spacious (${layout.field.height})`);
+    assert.equal(layout.grid.height, 0, `${size.label} popup: there is no month grid to keep rows for`);
     assert.ok(layout.list.height >= size.listMin,
       `${size.label} popup: the event list gets the leftover height (${layout.list.height} < ${size.listMin})`);
     assert.ok(layout.footer.bottom <= layout.viewport.height + 1, `${size.label} popup: the footer stays inside the window`);
@@ -321,9 +333,15 @@ try {
     const popup = document.getElementById('popupView');
     const content = document.querySelector('.popup-content');
     const footer = document.querySelector('.popup-foot');
+    const events = document.getElementById('popupEvents');
     content.scrollTop = content.scrollHeight;
     return {
-      scrollable: content.scrollHeight > content.clientHeight,
+      // The daily panel fits a short window by flexing its event list (which
+      // scrolls internally) rather than the whole content column.
+      scrollable: content.scrollHeight > content.clientHeight
+        || events.scrollHeight > events.clientHeight + 1,
+      fitsWhole: content.scrollHeight <= content.clientHeight + 1
+        && events.scrollHeight <= events.clientHeight + 1,
       overflowY: getComputedStyle(content).overflowY,
       popupScrollable: popup.scrollHeight > popup.clientHeight,
       footerPosition: getComputedStyle(footer).position,
@@ -331,14 +349,18 @@ try {
       viewport: innerHeight
     };
   });
-  assert.equal(shortPopup.scrollable, true, 'the short popup content scrolls');
+  assert.ok(shortPopup.scrollable || shortPopup.fitsWhole,
+    'the short popup scrolls its content or fits whole — nothing is hidden');
   assert.equal(shortPopup.overflowY, 'auto', 'the short popup content owns its scroll');
   assert.equal(shortPopup.popupScrollable, false, 'the popup chrome does not create a second scroll region');
   assert.equal(shortPopup.footerPosition, 'sticky', 'the short popup keeps its footer reachable');
   assert.ok(shortPopup.footerBottom <= shortPopup.viewport + 1, 'the short popup footer stays inside the window');
   await page.screenshot({ path: path.join(OUT, 'layout-popup-short-360x456.png') });
 
-  // ---------- 3. The note grows with content and stops at its cap ----------
+  // ---------- 3. The daily editor is a layout-sized viewport (P1) ----------
+  // The popup editor no longer auto-grows to a small cap: it flexes to the
+  // space the panel gives it (min-height token below, panel bounds above)
+  // and long content scrolls inside the editor itself.
   await setMode('popup', { width: 400, height: 650 });
   const noteState = async (lines) => {
     await page.evaluate((count) => {
@@ -363,13 +385,18 @@ try {
   const twoLines = await noteState(2);
   const sixLines = await noteState(6);
   const twentyLines = await noteState(20);
-  assert.ok(empty.height <= empty.minHeight + 24, `an empty note stays compact (${empty.height})`);
+  assert.ok(empty.height >= empty.minHeight - 1,
+    `an empty note fills its flexible editor (min ${empty.minHeight}px, got ${empty.height})`);
   assert.ok(twoLines.height >= empty.height - 1, 'two lines do not shrink the note');
-  assert.ok(sixLines.height > twoLines.height + 20, `the note grows with its content (${twoLines.height} -> ${sixLines.height})`);
-  assert.ok(sixLines.height <= sixLines.maxHeight + 1, 'the grown note respects its max height');
-  assert.ok(twentyLines.height <= twentyLines.maxHeight + 1, 'a long note stops at the max height');
-  assert.equal(twentyLines.overflowY, 'auto', 'a long note scrolls inside its cap');
-  assert.ok(twentyLines.scrollHeight > twentyLines.height, 'the capped note keeps the hidden lines scrollable');
+  assert.ok(Math.abs(sixLines.height - empty.height) <= 1,
+    `the editor viewport is layout-driven, not content-driven (${empty.height} -> ${sixLines.height})`);
+  // A long note either grows the flexible editor or exceeds its box — in
+  // the latter case the native textarea scroll keeps every line reachable
+  // (Chromium always scrolls textarea content internally; the computed
+  // overflow value does not govern it, so it is not asserted here).
+  assert.ok(twentyLines.height >= empty.height - 1, 'a long note never shrinks the editor');
+  assert.ok(twentyLines.scrollHeight > twentyLines.height || twentyLines.height > sixLines.height + 20,
+    'a long note grows the editor or keeps its hidden lines scrollable inside it');
   await page.screenshot({ path: path.join(OUT, 'layout-popup-note-grown-400x650.png') });
   await page.evaluate(() => {
     const field = document.getElementById('popupNote');

@@ -17,10 +17,7 @@ import { renderPlan } from './render-plan.js';
 import { createIcon, setIcon, VIEW_ICONS } from './icons.js';
 import { canHostOverlay } from './overlay-fit.js';
 import { createPopupDismissMachine, dismissSuppressed, nextPinState } from './popup-dismiss.js';
-import {
-  quickMenuItems, menuIndexFor, clampMenuBox, wheelStepsMonth,
-  createWheelMonthStepper, normalizeWheelDelta
-} from './quick-menu.js';
+import { quickMenuItems, menuIndexFor, clampMenuBox } from './quick-menu.js';
 import {
   ALL_VIEWS, PRIMARY_VIEWS, SECONDARY_GROUPS, GROUP_LABEL_KEYS,
   isPrimary, isSearchView, secondaryLabel, viewLabelKey, viewGroup,
@@ -43,7 +40,8 @@ import { openCaptureReview } from './capture-review.js';
 import { openSettings } from './settings.js';
 import { timelineScrollTop } from '../core/day-timeline.js';
 import {
-  getCalendarSystem, CALENDAR_IDS, weekdayName, localizeDigits, toWesternDigits
+  getCalendarSystem, CALENDAR_IDS, weekdayName, localizeDigits, toWesternDigits,
+  GREGORIAN_MONTH_ABBR_EN
 } from '../core/calendar-system.js';
 import { createI18n, TASK_STATUS_LABEL_KEYS } from '../core/i18n.js';
 import { backupHealthView } from '../core/backup-health.js';
@@ -327,7 +325,6 @@ export class ShavinApp {
     this._quickMenuIso = this.selectedISO;
     this._quickMenuMode = 'popup';
     this._quickMenuReturnFocus = null;
-    this._wheelMonth = createWheelMonthStepper();
     // Quick capture (P4-02): the panel is a transient view inside the popup and
     // writes only to the inbox through the same validated path as the composer.
     this._captureOpen = false;
@@ -751,6 +748,43 @@ export class ShavinApp {
       .join(' · ');
   }
 
+  // The dock circle's two lines (P1): the primary calendar first, in the
+  // `11 دی` shape, then the Gregorian reading in the `01 Jan` shape with a
+  // zero-padded day.  When the primary calendar already is Gregorian the
+  // second line falls back to Jalali, so the circle never repeats itself.
+  // The circle has room for a day number and a short month reading only.
+  // Persian month names are single short words and paint in full; Latin
+  // transliterations (Ordibehesht, September, Muharram) abbreviate to their
+  // first three letters, exactly like the Gregorian line's `Sep`.  The full
+  // date stays in the accessible name (syncDockChrome), so nothing is lost.
+  dockMonthName(system, month) {
+    const name = system.monthName(month, this.locale);
+    return /^[A-Za-z]/.test(name) ? name.split(' ')[0].slice(0, 3) : name;
+  }
+
+  formatDockPrimary(iso) {
+    const parts = this.dateParts(iso);
+    return `${this.localize(parts.day)} ${this.dockMonthName(this.system, parts.month)}`;
+  }
+
+  formatDockGregorian(iso) {
+    if (this.prefs.primaryCalendar === 'gregorian') {
+      const jalali = getCalendarSystem('jalali');
+      const parts = jalali.fromJDN(isoToJDN(iso));
+      return `${this.localize(parts.day)} ${this.dockMonthName(jalali, parts.month)}`;
+    }
+    const gregorian = getCalendarSystem('gregorian');
+    const parts = gregorian.fromJDN(isoToJDN(iso));
+    return `${this.localize(String(parts.day).padStart(2, '0'))} ${GREGORIAN_MONTH_ABBR_EN[parts.month - 1]}`;
+  }
+
+  // The quick panel is today-only (P1): its date lines and its note editor
+  // always address the current day, whatever day the full surface selected.
+  popupISO() {
+    this.todayISO = this.localTodayISO();
+    return this.todayISO;
+  }
+
   formatDateTime(iso) {
     if (!iso) return '';
     const date = new Date(iso);
@@ -969,6 +1003,10 @@ export class ShavinApp {
   }
 
   navigate(delta) {
+    // The quick panel is a today-only writing surface: paging keys and wheel
+    // gestures there must not drift its date away from today.  Navigation
+    // lives on the full surface.
+    if (this._mode === 'popup') return;
     // "Now & Next" is always relative to the current instant, the inbox is a
     // flat list and the focus page is a session, so none of them has a period
     // to page through.
@@ -1875,6 +1913,13 @@ export class ShavinApp {
   // ---------- event CRUD ----------
   addEvent(date = this.selectedISO, time = '09:00') {
     openEventEditor(this, { date, time });
+  }
+
+  // The day panel's reminder quick action (P1): a new event that already
+  // carries one reminder row, so the editor opens on exactly the field the
+  // action promised.  The reminder is only stored when the event is saved.
+  addReminder(date = this.selectedISO, time = '09:00') {
+    openEventEditor(this, { date, time, initialReminders: [{ minutesBefore: 15, method: 'popup' }] });
   }
 
   openEvent(event, occurrence) {
@@ -3323,17 +3368,23 @@ export class ShavinApp {
   // One context menu for both calendar surfaces; a mode without a day cell
   // (the dock) makes the caller fall back to its own shortcut.
   openQuickMenu(event, iso = this.selectedISO) {
-    // The popup and the full surface share one month grid and one menu: a
-    // right-click means the same thing on both, and only a mode without a
-    // calendar (dock) or a missing menu falls back to the caller's shortcut.
+    // The popup and the full surface share one menu, but not one target: the
+    // full surface acts on its selected day, while the daily panel is pinned
+    // to today (P1) and its menu must neither retarget nor change the full
+    // surface's selection behind it. Only a mode without a calendar (dock)
+    // or a missing menu falls back to the caller's shortcut.
     const mode = document.body.dataset.mode || 'dock';
     if (mode !== 'popup' && mode !== 'full') return false;
     const menu = byId('quickMenu');
     if (!menu) return false;
     event?.preventDefault?.();
     this._quickMenuReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (iso && iso !== this.selectedISO) this.select(iso);
-    this._quickMenuIso = this.selectedISO;
+    if (mode === 'popup') {
+      this._quickMenuIso = this.popupISO();
+    } else {
+      if (iso && iso !== this.selectedISO) this.select(iso);
+      this._quickMenuIso = this.selectedISO;
+    }
     this._quickMenuMode = mode;
     this.renderQuickMenu();
     menu.classList.remove('hidden');
@@ -3368,9 +3419,11 @@ export class ShavinApp {
   // The selected day is the stable focus target in both surfaces; the popup
   // grid is replaced on every selection, so a detached cell is never reused.
   quickMenuFocusSelector() {
+    // The daily panel has no day cells to return focus to; its note editor is
+    // the surface's one stable focus target.
     return this._quickMenuMode === 'full'
       ? '.month-view .day.selected, .week-head .col-head.selected, .day-head .col-head.selected'
-      : '#popupGrid .day.selected';
+      : '#popupNote';
   }
 
   renderQuickMenu() {
@@ -3447,21 +3500,9 @@ export class ShavinApp {
     this.refresh();
   }
 
-  // Wheel over the mini-calendar changes the month. Anything else - a text
-  // field, a scroll area, a zoom gesture - keeps its native wheel behaviour.
-  onPopupWheel(event) {
-    const target = event.target;
-    const allowed = wheelStepsMonth({
-      inCalendar: Boolean(target?.closest?.('#popupGrid')),
-      editable: Boolean(target?.closest?.('input,textarea,select,[contenteditable="true"]')),
-      scrollable: Boolean(target?.closest?.('[data-wheel-scroll]')),
-      ctrlKey: Boolean(event.ctrlKey)
-    });
-    if (!allowed) return;
-    event.preventDefault();
-    const step = this._wheelMonth.push(normalizeWheelDelta(event.deltaY, event.deltaMode));
-    if (step) this.navigateMonth(step);
-  }
+  // There is no mini-calendar in the daily panel to page through, so the
+  // wheel keeps its native behaviour everywhere there: the note editor and
+  // the compact event list scroll, and nothing changes the date.
 
   render(mode) {
     this.applyMode(mode ?? document.body.dataset.mode ?? 'dock');
@@ -3480,10 +3521,11 @@ export class ShavinApp {
     document.body.dataset.focus = focusSession ? focusSession.state : 'idle';
     const dockButton = byId('dockBtn');
     if (!dockButton) return;
-    const base = this.t('openCalendar');
-    // The island's visible text is inside a button whose aria-label wins, so
-    // the name carries the same date and clock a sighted user reads.
-    const when = `${this.formatDate(this.todayISO)} ${this.formatTime(this.referenceWallTime().time)}`;
+    const base = this.t('dockOpenToday');
+    // The visible text is inside a button whose aria-label wins, so the name
+    // carries the full primary date a sighted user would infer from the two
+    // short clock-free lines (P1).  A running focus session stays announced.
+    const when = this.formatDate(this.todayISO);
     dockButton.setAttribute('aria-label', focusSession
       ? `${base} — ${when} · ${this.t(focusSession.state === 'running' ? 'focusStateRunning' : 'focusStatePaused')}`
       : `${base} — ${when}`);
@@ -3557,56 +3599,49 @@ export class ShavinApp {
   }
 
   renderDock() {
-    const day = byId('dockDay');
-    const month = byId('dockMonth');
-    const clock = byId('dockClock');
-    if (!day) return;
-    const parts = this.dateParts(this.todayISO);
-    day.textContent = this.localize(parts.day);
-    month.textContent = this.system.monthName(parts.month, this.locale);
-    clock.textContent = this.formatTime(this.referenceWallTime().time);
-    // The badge counts today's occurrences, which expands every recurring
-    // event over the lookback window; it is the one expensive part of a dock
-    // repaint and the island is the only place it shows.
-    const badge = byId('dockBadge');
-    const count = this.dayInfo(this.todayISO).events.length;
-    badge.textContent = this.localize(count);
-    badge.classList.toggle('hidden', count === 0);
+    const primary = byId('dockPrimary');
+    const gregorian = byId('dockGregorian');
+    if (!primary || !gregorian) return;
+    // No clock and no event badge: the circle carries today's date only.  The
+    // accessible name is owned by syncDockChrome, which runs before this
+    // repaint and keeps the full primary date (and any focus state) in it.
+    const iso = this.localTodayISO();
+    primary.textContent = this.formatDockPrimary(iso);
+    gregorian.textContent = this.formatDockGregorian(iso);
+    this.fitDockLines(primary, gregorian);
+  }
+
+  // The tokens fit the widest bundled-font readings, but a user-selected
+  // font family can be wider: shrink a line in half-pixel steps until it
+  // fits its box instead of ellipsizing the date away.  The primary line
+  // never drops below the gregorian size (it stays the dominant reading);
+  // the gregorian line's floor is a readable 8px.  Inline sizes reset on
+  // every repaint, so a shorter month returns to the token size.
+  fitDockLines(primary, gregorian) {
+    primary.style.fontSize = '';
+    gregorian.style.fontSize = '';
+    const gregorianBase = parseFloat(getComputedStyle(gregorian).fontSize);
+    const fit = (line, floor) => {
+      let size = parseFloat(getComputedStyle(line).fontSize);
+      while (line.scrollWidth > line.clientWidth + 1 && size > floor) {
+        size = Math.max(floor, size - 0.5);
+        line.style.fontSize = `${size}px`;
+      }
+    };
+    fit(primary, gregorianBase);
+    fit(gregorian, 8);
   }
 
   renderPopup() {
-    if (!byId('popupGrid')) return;
-    this.beginVisibleRange(addDaysToISO(this.selectedISO, -45), addDaysToISO(this.selectedISO, 60));
-    const parts = this.dateParts(this.selectedISO);
-    byId('popupTitle').textContent = this.formatDate(this.selectedISO);
-    byId('popupSub').textContent = this.formatSecondaryAll(this.selectedISO) || this.formatSecondary(this.selectedISO);
-    byId('popupClock').textContent = this.formatTime(this.referenceWallTime().time);
-    const nowNextButton = byId('popupNowNext');
-    if (nowNextButton) {
-      nowNextButton.title = this.t('nowNext');
-      nowNextButton.setAttribute('aria-label', this.t('nowNext'));
-    }
-
-    const start = { saturday: 6, sunday: 0, monday: 1 }[this.prefs.firstDayOfWeek] ?? 6;
-    const ordered = Array.from({ length: 7 }, (_, i) => (start + i) % 7);
-    // The grid below is the month grid, which gains one week-number cell per
-    // row when the preference is on, so the weekday header needs the matching
-    // leading column; otherwise the header and the dates disagree.
-    const weekdayCells = this.prefs.weekNumbers ? [h('span', { class: 'weeknum-col', 'aria-hidden': 'true' }, '#')] : [];
-    for (const index of ordered) {
-      weekdayCells.push(h('span', { class: this.isWeekendWeekday(index) ? 'weekend' : '' }, weekdayName(index, this.locale, true)));
-    }
-    replace(byId('popupWeekdays'), weekdayCells);
-
-    // The popup reuses the month grid markup via renderMonth for consistency;
-    // `compact` keeps the presence dot, because this grid hides the chips.
-    const monthEl = renderMonth(this, { compact: true });
-    const newGrid = monthEl.querySelector('.days-grid');
-    const oldGrid = byId('popupGrid');
-    if (oldGrid && newGrid) {
-      oldGrid.replaceWith(newGrid);
-      newGrid.id = 'popupGrid';
-    }
+    if (!byId('popupTitle')) return;
+    // Daily-first quick panel (P1): today only.  There is no month grid, no
+    // navigation and no clock to repaint; the visible range exists solely so
+    // today's events and holidays resolve for the compact summary below the
+    // note editor.
+    const iso = this.popupISO();
+    this.beginVisibleRange(addDaysToISO(iso, -45), addDaysToISO(iso, 60));
+    byId('popupTitle').textContent = this.formatDate(iso);
+    byId('popupSub').textContent = this.formatSecondaryAll(iso) || this.formatSecondary(iso);
     this.renderPopupSummaryOnly();
   }
 
@@ -5508,18 +5543,12 @@ export class ShavinApp {
     surface('dockView', this.t('dockLabel'));
     surface('popupView', this.t('popupLabel'));
     surface('fullView', this.t('fullLabel'));
-    surface('popupGrid', this.t('daysOfMonth'));
     surface('popupEvents', this.t('dayEvents'));
     surface('reminderTray', this.t('reminders'));
     surface('quickMenu', this.t('quickMenu'));
     surface('viewMenu', this.t('viewMoreLabel', { view: this.t(viewLabelKey(this.viewMode)) }));
 
     label('popupClose', this.t('close'));
-    label('popupFocus', this.t('focus'));
-    label('popupNowNext', this.t('nowNext'));
-    label('popupPrev', this.t('previousMonth'));
-    label('popupNext', this.t('nextMonth'));
-    label('popupSettings', this.t('settings'));
     label('fullSearch', this.t('search'));
     label('fullPopup', this.t('quickView'));
     label('fullClose', this.t('backToDock'));
@@ -5528,8 +5557,11 @@ export class ShavinApp {
     this.syncWindowControls();
 
     text('popupFull', this.t('fullView'));
-    text('popupAdd', this.t('addEvent'));
     text('popupClearNote', this.t('clear'));
+    text('quickActionsTitle', this.t('quickActions'));
+    text('panelAddReminder', this.t('reminderAdd'));
+    text('panelQuickTask', `+ ${this.t('addTask')}`);
+    text('panelQuickEvent', `+ ${this.t('addEvent')}`);
     text('eventsSectionTitle', this.t('events'));
     text('tasksSectionTitle', this.t('tasks'));
     text('panelKicker', this.t('selectedDay'));
@@ -5547,13 +5579,17 @@ export class ShavinApp {
     const tabs = document.querySelector('.view-tabs');
     if (tabs) tabs.setAttribute('aria-label', this.t('views'));
     const popupNoteLabel = document.querySelector('label[for="popupNote"]');
-    if (popupNoteLabel) popupNoteLabel.textContent = this.t('noteForDay');
+    if (popupNoteLabel) popupNoteLabel.textContent = this.t('dailyNoteToday');
     const fullNoteLabel = document.querySelector('label[for="fullNote"]');
     if (fullNoteLabel) fullNoteLabel.textContent = this.t('notes');
     const period = byId('periodLabel');
     if (period) period.title = this.t('chooseDate');
     label('taskStatusFilter', this.t('filterStatus'));
     label('taskPriorityFilter', this.t('filterPriority'));
+    // The pin label depends on pin state, so renderPin owns it — but it must
+    // repaint here too, or a locale switch leaves the hidden popup's pin
+    // announced in the previous language.
+    this.renderPin();
   }
 
   syncCaptureLabels() {
@@ -5561,19 +5597,17 @@ export class ShavinApp {
       captureTitle: this.t('quickCaptureTitle'),
       captureHint: this.t('quickCaptureHint'),
       captureSave: this.t('quickCaptureSave'),
-      captureReview: this.t('captureReview'),
-      popupCapture: this.t('quickCapture')
+      captureReview: this.t('captureReview')
     })) {
       const el = byId(id);
       if (el) el.textContent = text;
     }
     const input = byId('captureText');
     if (input) input.placeholder = this.t('quickCapturePlaceholder');
-    for (const id of ['captureClose', 'popupCapture']) {
-      const el = byId(id);
-      if (!el) continue;
-      el.title = id === 'captureClose' ? this.t('close') : this.t('quickCapture');
-      el.setAttribute('aria-label', el.title);
+    const captureClose = byId('captureClose');
+    if (captureClose) {
+      captureClose.title = this.t('close');
+      captureClose.setAttribute('aria-label', this.t('close'));
     }
   }
 
@@ -5685,10 +5719,11 @@ export class ShavinApp {
 
   renderPopupSummaryOnly() {
     if (!byId('popupSummary')) return;
-    const info = this.dayInfo(this.selectedISO);
+    const iso = this.popupISO();
+    const info = this.dayInfo(iso);
     const summary = byId('popupSummary');
     replace(summary, [
-      h('strong', {}, this.formatDate(this.selectedISO)),
+      h('strong', {}, this.formatDate(iso)),
       h('span', { class: info.isHoliday ? 'is-holiday' : '' }, info.holidays.length ? info.holidays.map((entry) => entry.title).join(this.locale === 'fa' ? '، ' : ', ') : (info.events.length ? info.events.map((item) => item.event.title).join(this.locale === 'fa' ? '، ' : ', ') : this.t('noEvents')))
     ]);
     const list = byId('popupEvents');
@@ -5703,7 +5738,7 @@ export class ShavinApp {
       h('span', { class: 'label' }, item.event.title)
     ])));
     const note = byId('popupNote');
-    if (note && document.activeElement !== note) note.value = this.getNote(this.selectedISO);
+    if (note && document.activeElement !== note) note.value = this.getNote(iso);
     fitTextarea(note);
   }
 
@@ -5883,7 +5918,8 @@ export class ShavinApp {
   updateNotes() {
     const popup = byId('popupNote');
     const full = byId('fullNote');
-    if (popup && document.activeElement !== popup) popup.value = this.getNote(this.selectedISO);
+    const popupIso = this._mode === 'popup' ? this.popupISO() : this.selectedISO;
+    if (popup && document.activeElement !== popup) popup.value = this.getNote(popupIso);
     if (full && document.activeElement !== full) full.value = this.getNote(this.selectedISO);
     for (const id of ['popupNote', 'fullNote']) {
       const el = byId(id);
@@ -5900,13 +5936,14 @@ export class ShavinApp {
   startClock() {
     const tick = () => {
       const wall = this.referenceWallTime();
-      for (const id of ['dockClock', 'popupClock', 'fullClock']) {
-        const el = byId(id);
-        if (el) el.textContent = this.formatTime(wall.time);
-      }
+      // The dock circle and the daily panel carry no clock (P1); only the
+      // full surface header still shows the time of day.
+      const fullClock = byId('fullClock');
+      if (fullClock) fullClock.textContent = this.formatTime(wall.time);
       if (this.todayISO !== wall.date) {
         this.todayISO = wall.date;
         this.renderDock();
+        if (this._mode === 'popup') this.renderPopup();
       }
       // The page reports live distances, so it is recomputed when the displayed
       // minute changes. An open modal owns the focus and is left alone.
@@ -6431,11 +6468,19 @@ export class ShavinApp {
       popupView.addEventListener('pointerdown', enterPopup);
       popupView.addEventListener('pointerleave', () => this._dismiss.leave());
       popupView.addEventListener('pointercancel', () => this._dismiss.leave());
-      // The day cells open the quick menu themselves; a right-click on the
-      // popup chrome (header, summary, note) keeps the platform menu, which is
-      // also what suspends the hover close until the next interaction.
-      popupView.addEventListener('contextmenu', () => this.setContextMenuOpen(true));
-      popupView.addEventListener('wheel', (event) => this.onPopupWheel(event), { passive: false });
+      // P1: the daily panel has no day cells, so the panel itself owns the
+      // right-click: anywhere except an editable field (or the capture panel
+      // layered over it) opens today's quick menu. Editable fields keep the
+      // platform menu; either way the open menu suspends the hover close.
+      popupView.addEventListener('contextmenu', (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target || target.closest('#capturePanel, #quickMenu')
+          || target.closest('input, textarea, select, [contenteditable]')) {
+          this.setContextMenuOpen(true);
+          return;
+        }
+        if (!this.openQuickMenu(event, this.popupISO())) this.setContextMenuOpen(true);
+      });
     }
 
     const quickMenu = byId('quickMenu');
@@ -6499,14 +6544,7 @@ export class ShavinApp {
 
     click('popupClose', () => this.dismissPopup());
     click('popupPin', () => this.cyclePin());
-    click('popupNowNext', () => this.openNowNext());
-    click('popupFocus', () => this.openFocus());
-    click('popupPrev', () => this.navigate(-1));
-    click('popupNext', () => this.navigate(1));
     click('popupFull', () => this.openFull());
-    click('popupAdd', () => this.addEvent());
-    click('popupSettings', () => openSettings(this));
-    click('popupCapture', () => this.openQuickCapture());
     click('captureClose', () => this.closeQuickCapture());
     click('captureSave', () => this.submitQuickCapture());
     click('captureReview', () => this.reviewQuickCapture());
@@ -6528,7 +6566,7 @@ export class ShavinApp {
         }
       });
     }
-    click('popupClearNote', () => { byId('popupNote').value = ''; fitTextarea(byId('popupNote')); this.setNote(this.selectedISO, ''); this.renderPopupSummaryOnly(); });
+    click('popupClearNote', () => { byId('popupNote').value = ''; fitTextarea(byId('popupNote')); this.setNote(this.popupISO(), ''); this.renderPopupSummaryOnly(); });
     click('fullClose', () => this.closeToDock());
     click('fullPopup', () => this.openPopup());
     click('fullFullscreen', () => bridge.fullscreen(!this._fullscreen));
@@ -6547,6 +6585,9 @@ export class ShavinApp {
     click('fullExport', () => this.exportICS());
     click('panelAddEvent', () => this.addEvent());
     click('panelAddTask', () => this.addTask());
+    click('panelQuickEvent', () => this.addEvent());
+    click('panelQuickTask', () => this.addTask());
+    click('panelAddReminder', () => this.addReminder());
     click('periodLabel', () => openDatePicker(this, this.selectedISO, (iso) => { if (iso) this.select(iso); }));
 
     for (const tab of document.querySelectorAll('.view-tabs .tab')) {
@@ -6608,7 +6649,7 @@ export class ShavinApp {
       viewMenu.addEventListener('pointerdown', (event) => event.stopPropagation());
     }
     const popupNote = byId('popupNote');
-    if (popupNote) popupNote.addEventListener('input', () => { fitTextarea(popupNote); this._noteDebounced(this.selectedISO, popupNote.value); });
+    if (popupNote) popupNote.addEventListener('input', () => { fitTextarea(popupNote); this._noteDebounced(this.popupISO(), popupNote.value); });
     const fullNote = byId('fullNote');
     if (fullNote) fullNote.addEventListener('input', () => { fitTextarea(fullNote); this._noteDebounced(this.selectedISO, fullNote.value); });
     const dayPanelBody = byId('dayPanelBody');
@@ -6711,8 +6752,8 @@ export class ShavinApp {
       else if (event.key.toLowerCase() === 'p') this.openPopup();
       else if (event.key === 'PageUp') this.navigate(-1);
       else if (event.key === 'PageDown') this.navigate(1);
-      else if (event.key === 'ArrowDown') this.select(addDaysToISO(this.selectedISO, 7));
-      else if (event.key === 'ArrowUp') this.select(addDaysToISO(this.selectedISO, -7));
+      else if (event.key === 'ArrowDown') { if (this._mode !== 'popup') this.select(addDaysToISO(this.selectedISO, 7)); }
+      else if (event.key === 'ArrowUp') { if (this._mode !== 'popup') this.select(addDaysToISO(this.selectedISO, -7)); }
       else if (viewForShortcut(event.key)) this.setView(viewForShortcut(event.key));
     });
 

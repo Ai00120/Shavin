@@ -89,23 +89,25 @@ const dispatchWheel = (selector, deltaY, init = {}) => page.evaluate(({ selector
 await openPopup();
 
 // ---------- AC-1: right-click opens the quick menu ----------
-const daySelector = '#popupGrid .day.selected';
+// P1: the daily panel has no day grid; the menu opens from today's title and
+// carries only the daily actions (add event/task, pin, close).
+const daySelector = '#popupTitle';
 const clickPoint = await rightClick(daySelector);
 let menu = await menuState();
 assert.equal(menu.hidden, false, 'the menu is visible after a right-click');
 assert.equal(menu.open, true);
-assert.deepEqual(menu.items.map((item) => item.action), ['add-event', 'add-task', 'search', 'settings', 'pin', 'close']);
+assert.deepEqual(menu.items.map((item) => item.action), ['add-event', 'add-task', 'pin', 'close']);
 assert.deepEqual(menu.items.map((item) => item.label), [
-  'افزودن رویداد', 'افزودن وظیفه', 'جست‌وجو', 'تنظیمات', 'سنجاق Popup', 'بستن'
+  'افزودن رویداد', 'افزودن وظیفه', 'سنجاق Popup', 'بستن'
 ], 'every entry points at a destination that exists in this build');
 assert.equal(menu.active, 'add-event', 'the first entry takes focus');
 assert.equal(menu.suppressed, true, 'the open menu suspends the hover close');
 
-// AC-1: the platform menu never appears, and the click selects its day.
+// AC-1: the platform menu never appears.
 const prevented = await page.evaluate(() => {
-  const day = document.querySelector('#popupGrid .day.selected');
+  const title = document.getElementById('popupTitle');
   const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 420, clientY: 320 });
-  day.dispatchEvent(event);
+  title.dispatchEvent(event);
   return event.defaultPrevented;
 });
 assert.equal(prevented, true, 'the browser context menu is suppressed');
@@ -144,19 +146,8 @@ await page.waitForTimeout(200);
 assert.equal(await modalTitle(), 'افزودن وظیفه', 'the task editor opens');
 await closeModal();
 
-await rightClick(daySelector);
-await menuItem('search').click();
-await page.waitForTimeout(200);
-assert.equal(await modalTitle(), 'جست‌وجو', 'search opens');
-assert.equal(await page.locator('#modalRoot input[type="search"]').count(), 1);
-await closeModal();
-
-await rightClick(daySelector);
-await menuItem('settings').click();
-await page.waitForTimeout(250);
-assert.equal(await modalTitle(), 'تنظیمات', 'settings open');
-assert.ok(await page.locator('#modalRoot .settings-grid').count() >= 1, 'the settings sections are rendered');
-await closeModal();
+// P1: the popup menu carries no search/settings entries (they live on the
+// full surface, whose menu destinations are verified below).
 
 // The pin entry reflects and changes the popup pin state.
 await rightClick(daySelector);
@@ -165,7 +156,7 @@ await page.waitForTimeout(200);
 assert.equal(await page.getAttribute('#popupPin', 'data-pin'), 'temp', 'the pin entry pins the popup');
 await rightClick(daySelector);
 menu = await menuState();
-assert.equal(menu.items.at(4).label, 'برداشتن سنجاق', 'the pin entry turns into an unpin entry');
+assert.equal(menu.items.at(2).label, 'برداشتن سنجاق', 'the pin entry turns into an unpin entry');
 await page.keyboard.press('Escape');
 await page.waitForTimeout(150);
 assert.equal((await menuState()).hidden, true, 'Escape closes the menu');
@@ -180,9 +171,10 @@ assert.equal(await mode(), 'dock', 'the close entry returns to the dock');
 // ---------- AC-4: keyboard equivalent ----------
 await openPopup();
 
-// The popup chrome is not the mini-calendar: a right-click there keeps the
-// platform menu (copy/paste, drag zone) and still suspends the hover close.
-const chrome = await page.evaluate(() => {
+// P1: the panel owns the right-click.  On the title it opens today's quick
+// menu; inside the note editor the platform menu is kept (copy/paste) and
+// still suspends the hover close.
+const chromeTitle = await page.evaluate(() => {
   const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 120 });
   document.getElementById('popupTitle').dispatchEvent(event);
   return {
@@ -191,11 +183,26 @@ const chrome = await page.evaluate(() => {
     contextFlag: window.ShavinApp._contextMenuOpen
   };
 });
-assert.deepEqual(chrome, { prevented: false, hidden: true, contextFlag: true }, 'the popup chrome keeps the platform menu');
+assert.deepEqual(chromeTitle, { prevented: true, hidden: false, contextFlag: true },
+  'a right-click on the panel title opens the quick menu');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(150);
+assert.equal((await menuState()).hidden, true, 'Escape closes the title menu');
+const chromeNote = await page.evaluate(() => {
+  const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 });
+  document.getElementById('popupNote').dispatchEvent(event);
+  return {
+    prevented: event.defaultPrevented,
+    hidden: document.getElementById('quickMenu').classList.contains('hidden'),
+    contextFlag: window.ShavinApp._contextMenuOpen
+  };
+});
+assert.deepEqual(chromeNote, { prevented: false, hidden: true, contextFlag: true },
+  'a right-click in the note editor keeps the platform menu');
 await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
 await page.waitForTimeout(120);
 
-await page.locator('#popupGrid .day.selected').focus();
+await page.locator('#popupPin').focus();
 await page.keyboard.press('Shift+F10');
 await page.waitForTimeout(150);
 menu = await menuState();
@@ -216,13 +223,15 @@ assert.equal((await menuState()).hidden, true, 'Escape closes the keyboard menu'
 assert.deepEqual(await page.evaluate(() => {
   const active = document.activeElement;
   return {
-    isSelectedDay: Boolean(active?.classList?.contains('day') && active.classList.contains('selected')),
-    inPopupGrid: Boolean(active?.closest?.('#popupGrid'))
+    isNote: active?.id === 'popupNote',
+    inPopup: Boolean(active?.closest?.('#popupView'))
   };
-}), { isSelectedDay: true, inPopupGrid: true }, 'focus returns to the selected day');
+}), { isNote: true, inPopup: true }, 'focus returns to the daily note editor');
 assert.equal(await mode(), 'popup', 'closing the menu must not dismiss the popup');
 
-// The dedicated Menu key opens the same menu.
+// The dedicated Menu key opens the same menu (focus must be outside a text
+// field, so return to the pin button first).
+await page.locator('#popupPin').focus();
 await page.keyboard.press('ContextMenu');
 await page.waitForTimeout(150);
 assert.equal((await menuState()).hidden, false, 'the Menu key opens the menu');
@@ -230,56 +239,35 @@ await page.keyboard.press('Escape');
 await page.waitForTimeout(120);
 assert.equal((await menuState()).hidden, true);
 
-// Arrow keys and Escape keep working on the calendar once the menu is closed.
+// P1: the daily panel is pinned to today; PageUp/PageDown cannot page it.
 const beforeArrows = await view();
 await page.keyboard.press('PageDown');
 await page.waitForTimeout(150);
-assert.equal(monthIndex(await view()), monthIndex(beforeArrows) + 1, 'PageDown still pages the month');
+assert.equal(monthIndex(await view()), monthIndex(beforeArrows), 'PageDown does not move the daily panel');
 await page.keyboard.press('PageUp');
 await page.waitForTimeout(150);
-assert.equal(monthIndex(await view()), monthIndex(beforeArrows));
+assert.equal(monthIndex(await view()), monthIndex(beforeArrows), 'PageUp does not move the daily panel');
 
-// ---------- AC-2: the wheel pages the mini-calendar ----------
+// ---------- AC-2/AC-3: the wheel never pages the daily panel (P1) ----------
 const start = await view();
-await wheelOver('#popupGrid', 120);
-assert.equal(monthIndex(await view()), monthIndex(start) + 1, 'wheel down shows the next month');
-await wheelOver('#popupGrid', -120);
-assert.equal(monthIndex(await view()), monthIndex(start), 'wheel up returns to the previous month');
-// One gesture pages one month, even when the wheel keeps firing.
-const gestureStart = await view();
-await dispatchWheel('#popupGrid', 120);
-await dispatchWheel('#popupGrid', 120);
-await dispatchWheel('#popupGrid', 120);
-await page.waitForTimeout(200);
-assert.equal(monthIndex(await view()), monthIndex(gestureStart) + 1, 'a burst of wheel events pages one month');
-await dispatchWheel('#popupGrid', -120);
-await page.waitForTimeout(200);
-assert.equal(monthIndex(await view()), monthIndex(gestureStart));
-
-// ---------- AC-3: wheel is not consumed by inputs or scroll areas ----------
+await wheelOver('#popupTitle', 120);
+assert.equal(monthIndex(await view()), monthIndex(start), 'wheel down does not move the daily panel');
+await wheelOver('#popupTitle', -120);
+assert.equal(monthIndex(await view()), monthIndex(start), 'wheel up does not move the daily panel');
 const guarded = await view();
 const notePrevented = await dispatchWheel('#popupNote', 240);
 assert.equal(notePrevented, false, 'the note field keeps its native wheel behaviour');
-assert.equal(monthIndex(await view()), monthIndex(guarded), 'the wheel over the note field must not page the month');
 const listPrevented = await dispatchWheel('#popupEvents', 240);
 assert.equal(listPrevented, false, 'the scrollable event list keeps its native wheel behaviour');
-assert.equal(monthIndex(await view()), monthIndex(guarded), 'the wheel over the scroll area must not page the month');
-const zoomPrevented = await dispatchWheel('#popupGrid', 240, { ctrlKey: true });
-assert.equal(zoomPrevented, false, 'a zoom gesture is not turned into a month step');
-assert.equal(monthIndex(await view()), monthIndex(guarded), 'ctrl+wheel must not page the month');
-// The popup chrome outside the grid is not the mini-calendar either.
+const zoomPrevented = await dispatchWheel('#popupTitle', 240, { ctrlKey: true });
+assert.equal(zoomPrevented, false, 'a zoom gesture is not consumed');
 const headPrevented = await dispatchWheel('#popupTitle', 240);
-assert.equal(headPrevented, false);
-assert.equal(monthIndex(await view()), monthIndex(guarded), 'the wheel outside the grid must not page the month');
-// A real pointer wheel over the text field behaves the same way.
+assert.equal(headPrevented, false, 'the popup never consumes the wheel to page a month');
+assert.equal(monthIndex(await view()), monthIndex(guarded), 'no wheel source moves the daily panel');
 await wheelOver('#popupNote', 240);
-assert.equal(monthIndex(await view()), monthIndex(guarded), 'a real wheel over the note field must not page the month');
-
-// A real pointer wheel over the grid still pages after all of the above.
-await wheelOver('#popupGrid', -120);
-assert.equal(monthIndex(await view()), monthIndex(guarded) - 1, 'the mini-calendar still pages with a real wheel');
-await wheelOver('#popupGrid', 120);
-assert.equal(monthIndex(await view()), monthIndex(guarded));
+assert.equal(monthIndex(await view()), monthIndex(guarded), 'a real wheel over the note field must not page either');
+assert.equal(await page.evaluate(() => document.querySelectorAll('#popupGrid .day').length), 0,
+  'there is no popup grid left for the wheel to page');
 
 // ---------- the menu does not leak into other surfaces ----------
 await toDock();
@@ -352,6 +340,33 @@ assert.equal(await modalTitle(), 'افزودن وظیفه', 'a full-surface menu
 await page.keyboard.press('Escape');
 await page.waitForTimeout(180);
 assert.equal(await mode(), 'full', 'the full surface stays open after its editor closes');
+
+// The full menu's search and settings entries reach their dialogs.
+await page.evaluate(() => {
+  const day = document.querySelector('#calendarStage .day');
+  day.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 320, clientY: 320 }));
+});
+await page.waitForTimeout(150);
+await menuItem('search').click();
+await page.waitForTimeout(200);
+assert.equal(await modalTitle(), 'جست‌وجو', 'search opens from the full menu');
+assert.equal(await page.locator('#modalRoot input[type="search"]').count(), 1);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(180);
+assert.equal(await mode(), 'full', 'the full surface stays open after search closes');
+
+await page.evaluate(() => {
+  const day = document.querySelector('#calendarStage .day');
+  day.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 320, clientY: 320 }));
+});
+await page.waitForTimeout(150);
+await menuItem('settings').click();
+await page.waitForTimeout(250);
+assert.equal(await modalTitle(), 'تنظیمات', 'settings open from the full menu');
+assert.ok(await page.locator('#modalRoot .settings-grid').count() >= 1, 'the settings sections are rendered');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(180);
+assert.equal(await mode(), 'full', 'the full surface stays open after settings closes');
 
 // The full surface keeps the double-click shortcut for a fast add.
 const doubleClick = await page.evaluate(() => {

@@ -92,7 +92,16 @@ async function setMode(page, next) {
 
 async function openSettings(page, from = 'full') {
   await setMode(page, from);
-  await page.evaluate((target) => document.getElementById(target === 'full' ? 'fullSettings' : 'popupSettings').click(), from);
+  // P1: the daily popup carries no settings entry, so both provenances now
+  // open settings from the full surface (the `from` argument is kept so the
+  // call sites still read as the original two-surface check).
+  await page.evaluate(async (target) => {
+    if (target !== 'full') {
+      document.getElementById('popupFull')?.click();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    document.getElementById('fullSettings')?.click();
+  }, from);
   await page.waitForSelector('#settingsPanels');
   await page.waitForTimeout(150);
 }

@@ -50,36 +50,26 @@
 </svg>
 <div id="app">
   <section id="dockView" class="surface dock" aria-label="Shavin Calendar dock">
-    <button id="dockBtn" class="dock-orb" type="button" draggable="false" aria-label="باز کردن تقویم" aria-haspopup="dialog" aria-expanded="false">
+    <button id="dockBtn" class="dock-orb" type="button" draggable="false" aria-label="باز کردن یادداشت امروز" aria-haspopup="dialog" aria-expanded="false">
       <span class="dock-mark" aria-hidden="true">
         <svg class="icon dock-mark-icon" aria-hidden="true" focusable="false"><use href="#icon-dock-mark"></use></svg>
-        <span id="dockBadge" class="dock-badge hidden" aria-hidden="true"></span>
       </span>
       <span class="dock-body">
-        <span id="dockClock" class="dock-clock">۰۰:۰۰</span>
-        <span class="dock-date">
-          <span id="dockDay" class="dock-day">۱</span>
-          <span id="dockMonth" class="dock-month">فروردین</span>
-          <span class="dock-indicator" aria-hidden="true"></span>
-        </span>
+        <span id="dockPrimary" class="dock-line dock-primary">۱۱ دی</span>
+        <span id="dockGregorian" class="dock-line dock-gregorian">01 Jan</span>
       </span>
     </button>
   </section>
 
-  <section id="popupView" class="surface popup hidden" aria-label="تقویم سریع">
+  <section id="popupView" class="surface popup hidden" aria-label="یادداشت روزانه">
     <header class="popup-head drag-zone">
       <button class="icon-btn close-btn" id="popupClose" type="button" title="بستن" aria-label="بستن" data-overlay-exit><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-close"></use></svg></button>
       <div class="head-date">
-        <div class="time" id="popupClock">۰۰:۰۰</div>
         <div class="date-title" id="popupTitle">--</div>
         <div class="sub-date" id="popupSub">--</div>
       </div>
       <div class="head-actions">
         <button class="icon-btn pin-btn" id="popupPin" type="button" title="سنجاق" aria-label="سنجاق" aria-pressed="false" data-pin="none"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-pin"></use></svg></button>
-        <button class="icon-btn" id="popupFocus" type="button" title="تمرکز" aria-label="تمرکز"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-target"></use></svg></button>
-        <button class="icon-btn" id="popupNowNext" type="button" title="الان و بعدش" aria-label="الان و بعدش"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-timer"></use></svg></button>
-        <button class="icon-btn" id="popupPrev" type="button" title="ماه قبل" aria-label="ماه قبل" data-calendar-nav="prev"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-left"></use></svg></button>
-        <button class="icon-btn" id="popupNext" type="button" title="ماه بعد" aria-label="ماه بعد" data-calendar-nav="next"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-right"></use></svg></button>
       </div>
     </header>
     <section id="capturePanel" class="capture-panel hidden" role="dialog" aria-labelledby="captureTitle">
@@ -98,25 +88,20 @@
       </div>
     </section>
     <div class="popup-content">
-      <div class="weekdays" id="popupWeekdays"></div>
-      <div class="days-grid" id="popupGrid" role="group" aria-label="روزهای ماه"></div>
-      <section class="selected-summary" id="popupSummary" aria-live="polite"></section>
-      <section class="quick-list" id="popupEvents" data-wheel-scroll aria-label="رویدادهای روز"></section>
-      <section class="quick-note">
+      <section class="quick-note daily-note">
         <div class="note-foot">
-          <label for="popupNote">یادداشت روز انتخاب‌شده</label>
+          <label for="popupNote">یادداشت امروز</label>
           <span id="popupSaveState">ذخیره خودکار</span>
           <span id="popupStorageState" class="storage-state" role="status" aria-live="polite"></span>
           <button class="text-btn" id="popupClearNote" type="button">پاک کردن</button>
         </div>
-        <textarea id="popupNote" rows="2" placeholder="یادداشتی برای این روز بنویسید..."></textarea>
+        <textarea id="popupNote" rows="7" placeholder="یادداشتی برای امروز بنویسید..."></textarea>
       </section>
+      <section class="selected-summary" id="popupSummary" aria-live="polite"></section>
+      <section class="quick-list" id="popupEvents" data-wheel-scroll aria-label="رویدادهای امروز"></section>
     </div>
     <footer class="popup-foot">
       <button class="primary-btn" id="popupFull" type="button">نمای کامل</button>
-      <button class="subtle-btn" id="popupCapture" type="button" title="ثبت سریع" aria-label="ثبت سریع">ثبت سریع</button>
-      <button class="subtle-btn" id="popupAdd" type="button">افزودن رویداد</button>
-      <button class="subtle-btn" id="popupSettings" type="button" title="تنظیمات" aria-label="تنظیمات"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-settings"></use></svg></button>
     </footer>
   </section>
 
@@ -190,6 +175,22 @@
           <h2 id="dayPanelTitle">--</h2>
           <p class="muted" id="dayPanelSub">--</p>
           <div class="holiday-list" id="holidayList"></div>
+          <div class="note-editor panel-daily-note">
+            <div class="note-head">
+              <label for="fullNote">یادداشت روز</label>
+              <span id="fullSaveState" class="muted">ذخیره خودکار</span>
+              <span id="fullStorageState" class="storage-state" role="status" aria-live="polite"></span>
+            </div>
+            <textarea id="fullNote" rows="6" placeholder="یادداشت‌ها به‌صورت خودکار ذخیره می‌شوند..."></textarea>
+          </div>
+          <div class="panel-quick-actions" aria-labelledby="quickActionsTitle">
+            <div class="panel-section-title"><span id="quickActionsTitle">اقدام‌های سریع</span></div>
+            <div class="quick-actions-row">
+              <button class="subtle-btn" id="panelAddReminder" type="button">+ یادآور</button>
+              <button class="subtle-btn" id="panelQuickTask" type="button">+ وظیفه</button>
+              <button class="subtle-btn" id="panelQuickEvent" type="button">+ رویداد</button>
+            </div>
+          </div>
           <div class="panel-section-title"><span id="eventsSectionTitle">رویدادها</span><button class="text-btn" id="panelAddEvent" type="button">+ افزودن</button></div>
           <div class="event-list" id="eventList"></div>
           <div class="panel-section-title"><span id="tasksSectionTitle">وظایف</span><button class="text-btn" id="panelAddTask" type="button">+ افزودن</button></div>
@@ -198,14 +199,6 @@
             <select id="taskPriorityFilter" class="task-filter" aria-label="فیلتر اولویت"></select>
           </div>
           <div class="task-list" id="taskList"></div>
-          <div class="note-editor">
-            <div class="note-head">
-              <label for="fullNote">یادداشت روز</label>
-              <span id="fullSaveState" class="muted">ذخیره خودکار</span>
-              <span id="fullStorageState" class="storage-state" role="status" aria-live="polite"></span>
-            </div>
-            <textarea id="fullNote" placeholder="یادداشت‌ها به‌صورت خودکار ذخیره می‌شوند..."></textarea>
-          </div>
           <div class="panel-section-title"><span id="companionClocksTitle">ساعت‌های همراه</span></div>
           <div class="companion-clocks" id="companionClocks"></div>
           <div class="panel-section-title"><span id="tradingSessionsTitle">جلسات معاملاتی</span></div>
