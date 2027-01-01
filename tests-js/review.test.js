@@ -14,6 +14,7 @@ import {
 import { normalizeTask } from '../src/ShavinCalendar.App/Web/js/core/model.js';
 import { jalaliDateKey, isoToJalali } from '../src/ShavinCalendar.App/Web/js/core/jalali.js';
 import { STRINGS } from '../src/ShavinCalendar.App/Web/js/core/i18n.js';
+import { ALL_VIEWS, isPrimary, viewForShortcut } from '../src/ShavinCalendar.App/Web/js/core/view-nav.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
@@ -234,8 +235,12 @@ test('the page is reachable, read-only and never uses the diagnostic log', () =>
   const coreJs = read('src/ShavinCalendar.App/Web/js/core/review.js');
   const packageJson = read('package.json');
 
-  assert.match(indexHtml, /<button class="tab" data-view="review" role="tab"/);
-  assert.match(appJs, /'review'[^\]]*\]\.includes\(mode\)/, 'setView accepts the mode');
+  // ADR-019: the supporting pages left the flat tab strip for the twin
+  // button's grouped menu, and setView still accepts every modelled view.
+  assert.ok(ALL_VIEWS.includes('review'), 'the model still declares the page');
+  assert.equal(isPrimary('review'), false, 'the page is a supporting view, never a tab');
+  assert.match(indexHtml, /id="viewMenu"/, 'the grouped menu holds the supporting pages');
+  assert.match(appJs, /ALL_VIEWS\.includes\(mode\)/, 'setView accepts the mode');
   assert.match(appJs, /this\.viewMode === 'review'\) content = renderReview\(this\)/);
   assert.match(viewsJs, /export function renderReview\(state\)/);
   assert.match(packageJson, /"test:browser:dayreview": "node tests-js\/browser\/review\.mjs"/);

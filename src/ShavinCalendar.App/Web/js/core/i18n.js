@@ -124,6 +124,14 @@ export const STRINGS = Object.freeze({
     activityTruncated: 'فهرست به {n} مورد آخر محدود شده است',
     activitySkipped: '{n} رکورد خوانده نشد',
     search: 'جست‌وجو',
+    // ADR-019: the twin button names the page it opens and groups the seven
+    // supporting pages; search is its own entry, so it has a way back.
+    // The visible name comes first so the accessible name starts with the
+    // label a pointer user reads (WCAG 2.5.3).
+    viewMoreLabel: '{view} — نماهای بیشتر',
+    viewGroupToday: 'امروز و کار',
+    viewGroupAnalysis: 'تحلیل و سابقه',
+    searchBack: 'بازگشت به نمای قبلی',
     addEvent: 'افزودن رویداد',
     addTask: 'افزودن وظیفه',
     edit: 'ویرایش',
@@ -1475,6 +1483,10 @@ export const STRINGS = Object.freeze({
     activityTruncated: 'The list is limited to the last {n} items',
     activitySkipped: '{n} records could not be read',
     search: 'Search',
+    viewMoreLabel: '{view} — more views',
+    viewGroupToday: 'Today & work',
+    viewGroupAnalysis: 'Analysis & history',
+    searchBack: 'Back to the previous view',
     addEvent: 'Add event',
     addTask: 'Add task',
     edit: 'Edit',

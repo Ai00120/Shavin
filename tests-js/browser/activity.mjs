@@ -69,14 +69,14 @@ const seeded = await page.evaluate(() => {
 });
 assert.equal(seeded.zone, 'Asia/Tehran', 'the app uses the zone of the browser context');
 
-// Reach the page from the full-surface tab.
+// Reach the page from the twin button (ADR-019: it holds no tab).
 await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForTimeout(300);
-assert.equal(await activeViewName(page), 'تاریخچه');
 await openView(page, 'history');
 await page.waitForTimeout(300);
 assert.equal(await page.evaluate(() => window.ShavinApp.viewMode), 'history');
 assert.equal(await page.locator('#periodLabel').textContent(), 'تاریخچه');
+assert.equal(await activeViewName(page), 'تاریخچه', 'the twin button names the open page');
 
 // AC-1: the past day is rebuilt from real data, and the record kinds are labelled.
 const dayTitles = await page.locator(`.activity-day[data-date="${seeded.yesterday}"] .activity-title`).allTextContents();

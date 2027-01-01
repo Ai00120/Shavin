@@ -545,7 +545,10 @@ test('a hover close blocks an immediate reopen until the pointer leaves the orb'
 });
 
 test('Escape leaves a text field before it dismisses the popup', () => {
-  assert.match(appJs, /if \(event\.key === 'Escape' && event\.target\.matches\('input,textarea,select'\)\) \{\s*\n\s*event\.target\.blur\(\);/);
+  // Escape in a field blurs it first; the search page is the one exception,
+  // because its Escape is the way back to the page it was opened from.
+  assert.match(appJs, /if \(event\.key === 'Escape' && event\.target\.matches\('input,textarea,select'\)\) \{[\s\S]*?event\.target\.blur\(\);\s*return;/);
+  assert.match(appJs, /if \(isSearchView\(this\.viewMode\) && this\._mode === 'full'\) \{\s*\n\s*event\.preventDefault\(\);\s*\n\s*this\.closeSearchView\(\);/);
   // Genuine fullscreen owns Escape first, then the popup dismiss runs.
   assert.match(appJs, /if \(event\.key === 'Escape'\) \{[\s\S]*?if \(this\._fullscreen\) \{\s*event\.preventDefault\(\);\s*bridge\.fullscreen\(false\);\s*return;\s*\}\s*this\.dismissPopup\(\);\s*return;\s*\}/);
 });

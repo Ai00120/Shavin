@@ -142,9 +142,17 @@ await page.waitForSelector('#modalRoot .modal-card');
 scans['modal-settings'] = await scan('modal-settings');
 await page.locator('#modalRoot .modal-close').click();
 
-await page.locator('#fullSearch').click();
+// The header search control opens the search page now (ADR-019); the record
+// search dialog is still reachable from the quick menu, so it stays scanned.
+await page.evaluate(() => window.ShavinApp.activateQuickMenuItem('search'));
 await page.waitForSelector('#modalRoot .modal-card');
 scans['modal-search'] = await scan('modal-search');
+await page.keyboard.press('Escape');
+
+// The grouped view menu is its own popover surface and gets its own scan.
+await page.evaluate(() => window.ShavinApp.openViewMenu());
+await page.waitForSelector('#viewMenu:not(.hidden)');
+scans['view-menu'] = await scan('view-menu');
 await page.keyboard.press('Escape');
 
 await page.locator('#periodLabel').click();
@@ -208,7 +216,7 @@ assert.equal(await page.evaluate(() => document.activeElement?.dataset.view), 'w
 await page.keyboard.press('Home');
 assert.equal(await app(() => window.ShavinApp.viewMode), 'month');
 await page.keyboard.press('End');
-assert.equal(await app(() => window.ShavinApp.viewMode), 'search');
+assert.equal(await app(() => window.ShavinApp.viewMode), 'agenda', 'End reaches the last primary tab');
 
 // ---- keyboard-only create flow ------------------------------------------
 await app(() => window.ShavinApp.setView('month'));

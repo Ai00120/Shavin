@@ -38,6 +38,15 @@
   <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M20 14.3A8.3 8.3 0 0 1 9.7 4a8.5 8.5 0 1 0 10.3 10.3z"/></symbol>
   <symbol id="icon-database" viewBox="0 0 24 24"><path d="M4.5 6.5a7.5 3 0 1 0 15 0 7.5 3 0 1 0-15 0"/><path d="M4.5 6.5v11c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-11"/><path d="M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/></symbol>
   <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.6M12 7.6v.9"/></symbol>
+  <symbol id="icon-chevron-down" viewBox="0 0 24 24"><path d="M5.5 9.5L12 16l6.5-6.5"/></symbol>
+  <symbol id="icon-view-week" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M7.8 5.5v13M12 5.5v13M16.2 5.5v13"/></symbol>
+  <symbol id="icon-view-day" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="2.5"/><circle cx="12" cy="12" r="2.2"/></symbol>
+  <symbol id="icon-view-year" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="icon-list" viewBox="0 0 24 24"><path d="M4.5 7h15M4.5 12h15M4.5 17h9"/></symbol>
+  <symbol id="icon-inbox" viewBox="0 0 24 24"><path d="M4.5 13.5V6.5a1.6 1.6 0 0 1 1.6-1.6h11.8a1.6 1.6 0 0 1 1.6 1.6v7"/><path d="M4.5 13.5h4l1.2 2.2h4.6l1.2-2.2h4v4.4a1.6 1.6 0 0 1-1.6 1.6H6.1a1.6 1.6 0 0 1-1.6-1.6z"/></symbol>
+  <symbol id="icon-history" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 1 2.3 5.4"/><path d="M4.5 17.2v-5.1h5.1"/><path d="M12 8.4V12l2.6 1.9"/></symbol>
+  <symbol id="icon-chart" viewBox="0 0 24 24"><path d="M4.5 19.5h15"/><path d="M8 19.5V11M12 19.5V6.5M16 19.5v-5"/></symbol>
+  <symbol id="icon-candles" viewBox="0 0 24 24"><path d="M8 4.5v3M8 16.5v3M16 4.5v2M16 15.5v4"/><rect x="5.5" y="7.5" width="5" height="9" rx="1.2"/><rect x="13.5" y="6.5" width="5" height="9" rx="1.2"/></symbol>
 </svg>
 <div id="app">
   <section id="dockView" class="surface dock" aria-label="Shavin Calendar dock">
@@ -134,20 +143,15 @@
       </div>
     </header>
 
+    <!-- Five primary views, one Tab stop (ADR-019).  The seven supporting
+         pages live in the twin button's grouped menu in the toolbar below, and
+         search has its own header control, so the strip stays the calendar. -->
     <nav class="view-tabs" role="tablist" aria-label="نماها">
       <button class="tab active" data-view="month" role="tab" type="button">ماه</button>
       <button class="tab" data-view="week" role="tab" type="button">هفته</button>
       <button class="tab" data-view="day" role="tab" type="button">روز</button>
       <button class="tab" data-view="year" role="tab" type="button">سال</button>
       <button class="tab" data-view="agenda" role="tab" type="button">فهرست</button>
-      <button class="tab" data-view="nownext" role="tab" type="button">الان و بعدش</button>
-      <button class="tab" data-view="inbox" role="tab" type="button">صندوق ورودی</button>
-      <button class="tab" data-view="history" role="tab" type="button">تاریخچه</button>
-      <button class="tab" data-view="focus" role="tab" type="button">تمرکز</button>
-      <button class="tab" data-view="review" role="tab" type="button">مرور</button>
-      <button class="tab" data-view="reports" role="tab" type="button">گزارش‌ها</button>
-      <button class="tab" data-view="trades" role="tab" type="button">معاملات</button>
-      <button class="tab" data-view="search" role="tab" type="button">جست‌وجو</button>
     </nav>
 
     <div class="full-toolbar">
@@ -158,6 +162,14 @@
           <button class="month-label" id="periodLabel" type="button" title="انتخاب تاریخ">--</button>
           <button class="icon-btn" id="fullNext" type="button" title="بعدی" aria-label="بعدی" data-calendar-nav="next"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-chevron-right"></use></svg></button>
         </div>
+        <!-- The twin button names and draws the page it opens, so a reader on a
+             supporting page still reads where they are; its menu groups the
+             seven pages that no longer hold a tab (ADR-019). -->
+        <button class="view-more" id="viewMore" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="viewMenu" aria-label="نماهای بیشتر">
+          <svg class="icon view-more-icon" aria-hidden="true" focusable="false"><use href="#icon-calendar"></use></svg>
+          <span class="view-more-text" id="viewMoreLabel">ماه</span>
+          <svg class="icon view-more-caret" aria-hidden="true" focusable="false"><use href="#icon-chevron-down"></use></svg>
+        </button>
       </div>
       <div class="toolbar-actions">
         <button class="subtle-btn" id="fullAddEvent" type="button">+ رویداد</button>
@@ -221,6 +233,10 @@
 
 <div id="reminderTray" class="reminder-tray hidden" role="region" aria-label="یادآورها" aria-live="polite"></div>
 <div id="quickMenu" class="quick-menu hidden" role="menu" tabindex="-1" aria-label="منوی سریع"></div>
+<!-- A body child, so the full surface never clips its own popover: the rows and
+     their aria-checked state are rendered from the one view model in
+     js/core/view-nav.js (ADR-019). -->
+<div id="viewMenu" class="view-menu hidden" role="menu" tabindex="-1" aria-label="نماهای بیشتر"></div>
 <div id="modalRoot"></div>
 <div id="hiddenFileInput" class="hidden"></div>
 <script type="module" src="js/main.js"></script>

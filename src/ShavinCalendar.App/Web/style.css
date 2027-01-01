@@ -1043,21 +1043,25 @@ body[data-fullscreen="true"] .drag-zone{cursor:default}
 /* The tools (search, quick view) stay apart from the window chrome. */
 #fullMinimize{position:relative;margin-inline-start:9px}
 #fullMinimize::before{content:'';position:absolute;inset-inline-start:-8px;top:7px;bottom:7px;width:1px;background:var(--line)}
-/* The first five tabs are the calendar itself; the remaining pages are
-   supporting tools, so a divider and a quieter resting colour keep the primary
-   group in front without hiding a destination. */
+/* The strip holds the calendar itself — five pages, one Tab stop (ADR-019).  It
+   fits every DIP box the window takes, so it never needs a horizontal scroll. */
 .view-tabs{display:flex;align-items:center;gap:3px;flex-wrap:wrap;min-width:0;max-width:100%}
 .tab{min-height:30px;padding:6px 10px;border-radius:var(--control-radius);font-size:var(--fs-12);font-weight:var(--label-weight);line-height:var(--leading-snug);color:var(--text);border:1px solid transparent;transition:background .15s,color .15s,border-color .15s}
 .tab:hover{background:var(--surface);color:var(--text)}
 .tab.active{background:var(--selection-fill);color:var(--selection-text);border-color:var(--selection-border);font-weight:var(--heading-weight);box-shadow:var(--selection-ring)}
-.view-tabs .tab:nth-child(6){position:relative;margin-inline-start:9px}
-.view-tabs .tab:nth-child(6)::before{content:'';position:absolute;inset-inline-start:-6px;top:50%;transform:translateY(-50%);width:1px;height:16px;background:var(--line-strong)}
-.view-tabs .tab:nth-child(n+6):not(.active){color:var(--muted)}
-.view-tabs .tab:nth-child(n+6):not(.active):hover{color:var(--text)}
+/* The twin button is the sixth destination and the second Tab stop: it names and
+   draws the page it opens, so a supporting page is never a nameless screen. */
+.view-more{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;max-width:100%;min-height:var(--control-h);padding:6px 10px;border-radius:var(--control-radius);border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;font-size:var(--fs-12);font-weight:var(--label-weight);line-height:var(--leading-snug);text-align:start}
+.view-more:hover{background:var(--surface-hover);border-color:var(--line-strong)}
+.view-more[aria-expanded="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+.view-more[aria-current="true"]{border-color:var(--accent-line);color:var(--accent)}
+.view-more-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.view-more-caret{width:14px;height:14px;flex:none;color:var(--muted)}
+.view-more-icon{flex:none;color:currentColor}
 /* The tab strip carries only views; the create and settings actions sit in the
    toolbar below, so neither row is a dense one next to a mostly empty one. */
 .full-toolbar{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
-.toolbar-nav{display:flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0}
+.toolbar-nav{display:flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0;flex-wrap:wrap}
 .toolbar-actions{display:flex;align-items:center;justify-content:center;gap:8px;flex:1 1 auto;flex-wrap:wrap;min-width:0}
 /* The date navigator is one segmented unit: two quiet chevrons around the
    month label, so the label reads as the control and the arrows as its edges. */
@@ -1465,6 +1469,21 @@ body.show-week-numbers .popup .weekdays,body.show-week-numbers .popup .days-grid
 .quick-menu-item.separated{margin-top:5px;border-top:1px solid var(--line);padding-top:9px;border-radius:0 0 9px 9px}
 .quick-menu-icon{width:16px;flex:none;display:grid;place-items:center;color:var(--muted);font-size:var(--fs-12)}
 .quick-menu-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The grouped view menu (ADR-019) is a body child like the quick menu, so the
+   full surface cannot clip its own popover.  It sits above the quick menu and
+   below the reminder card and dialogs in the documented stack. */
+.view-menu{position:fixed;z-index:70;min-width:200px;max-width:min(280px,92vw);max-height:calc(100vh - 16px);overflow:auto;display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:16px;background:var(--glass-strong);backdrop-filter:var(--blur);border:1px solid var(--line-strong);box-shadow:var(--shadow);font-size:var(--fs-12)}
+.view-menu-group{display:flex;flex-direction:column;gap:2px;min-width:0}
+.view-menu-title{padding:4px 9px 2px;font-size:var(--fs-10);font-weight:var(--label-weight);letter-spacing:.4px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.view-menu-item{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:7px 9px;border-radius:9px;background:none;border:1px solid transparent;color:var(--text);text-align:start;font:inherit;font-size:var(--fs-12);line-height:1.4}
+.view-menu-item:hover{background:var(--surface-hover);border-color:var(--line)}
+.view-menu-item:focus-visible{outline:none;box-shadow:var(--focus);border-color:var(--line-strong)}
+.view-menu-item[aria-checked="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent);font-weight:600}
+.view-menu-icon{width:16px;flex:none;display:grid;place-items:center;color:var(--muted)}
+.view-menu-item[aria-checked="true"] .view-menu-icon{color:var(--accent)}
+.view-menu-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.view-menu-key{flex:none;font-size:var(--fs-10);font-variant-numeric:tabular-nums;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 5px}
+.view-menu-item[aria-checked="true"] .view-menu-key{color:var(--accent);border-color:var(--accent-line)}
 
 /* ---------- Modals / forms ---------- */
 /* The scrim paints the dimmed backdrop but does not take the pointer itself:
@@ -2233,6 +2252,9 @@ textarea.trade-input{min-height:64px;resize:vertical;font-family:inherit}
 /* ---------- unified exact search (P4-07 / CAP-07) ---------- */
 .search-view{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow:auto;padding-inline-end:4px;scrollbar-gutter:stable}
 .search-head{display:flex;flex-direction:column;gap:2px}
+.search-head-row{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.search-head-text{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
+.search-back{flex:none}
 .search-title-head{margin:0;font-size:var(--fs-15);font-weight:var(--heading-weight);line-height:var(--leading-tight)}
 .search-intro{margin:0;font-size:var(--fs-11-5);line-height:var(--leading-body);color:var(--muted);max-width:80ch}
 .search-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
