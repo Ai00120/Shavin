@@ -16,15 +16,29 @@ before any `WindowState` mutation, and that ordering is not changed here.
 
 ## Findings
 
+Code was read, not executed. "Read" below means the code path was inspected against the brief; it does not mean a test or a Windows run proved it.
+
 | # | Area | Finding | Status |
 |---|------|---------|--------|
-| 1 | Title-bar click on maximized Full | An accepted gesture that never moves restores the window (`Normal`) and then re-maximizes it. Both assignments ran through the user-transition branch of `OnWindowStateChanged`, so each was logged as `Source=native`, persisted a transient Normal box, and could trip `Window state is repeating`. | **Fixed** (`RestoreForDrag` / `ReMaximizeAfterDrag`) |
-| 2 | Restore from maximized during drag | The restore is still applied before the move loop starts, so the window jumps to its restore-down box before the pointer travels. Moving it without that jump requires proportional re-anchoring of the box to the cursor, which cannot be validated without Windows. | Open — needs Windows validation |
-| 3 | Restore box shrink | `WindowPresentationPlanner.Restore` shrinks an oversized restore box to fit the current work area, and `SetMode` persists that shrunken box. After a DPI or resolution change the user's 1100×780 size can be lost permanently. | Open — needs a design decision (store the user's box separately from the applied fit) |
-| 4 | Mixed-DPI monitor metrics | `MonitorMap` reads each monitor's DPI with `GetDpiForMonitor` only when the process is per-monitor aware (`app.manifest`: `PerMonitorV2`). The conversions are covered by `DockGeometry` tests in Core. | Reviewed, no change |
-| 5 | Dock / popup placement and snap | `DockGeometry.PlaceDock`/`PlacePopup`/`ResolvePopup` and `DockSnap.Snap` all use the owning monitor's work area in DIPs. Existing Core tests cover these. | Reviewed, no change |
-| 6 | Hit testing | `WindowFrameHitTest` gives the resize border priority over the caption; caption buttons and page islands are client areas. Existing tests cover these. | Reviewed, no change |
-| 7 | Fullscreen persistence | Fullscreen is never written to the registry (`wp2`). | Reviewed, no change |
+| 1 | Title-bar click on maximized Full | An accepted gesture that never moves restores the window (`Normal`) and re-maximizes it. Both assignments ran through the user-transition branch of `OnWindowStateChanged`, so each was logged as `Source=native`, persisted a transient Normal box, and could trip `Window state is repeating`. | **Changed** (`RestoreForDrag` / `ReMaximizeAfterDrag`). Not compiled, not run. |
+| 2 | Restore from maximized during drag | The window jumps to its restore-down box before the pointer travels. Fixing it needs proportional re-anchoring of the box to the cursor. | Open. Needs a design change and Windows validation. |
+| 3 | Restore box shrink | `WindowPresentationPlanner.Restore` shrinks an oversized restore box to fit the work area, and `SetMode` saves that box. After a DPI or resolution change the user's 1100×780 size can be lost. | Open. Needs a separate "preferred box" store; not changed to avoid a schema/persistence change without tests. |
+| 4 | Mixed-DPI monitor metrics | `MonitorMap` uses `GetDpiForMonitor` only when the process is per-monitor aware (`app.manifest`: `PerMonitorV2`). | Read only. Core conversions have existing tests. |
+| 5 | Dock / popup placement and snap | `DockGeometry.PlaceDock`/`PlacePopup`/`ResolvePopup` and `DockSnap.Snap` use the owning monitor's work area in DIPs. | Read only. Existing Core tests cover these. |
+| 6 | Hit testing | `WindowFrameHitTest` gives the resize border priority over the caption; caption buttons and page islands are client areas. | Read only. Existing Core tests cover these. |
+| 7 | Fullscreen persistence | Fullscreen is never written to the registry (`wp2`). | Read only. |
+| 8 | Native vs JS pointer handling | `window-drag.js` excludes interactive controls; `TryNativeDrag` gates on `PlanDrag`. | Read only. Not exercised against WebView2 input. |
+| 9 | Animation / reduced motion / high contrast | `AnimateIn` skips the fade for reduced motion, high contrast and animations-off. | Read only. Not observed on Windows. |
+
+### Not reviewed in depth
+
+Taskbar and work-area change handling under live conditions, resolution changes, DPI change during an open popup, popup hover crossing under WebView2, stale DWM shadow/blur after a surface switch, and all rapid-interaction timing. These are listed as NOT VERIFIED, not as "no issue found".
+
+### Brief items not completed
+
+- Deterministic tests for the new App-level behaviour. The change lives in `MainWindow.xaml.cs`, which only builds on Windows, so it cannot be unit-tested on the Linux host. No new Core tests were added because they could not be compiled or run here.
+- Windows harness execution (`Invoke-WindowScenarios.ps1`) at 100/125/150/200% DPI, single-monitor, and mixed-DPI multi-monitor.
+- The branch name `agent/P4-native-window-stability` was not used; the session branch `arena/649125ae-shavin` is fixed.
 
 ## Changed native files
 
@@ -34,9 +48,11 @@ before any `WindowState` mutation, and that ordering is not changed here.
 
 ## Automated tests
 
-- Not run in this environment: no .NET SDK is installed and the NuGet feed is
-  not on the allowed host list. The change is a small, local refactor of
-  existing assignments.
+- Not run in this environment: no .NET SDK is installed, and `api.nuget.org`,
+  `dot.net` and `builds.dotnet.microsoft.com` are unreachable from the sandbox.
+  The change was checked by reading only: every referenced member
+  (`CaptureFullPlacement`, `SaveFullPlacement`, `NotifyWindowState`,
+  `_settingWindowState`, `_fullPresentation`) already exists in the same class.
 - Owner-side: `dotnet test src/ShavinCalendar.Core.Tests` (Core, unchanged),
   `dotnet build src/ShavinCalendar.App -c Release` (compiles the changed file).
 
