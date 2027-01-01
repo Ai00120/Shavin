@@ -6,6 +6,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -50,7 +51,7 @@ await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForTimeout(300);
 
 // ---- P2-1: the day timeline opens on the current hour --------------------
-await page.locator('.tab[data-view="day"]').click();
+await openView(page, 'day');
 await page.waitForTimeout(400);
 const opened = await page.evaluate(({ hour, lead }) => {
   const grid = document.querySelector('#calendarStage .day-view .time-grid');
@@ -133,7 +134,7 @@ assert.ok(conflict.every((box) => /overlapping/.test(box.cls)), 'the real confli
 assert.ok(conflict.every((box) => box.label.includes('رویداد هم‌زمان')), 'the conflict is named in the accessible label');
 
 // ---- P2-3 in the week view ----------------------------------------------
-await page.locator('.tab[data-view="week"]').click();
+await openView(page, 'week');
 await page.waitForTimeout(400);
 const weekBoxes = await page.locator('.week-view .timed-event').evaluateAll((nodes) => nodes.map((node) => {
   const rect = node.getBoundingClientRect();
@@ -160,7 +161,7 @@ await page.evaluate(() => {
   app.setView('month');
 });
 await page.waitForTimeout(250);
-await page.locator('.tab[data-view="day"]').click();
+await openView(page, 'day');
 await page.waitForTimeout(350);
 assert.equal(
   await page.evaluate(() => Math.round(document.querySelector('#calendarStage .time-grid').scrollTop)),
@@ -170,7 +171,7 @@ assert.equal(
 await page.evaluate(() => { window.ShavinApp.select(window.ShavinApp.todayISO); });
 
 // ---- P2-2: one event, three cells ---------------------------------------
-await page.locator('.tab[data-view="month"]').click();
+await openView(page, 'month');
 await page.waitForTimeout(400);
 const chips = await page.evaluate(() => [...document.querySelectorAll('#calendarStage .event-chip')]
   .filter((chip) => chip.textContent.includes('سه‌روزه') || chip.getAttribute('aria-label')?.includes('سه‌روزه'))
@@ -241,12 +242,12 @@ assert.equal(edges[0].leftEdge, 'dashed');
 
 // ---- P2-5: no native title on the calendar surface ----------------------
 for (const view of ['month', 'week', 'day', 'year']) {
-  await page.locator(`.tab[data-view="${view}"]`).click();
+  await openView(page, view);
   await page.waitForTimeout(250);
   const titled = await page.evaluate(() => [...document.querySelectorAll('#calendarStage [title]')].map((el) => el.className || el.tagName));
   assert.deepEqual(titled, [], `the ${view} view paints no native title balloon: ${titled.join(', ')}`);
 }
-await page.locator('.tab[data-view="month"]').click();
+await openView(page, 'month');
 await page.waitForTimeout(250);
 // The criterion is "every interactive element has an accessible name", so the
 // check walks every clickable node in the surface, not a hand-picked list.

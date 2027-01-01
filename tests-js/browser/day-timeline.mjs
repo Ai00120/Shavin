@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -51,7 +52,7 @@ assert.equal(seeded.tz, 'Asia/Tehran', 'the app uses the zone of the browser con
 
 await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForTimeout(300);
-await page.locator('.tab[data-view="day"]').click();
+await openView(page, 'day');
 await page.waitForTimeout(400);
 assert.equal(await page.locator('#calendarStage .day-view').count(), 1);
 assert.equal(await page.locator('.day-view .day-col').count(), 1, 'the day view keeps a single column');

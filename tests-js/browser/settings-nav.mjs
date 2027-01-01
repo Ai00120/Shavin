@@ -12,6 +12,7 @@
 import { chromium } from 'playwright';
 import { createDefaultData } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import { SETTINGS_SECTION_IDS } from '../../src/ShavinCalendar.App/Web/js/ui/settings.js';
+import { openView } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 
@@ -401,7 +402,7 @@ const saveCount = async (page) => (await page.evaluate(() => window.__hostMessag
   // on the storage section instead of the top of a long dialog.
   const { context, page, errors } = await openPage();
   await setMode(page, 'full');
-  await page.locator('.tab[data-view="history"]').click();
+  await openView(page, 'history');
   await page.waitForTimeout(250);
   expect(await page.locator('#trashStorageSettings').count() === 1, 'the Trash page exposes the storage settings action');
   await page.locator('#trashStorageSettings').click();

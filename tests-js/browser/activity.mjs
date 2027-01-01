@@ -6,6 +6,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView, activeViewName } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -71,8 +72,8 @@ assert.equal(seeded.zone, 'Asia/Tehran', 'the app uses the zone of the browser c
 // Reach the page from the full-surface tab.
 await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForTimeout(300);
-assert.equal(await page.locator('.tab[data-view="history"]').textContent(), 'تاریخچه');
-await page.locator('.tab[data-view="history"]').click();
+assert.equal(await activeViewName(page), 'تاریخچه');
+await openView(page, 'history');
 await page.waitForTimeout(300);
 assert.equal(await page.evaluate(() => window.ShavinApp.viewMode), 'history');
 assert.equal(await page.locator('#periodLabel').textContent(), 'تاریخچه');
@@ -145,7 +146,7 @@ await page.locator(`.activity-day[data-date="${seeded.yesterday}"] .activity-ent
 await page.waitForTimeout(300);
 assert.equal(await page.evaluate(() => window.ShavinApp.viewMode), 'inbox', 'the capture row opens the inbox');
 assert.equal(await page.locator('.inbox-item.flash').count(), 1, 'the capture itself is highlighted');
-await page.locator('.tab[data-view="history"]').click();
+await openView(page, 'history');
 await page.waitForTimeout(300);
 
 assert.equal(await page.evaluate(() => JSON.stringify(window.ShavinApp.data)), documentBefore,
@@ -184,7 +185,7 @@ await page.evaluate(() => {
 await page.waitForTimeout(300);
 assert.equal(await page.evaluate(() => document.body.dir), 'ltr');
 assert.equal(await page.locator('.activity-title-head').textContent(), 'Activity memory');
-assert.equal(await page.locator('.tab[data-view="history"]').textContent(), 'History');
+assert.equal(await activeViewName(page), 'History');
 
 assert.deepEqual(errors, [], 'the page produces no console or page errors');
 console.log('activity browser OK; screenshots: 2');

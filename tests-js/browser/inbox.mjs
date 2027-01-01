@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView, activeViewName } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -26,7 +27,7 @@ const openInbox = async () => {
   await page.waitForTimeout(400);
   await page.evaluate(() => window.ShavinBridge.mode('full'));
   await page.waitForTimeout(250);
-  await page.locator('.tab[data-view="inbox"]').click();
+  await openView(page, 'inbox');
   await page.waitForTimeout(250);
 };
 
@@ -42,10 +43,11 @@ assert.equal(await page.locator('#periodLabel').textContent(), 'صندوق ور�
 assert.equal(await page.locator('.inbox-empty strong').textContent(), 'صندوق ورودی خالی است');
 assert.equal(await page.locator('.inbox-item').count(), 0);
 assert.equal(await page.evaluate(() => document.documentElement.dir), 'rtl', 'RTL is preserved');
-assert.equal(await page.locator('.tab[data-view="inbox"]').getAttribute('role'), 'tab');
+assert.equal(await page.locator('#viewMore').getAttribute('aria-haspopup'), 'menu');
+assert.equal(await page.locator('#viewMore').getAttribute('aria-current'), 'true', 'the twin button marks the open supporting view');
 
 // The tab label is localised, not hard-coded in the markup.
-assert.equal((await page.locator('.tab[data-view="inbox"]').textContent()).trim(), 'صندوق ورودی');
+assert.equal(await activeViewName(page), 'صندوق ورودی');
 
 // ---------- capture without completing anything ----------
 const first = 'ایده‌ی خام: بازطراحی صندوق ورودی 🥖';

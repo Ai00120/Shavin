@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { SCHEMA_VERSION } from '../../src/ShavinCalendar.App/Web/js/core/storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView, activeViewName } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -30,7 +31,7 @@ const localize = (value) => page.evaluate((v) => window.ShavinApp.localize(v), v
 const openFocus = async () => {
   await page.evaluate(() => window.ShavinBridge.mode('full'));
   await page.waitForTimeout(250);
-  await page.locator('.tab[data-view="focus"]').click();
+  await openView(page, 'focus');
   await page.waitForTimeout(250);
 };
 
@@ -45,7 +46,7 @@ await openFocus();
 assert.equal(await page.evaluate(() => document.body.dataset.mode), 'full');
 assert.equal(await page.evaluate(() => window.ShavinApp.viewMode), 'focus');
 assert.equal(await page.locator('#periodLabel').textContent(), await t('focus'));
-assert.equal((await page.locator('.tab[data-view="focus"]').textContent()).trim(), await t('focus'));
+assert.equal(await activeViewName(page), await t('focus'), 'the twin button names the open view');
 assert.equal(await page.locator('#focusStart').count(), 1);
 assert.equal(await page.locator('#focusStateLabel').textContent(), await t('focusStateIdle'));
 assert.equal(await page.locator('#focusHistory .focus-empty').textContent(), await t('focusHistoryEmpty'));

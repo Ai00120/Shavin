@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -33,7 +34,7 @@ const setLocale = async (locale) => {
   await page.waitForTimeout(450);
 };
 const setView = async (view) => {
-  await page.locator(`.tab[data-view="${view}"]`).click();
+  await openView(page, view);
   await page.waitForTimeout(300);
 };
 const iconTransform = (selector) => page.evaluate((sel) => {

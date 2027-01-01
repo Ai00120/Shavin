@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openView } from './support/open-view.mjs';
 
 const BASE = process.env.SHAVIN_BASE || 'http://127.0.0.1:8099/index.html';
 const OUT = path.resolve('evidence/screenshots');
@@ -96,7 +97,7 @@ assert.equal(seeded.undoMs, 15000, 'the Undo window is 15 seconds');
 
 await page.evaluate(() => window.ShavinBridge.mode('full'));
 await page.waitForTimeout(350);
-assert.equal(await page.locator('.tab[data-view="inbox"]').count(), 1);
+assert.equal(await page.locator('#viewMenu .view-menu-item[data-view="inbox"]').count(), 1, 'the inbox is a menu destination');
 
 // ---------- AC-1: deleting an event hides it and keeps the record ----------
 const deleteEventButton = () => page.locator('#eventList .event-item', { hasText: 'جلسه بازبینی' }).locator('button.del');
@@ -155,7 +156,7 @@ assert.ok((await page.locator('#taskList').getByText('وظیفه بازبینی'
 assert.equal((await record('tasks', 'task_soft_1')).deletedAt, undefined);
 
 // ---------- a deleted record never reaches search ----------
-await page.locator('.tab[data-view="search"]').click();
+await openView(page, 'search');
 await page.waitForTimeout(250);
 const searchRows = () => page.locator('#searchResults .search-row');
 const search = async (query) => {
@@ -171,7 +172,7 @@ assert.equal(await searchRows().count(), 1);
 assert.equal(await searchRows().first().getAttribute('data-source-id'), 'evt_soft_1');
 
 // ---------- inbox delete keeps its own state machine and gets the same Undo ----------
-await page.locator('.tab[data-view="inbox"]').click();
+await openView(page, 'inbox');
 await page.waitForTimeout(250);
 const inboxRow = page.locator(`.inbox-item[data-inbox-id="${seeded.captureId}"]`);
 assert.equal(await inboxRow.count(), 1);
@@ -189,7 +190,7 @@ assert.notEqual(restoredInbox.state, 'deleted', 'Undo leaves the deleted state')
 assert.equal(await page.locator(`.inbox-item[data-inbox-id="${seeded.captureId}"]`).count(), 1);
 
 // ---------- a trade plan delete keeps the plan text ----------
-await page.locator('.tab[data-view="trades"]').click();
+await openView(page, 'trades');
 await page.waitForTimeout(250);
 const tradeRow = page.locator('.trade-row[data-trade-id="trade_soft_1"]');
 assert.equal(await tradeRow.count(), 1);
@@ -206,7 +207,7 @@ assert.equal(restoredTrade.setup, 'شکست مقاومت', 'the plan text comes 
 assert.equal(restoredTrade.deletedAt, undefined);
 
 // ---------- recurrence: one occurrence is an EXDATE, the series is trash ----------
-await page.locator('.tab[data-view="month"]').click();
+await openView(page, 'month');
 await page.waitForTimeout(250);
 const seriesDelete = () => page.locator('#eventList .event-item', { hasText: 'سری روزانه' }).locator('button.del');
 await seriesDelete().click();
