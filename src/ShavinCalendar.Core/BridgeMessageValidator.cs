@@ -45,6 +45,11 @@ public static class BridgeMessageValidator
         // document before it deletes anything.
         "purgeAttachments",
         "openDataFolder", "diagnostics", "notify", "setStartup", "startupState", "theme", "dataPath",
+        // Manual, offline update policy (ADR-017): one action opens the fixed
+        // release page in the system browser and one reports the read-only
+        // build identity for the About panel.  Neither carries a URL, a path or
+        // any text: the address is the compiled ReleaseInfo constant.
+        "openReleasesPage", "appInfo",
         "dockSize", "dockSnap", "popupSize", "opacity", "motion", "quickCapture", "hotkey", "hotkeyState",
         // Dock idle dimming (SHV-11): three clamped numbers and one boolean
         // boundary flag.  No text, no path and no content reaches the host.

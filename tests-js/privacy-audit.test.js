@@ -16,7 +16,9 @@ import { parseICS, serializeICS } from '../src/ShavinCalendar.App/Web/js/core/ic
 import { normalizeAttachment, isBlockedAttachmentName } from '../src/ShavinCalendar.App/Web/js/core/attachments.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8');
+// Normalized line endings: a Windows checkout is CRLF and the line-based
+// patterns in this file must match the same source on every platform.
+const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8').replace(/\r\n/g, '\n');
 const readJson = (relative) => JSON.parse(read(relative));
 
 const WEB = 'src/ShavinCalendar.App/Web';
@@ -110,6 +112,60 @@ test('AC-2/SEC-03: the CSP confines every resource class to the local origin', (
   assert.doesNotMatch(CSP.html, /\son[a-z]+\s*=/i, 'no inline event handler');
   for (const match of CSP.html.matchAll(/(?:src|href)="([^"]+)"/g)) {
     assert.doesNotMatch(match[1], /^(?:https?:)?\/\//, `index.html must not load ${match[1]} from a remote origin`);
+  }
+});
+
+test('ADR-017: the app can never reach the network, and the update page is the one fixed address', () => {
+  // The manual, offline update policy depends on this: no module may open a
+  // channel, and no absolute address may appear outside the documented list.
+  assert.equal(CSP.directives.get('connect-src'), "'self'", 'connect-src stays confined to the app origin');
+  assert.equal(CSP.directives.get('worker-src'), "'none'", 'no worker may run');
+  assert.equal(CSP.directives.get('form-action'), "'none'");
+  assert.equal(CSP.directives.get('frame-src'), "'none'");
+
+  const modules = webModules();
+  for (const file of modules) {
+    const source = read(file);
+    for (const api of ['XMLHttpRequest', 'sendBeacon', 'new WebSocket', 'new EventSource', 'navigator.onLine']) {
+      assert.ok(!source.includes(api), `${file} must not use ${api}`);
+    }
+  }
+
+  // The one fetch call site is the bundled holiday loader: a hardcoded list of
+  // relative paths, so a record, a preference or a document cannot redirect it.
+  const fetchSites = modules.filter((file) => /\bfetch\s*\(/.test(read(file)));
+  assert.deepEqual(fetchSites, [`${WEB}/js/ui/app.js`], 'the holiday loader is the only fetch site');
+  const app = read(`${WEB}/js/ui/app.js`);
+  assert.match(app, /const files = \['data\/holidays\/ir\.json', 'data\/holidays\/un-observances\.json'\];/);
+
+  // Every absolute address in the shipped modules, with the reason it is not
+  // egress.  A new URL anywhere else fails here.
+  const documentedUrls = {
+    // The XML namespace identifier of an SVG element is a name, not a location.
+    [`${WEB}/js/ui/icons.js`]: ['http://www.w3.org/2000/svg'],
+    // An input placeholder that shows the expected shape of a link the user
+    // may type; it is never fetched.
+    [`${WEB}/js/ui/attachments.js`]: ['https://'],
+    // The dataset loader requires an https provenance URL and never visits it.
+    [`${WEB}/js/core/holidays.js`]: ['https://'],
+    // The release-signing policy mirror (SHV-17).  It is read by
+    // scripts/release_signing.py and the packaging workflow, never by the app.
+    [`${WEB}/js/core/signing.js`]: ['http://timestamp.digicert.com'],
+    // ADR-017: the one address the host opens in the system browser.
+    [`${WEB}/js/core/updates.js`]: ['https://github.com/Ai00120/Shavin/releases']
+  };
+  const found = {};
+  for (const file of modules) {
+    const urls = [...read(file).matchAll(/https?:\/\/[^\s'"`)]*/g)].map((match) => match[0]);
+    if (urls.length) found[file] = [...new Set(urls)];
+  }
+  assert.deepEqual(found, documentedUrls, 'no absolute address outside the documented list');
+
+  // The page never builds a request from a record, a preference or a document.
+  for (const file of modules) {
+    const source = read(file);
+    assert.doesNotMatch(source, /\b(?:fetch|XMLHttpRequest)\s*\([^)]*\b(?:prefs|record|event|item|attachment|document)\./,
+      `${file} must not build a request from stored content`);
   }
 });
 

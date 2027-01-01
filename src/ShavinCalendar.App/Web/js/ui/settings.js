@@ -11,6 +11,7 @@ import { SESSION_EXCEPTIONS_MAX, isValidSessionDate } from '../core/trading-sess
 import { HOLIDAY_CATEGORIES } from '../core/holidays.js';
 import { HOTKEY_DEFAULT_GESTURE, HOTKEY_MAX_LENGTH, normalizeHotkeyGesture } from '../core/hotkey.js';
 import { formatBytes, storageUsageRows } from '../core/storage-health.js';
+import { RELEASES_URL, VERIFY_COMMAND_HINT, formatBuildDate } from '../core/updates.js';
 import { buildSettingsIndex, searchSettings } from '../core/settings-search.js';
 import {
   resolveAccent, THEME_IDS, THEME_LABEL_KEYS, TEXT_SIZES, DENSITIES, POPUP_SIZES,
@@ -1422,6 +1423,51 @@ export function openSettings(state, sectionId = '') {
     }, t('resetAppearance'))
   ]);
 
+  // About (ADR-017).  The app performs no network request, so the only update
+  // path is this panel: it names what is installed and offers one manual
+  // hand-off to the fixed release page.  The version comes from
+  // version.generated.js (VERSION.txt); the build date and the architecture come
+  // from the host's own executable; the data path reuses the existing bridge
+  // action.  Nothing here is stored, and no value can be edited.
+  const aboutValue = (id) => h('span', { class: 'about-value', id }, '—');
+  const aboutBuildDate = aboutValue('aboutBuildDate');
+  const aboutArchitecture = aboutValue('aboutArchitecture');
+  const aboutDataPath = aboutValue('aboutDataPath');
+  const aboutFact = (label, value) => h('div', { class: 'about-fact' }, [h('dt', {}, label), h('dd', {}, value)]);
+  const aboutFacts = h('dl', { class: 'about-facts', id: 'aboutFacts' }, [
+    aboutFact(t('version'), state.appVersion),
+    aboutFact(t('aboutBuildDate'), aboutBuildDate),
+    aboutFact(t('aboutArchitecture'), aboutArchitecture),
+    aboutFact(t('dataPath'), aboutDataPath)
+  ]);
+  bridge.appInfo().then((result) => {
+    aboutBuildDate.textContent = formatBuildDate(result?.buildDate) || '—';
+    aboutArchitecture.textContent = result?.architecture || '—';
+  }).catch(() => { /* the panel keeps its placeholder */ });
+  bridge.dataPath().then((result) => { aboutDataPath.textContent = result?.path || '—'; })
+    .catch(() => { /* the panel keeps its placeholder */ });
+
+  const aboutUpdates = h('div', { class: 'about-block', id: 'aboutUpdates' }, [
+    h('p', { class: 'hint' }, t('updateManualHint')),
+    bridge.isHost
+      ? h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
+        button(t('checkForUpdates'), 'subtle-btn', async () => {
+          const result = await bridge.openReleasesPage();
+          showToast(result?.ok ? t('updateOpened') : t('updateOpenFailed'), result?.ok ? 'success' : 'error');
+        }, { dataset: { checkUpdates: '' } })
+      ])
+      : h('p', { class: 'hint', id: 'updateBrowserHint' }, t('updateBrowserHint')),
+    // Selectable in every mode: in the browser build this text is the only way
+    // to reach the page, and in the host it is what the button opens.
+    h('p', { class: 'updates-address' }, [h('code', { class: 'updates-url', id: 'updatesUrl' }, RELEASES_URL)])
+  ]);
+
+  const aboutVerify = h('details', { class: 'about-verify', id: 'aboutVerify' }, [
+    h('summary', {}, t('verifyShaTitle')),
+    h('p', { class: 'hint' }, t('verifyShaHint')),
+    h('p', { class: 'updates-address' }, [h('code', { class: 'verify-command', id: 'verifyCommand' }, VERIFY_COMMAND_HINT)])
+  ]);
+
   const grid = (...ids) => h('div', { class: 'settings-grid' }, ids.map((id) => rows.get(id)));
   const panelContent = {
     general: [grid('general.language', 'general.theme', 'general.firstDay', 'general.digits', 'general.timeFormat')],
@@ -1462,7 +1508,10 @@ export function openSettings(state, sectionId = '') {
       encryptedButtons
     ],
     about: [
-      h('p', { class: 'muted' }, `${t('appName')} ${state.appVersion} — ${t('dataSafe')}`),
+      h('p', { class: 'muted' }, `${t('appName')} — ${t('dataSafe')}`),
+      aboutFacts,
+      aboutUpdates,
+      aboutVerify,
       h('div', { class: 'modal-actions', style: { justifyContent: 'flex-start' } }, [
         button(t('resetSettings'), 'subtle-btn', async () => {
           const ok = await openConfirm(state, t('confirmResetSettings'), {

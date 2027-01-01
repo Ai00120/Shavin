@@ -574,6 +574,18 @@ export const bridge = {
   async dataPath() {
     return HOST ? request('dataPath', {}, 15000) : { ok: true, path: 'localStorage (browser fallback)' };
   },
+  // Manual, offline update policy (ADR-017).  The page never sends a URL: the
+  // host opens its own compiled constant in the system browser and answers with
+  // a code only.  In the browser build there is no host, so the About panel
+  // shows the address as selectable text instead of a button.
+  async openReleasesPage() {
+    return HOST ? request('openReleasesPage', {}, 15000) : { ok: false, unsupported: true };
+  },
+  // Build identity for the About panel: the host reads its own executable, so
+  // nothing here comes from the document or a preference.
+  async appInfo() {
+    return HOST ? request('appInfo', {}, 15000) : { ok: true, buildDate: null, architecture: null };
+  },
   // The host owns registration; the UI only sends the persisted preference and
   // shows what the host reported back (registered, conflict, permission, ...).
   async setHotkey(enabled, gesture) {
